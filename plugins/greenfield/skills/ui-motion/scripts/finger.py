@@ -9,7 +9,7 @@ acceleration, pauses and releases mid-motion.
 
 Needs `adb root` and evpipe.c (beside this file) built with the NDK and pushed to
 /data/local/tmp/evpipe: it writes whole events, where a raw `cat` can split one and the
-kernel rejects the write. See ../references/capture-android.md.
+kernel rejects the write. See ../references/capture.md.
 
 Script format (JSON list), coordinates in device pixels, times in ms:
   {"wait": 400}
