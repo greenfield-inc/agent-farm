@@ -70,6 +70,10 @@ subagents:
     agent: ui-polish
     mode: launch
     description: "Explores a running app and fixes UI rough edges."
+  ui-motion:
+    agent: ui-motion
+    mode: launch
+    description: "Improves an app's motion and feel and proves it with before and after videos."
   customer-insights-loop:
     agent: customer-insights-loop
     mode: launch

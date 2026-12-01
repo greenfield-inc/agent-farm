@@ -1,0 +1,7 @@
+interface:
+  display_name: "UI Motion"
+  short_description: "Prove motion with before and after videos of the real app"
+  default_prompt: "Use $ui-motion to record each moment of the app as it is today, build better motion behind a flag, and show me before and after videos with slow-motion versions."
+
+policy:
+  allow_implicit_invocation: true

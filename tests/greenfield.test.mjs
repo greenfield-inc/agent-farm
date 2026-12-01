@@ -94,7 +94,7 @@ test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agen
  assert.deepEqual(orchestrator,links('orchestrator:codex'));
  // Each alias names the greenfield agent of the same name.
  const same=aliases=>Object.fromEntries(aliases.map(alias=>[alias,'greenfield/'+alias]));
- assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','audits','code-smell-fixes','codebase-audit','ui-polish','customer-insights-loop','product-researcher','planning-and-prioritization']));
+ assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','audits','code-smell-fixes','codebase-audit','ui-polish','ui-motion','customer-insights-loop','product-researcher','planning-and-prioritization']));
  assert.deepEqual(Object.keys(resolveProfile(root,'orchestrator').nodes.main.children),['advisor']);
  assert.deepEqual(links('business:claude'),links('business:codex'));
  assert.deepEqual(Object.keys(links('business')).sort(),['planning-and-prioritization','product-researcher']);
