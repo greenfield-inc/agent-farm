@@ -7,6 +7,7 @@ Each of these cost real time the first time (most on an Android emulator and Rea
 | Touch dots draw, nothing responds | Zero pressure reads as hover, a stylus button was left down, or the device window injects its own pointer events | Send pressure and size, declare a finger, and fall back to the platform's own tap command for plain taps |
 | A whole gesture happens instantly | Events written before the adb shell was ready arrive in one burst | Wait for the device side to report `ready` |
 | Kernel rejects a write (`Invalid argument`) | A pipe split an `input_event` record | Buffer whole records on the device |
+| Nothing animates at all; screens cut | The device's animation scales are 0, a common test setup | Set animator, transition and window scales back to 1 before recording |
 | Motion looks like jumps, a few frames a second | Headless or software rendering, or full-resolution recording | Render on the GPU with a visible display, record smaller, and measure frame gaps |
 | Clip ends early | Variable-rate recording ends at the last change, or the wall clock jumped | Pad to wall-clock length, and time with a monotonic clock |
 | "Smooth" after that isn't | Never looked at the frames | Contact sheet at full frame rate with ms stamps, plus region timing |

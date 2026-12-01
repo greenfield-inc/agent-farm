@@ -21,7 +21,7 @@ Script format (JSON list), coordinates in device pixels, times in ms:
   {"tap": [x, y]}                           down, 70 ms, up
   {"run": ["adb", "shell", "wm", "size", "840x2208"]}   a host command mid-script
 """
-import json, math, struct, subprocess, sys, time
+import json, math, os, re, struct, subprocess, sys, time
 
 EV_SYN, EV_KEY, EV_ABS = 0, 1, 3
 SYN_REPORT, BTN_TOUCH = 0, 330
@@ -140,8 +140,35 @@ def run(script, f):
         elif 'tap' in step:
             f.down(*step['tap']); time.sleep(0.07); f.up()
         elif 'run' in step:
-            # A host command mid-script, e.g. ["adb", "-s", "emulator-5580", "emu", "fold"].
+            # A host command mid-script, e.g. ["adb", "emu", "fold"].
             subprocess.run(step['run'], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def default_serial(adb):
+    """SERIAL or ANDROID_SERIAL, else the only attached device."""
+    env = os.environ.get('SERIAL') or os.environ.get('ANDROID_SERIAL')
+    if env:
+        return env
+    rows = [l.split()[0] for l in subprocess.run([adb, 'devices'], capture_output=True, text=True).stdout.splitlines()[1:] if l.endswith('device')]
+    if len(rows) != 1:
+        sys.exit(f'finger.py: {len(rows)} devices attached; pass --serial')
+    return rows[0]
+
+
+def screen_size(adb, serial):
+    """The size apps lay out for: an override (wm size WxH, a simulated fold) wins over the panel."""
+    out = subprocess.run([adb, '-s', serial, 'shell', 'wm', 'size'], capture_output=True, text=True).stdout
+    sizes = dict(re.findall(r'(\w+) size: (\d+x\d+)', out))
+    return sizes.get('Override') or sizes['Physical']
+
+
+def touch_device(adb, serial):
+    """The input device that reports multitouch positions."""
+    out = subprocess.run([adb, '-s', serial, 'shell', 'getevent', '-pl'], capture_output=True, text=True).stdout
+    for block in out.split('add device')[1:]:
+        if 'ABS_MT_POSITION_X' in block:
+            return re.search(r'(/dev/input/event\d+)', block).group(1)
+    sys.exit('finger.py: no multitouch device found; pass --device')
 
 
 if __name__ == '__main__':
@@ -149,12 +176,13 @@ if __name__ == '__main__':
     a = argparse.ArgumentParser()
     a.add_argument('script')
     a.add_argument('--adb', required=True)
-    a.add_argument('--serial', default='emulator-5580')
-    a.add_argument('--device', default='/dev/input/event2')
-    a.add_argument('--size', default='1768x2208', help='screen size in px, WxH')
+    a.add_argument('--serial', help='default: SERIAL, ANDROID_SERIAL, or the only attached device')
+    a.add_argument('--device', help='default: the device that reports multitouch')
+    a.add_argument('--size', help='screen size in px, WxH; default: from wm size')
     o = a.parse_args()
-    w, h = map(int, o.size.split('x'))
-    f = Finger(o.adb, o.serial, o.device, w, h)
+    serial = o.serial or default_serial(o.adb)
+    w, h = map(int, (o.size or screen_size(o.adb, serial)).split('x'))
+    f = Finger(o.adb, serial, o.device or touch_device(o.adb, serial), w, h)
     try:
         run(json.load(open(o.script)), f)
     finally:

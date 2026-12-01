@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """timeline.py: when did each part of the screen change, in ms.
 
-Reads a constant-60fps clip, splits the frame into named regions and prints,
+Reads any clip (resampled to 60 fps), splits the frame into named regions and prints,
 for each region, the spans in which it was changing ("moving") and the frames
 where it jumped. Use it to measure input latency (touch dot appears -> target
 responds), how long a transition really runs, and whether a change was a cut
@@ -10,21 +10,24 @@ responds), how long a transition really runs, and whether a change was a cut
   timeline.py clip.mp4 --region "row=30,790,640,930" --region "right=680,300,1760,1700"
   (x0,y0,x1,y1 in device px)  [--ffmpeg path] [--scale 0.25] [--thresh 1.5]
 """
-import argparse, subprocess, sys
+import argparse, os, re, subprocess, sys
 import numpy as np
 
 a = argparse.ArgumentParser()
 a.add_argument('clip')
 a.add_argument('--region', action='append', default=[])
 a.add_argument('--ffmpeg', default='ffmpeg')
-a.add_argument('--size', default='1768x2208')
+a.add_argument('--size', default=os.environ.get('SIZE'), help='screen size the --region boxes are in, WxH; default: the clip\'s own size')
 a.add_argument('--scale', type=float, default=0.25)
 a.add_argument('--thresh', type=float, default=1.2, help='mean abs diff (0-255) that counts as change')
 o = a.parse_args()
 
-W, H = map(int, o.size.split('x'))
+if o.size:
+    W, H = map(int, o.size.split('x'))
+else:
+    W, H = map(int, re.search(r'Video:.*?, (\d{2,5})x(\d{2,5})', subprocess.run([o.ffmpeg, '-i', o.clip], capture_output=True, text=True).stderr).groups())
 w, h = int(W * o.scale) // 2 * 2, int(H * o.scale) // 2 * 2
-raw = subprocess.run([o.ffmpeg, '-v', 'error', '-i', o.clip, '-vf', f'scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
+raw = subprocess.run([o.ffmpeg, '-v', 'error', '-i', o.clip, '-vf', f'fps=60,scale={w}:{h}', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'],
                      capture_output=True, check=True).stdout
 frames = np.frombuffer(raw, np.uint8).reshape(-1, h, w).astype(np.int16)
 n = len(frames)

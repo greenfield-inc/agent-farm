@@ -3,7 +3,7 @@
 Side-by-side of any number of options (design choices rather than before/after), each aligned on
 its first change, with the same running clock, a 0.25x version and a GIF. See compose.py.
 """
-import argparse, os, subprocess, sys
+import re, argparse, os, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 a = argparse.ArgumentParser()
@@ -17,10 +17,17 @@ import numpy as np
 
 
 def first_change(path):
-    raw = subprocess.run([FF, '-v', 'error', '-i', path, '-vf', 'scale=110:138', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True, check=True).stdout
+    raw = subprocess.run([FF, '-v', 'error', '-i', path, '-vf', 'fps=60,scale=110:138', '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], capture_output=True, check=True).stdout
     f = np.frombuffer(raw, np.uint8).reshape(-1, 138, 110).astype(np.int16)
     d = np.abs(np.diff(f, axis=0)).mean(axis=(1, 2))
     return (np.argmax(d > 0.6) + 1) / 60 if d.max() > 0.6 else 0.0
+
+
+def video_size(path):
+    """The clip's own width and height, read from ffmpeg's stream line."""
+    out = subprocess.run([FF, '-i', path], capture_output=True, text=True).stderr
+    w, h = re.search(r'Video:.*?, (\d{2,5})x(\d{2,5})', out).groups()
+    return int(w), int(h)
 
 
 def duration(path):
@@ -37,12 +44,13 @@ esc = lambda s: s.replace(':', r'\:').replace("'", r"\'")
 font = os.environ.get('ANIM_FONT', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf')
 bold = os.environ.get('ANIM_FONT_BOLD', '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf')
 mono = os.environ.get('ANIM_FONT_MONO', '/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf')
-W = o.width; H = round(W * 2208 / 1768 / 2) * 2; HEAD = 90; PAD = 24
+vw, vh = video_size(items[0][0])
+W = o.width; H = round(W * vh / vw / 2) * 2; HEAD = 90; PAD = 24
 colors = ['0xf85149', '0x58a6ff', '0x3fb950', '0xd29922']
 parts, inputs = [], []
 for i, ((path, label, sub), s) in enumerate(zip(items, starts)):
     inputs += ['-i', path]
-    parts.append(f"[{i}:v]trim=start={s}:duration={length},setpts=PTS-STARTPTS,scale={W}:{H},pad={W + (PAD if i < len(items) - 1 else 0)}:{H + HEAD}:0:{HEAD}:color=0x0d1117,"
+    parts.append(f"[{i}:v]fps=60,trim=start={s}:duration={length},setpts=PTS-STARTPTS,scale={W}:{H},pad={W + (PAD if i < len(items) - 1 else 0)}:{H + HEAD}:0:{HEAD}:color=0x0d1117,"
                  f"drawtext=fontfile='{bold}':text='{esc(label)}':x=0:y=14:fontsize=24:fontcolor={colors[i % 4]},"
                  f"drawtext=fontfile='{font}':text='{esc(sub)}':x=0:y=52:fontsize=17:fontcolor=0x8b949e[v{i}]")
 stack = ''.join(f'[v{i}]' for i in range(len(items))) + f'hstack=inputs={len(items)}'

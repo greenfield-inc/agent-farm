@@ -7,12 +7,13 @@ coordinates that move when the layout does.
   ui.py bounds <testID|text>      print "x0 y0 x1 y1"
 
 React Native exposes testID as the Android view's resource-id (without a package prefix).
-Env: ADB, SERIAL (default emulator-5580)
+Env: ADB, SERIAL or ANDROID_SERIAL (default: the only attached device)
 """
 import os, re, subprocess, sys
 
 ADB = os.environ['ADB']
-SERIAL = os.environ.get('SERIAL', 'emulator-5580')
+SERIAL = os.environ.get('SERIAL') or os.environ.get('ANDROID_SERIAL') or next(
+    l.split()[0] for l in subprocess.run([ADB, 'devices'], capture_output=True, text=True).stdout.splitlines()[1:] if l.endswith('device'))
 
 
 def nodes():
