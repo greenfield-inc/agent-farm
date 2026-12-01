@@ -16,7 +16,8 @@ Each of these cost real time the first time (most on an Android emulator and Rea
 | Tap feedback ~100 ms late inside a list | `Tap.onEnd` waits for the scroll view | Answer in `onTouchesUp` with travel and time guards |
 | Screen stays shifted after a mode change | Reanimated leaves the last transform on a view | Keep the animated style attached and return neutral values |
 | A split view flashes two columns mid-flight | Layout rule reads the flight width | Pass the landing width down by context |
-| Blank white screen when a screen opens | Android's default push before content paints | Crossfade screens that replace what's open |
+| Blank or white flash when a screen opens | The new screen shows before its content can paint; a crossfade only exposes its empty background mid-fade | Keep the old screen (or the new one's last-known content) until the new one can paint; no transition fixes it |
+| A latency number that later won't reproduce | Measured with an input path that delivered events late | Re-measure with the platform's own input before acting on it, and correct anything already reported |
 | Terminal goes black on resize | It re-lays out and waits for a redraw | A veil: its last screen, in its own colors, fast in and slow out |
 | After bundle looks identical to before | Build flag inlined at transform time and cached | Restart the bundler with its cache cleared |
 | App blank after a bundler restart, no error | A stale port forward | Point the app at the host address directly |

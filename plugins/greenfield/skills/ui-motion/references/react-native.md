@@ -27,4 +27,4 @@ Every rule here came from a prototype that looked right in code and was wrong in
 
 ## Native stack
 
-- Android's default push shows a blank screen in the theme's background before the new screen paints: a white flash in light mode. For screens that replace what is open (a split's right side), crossfade (`animation: 'fade'`) so the old screen stays until the new one shows.
+- Android's default push shows the new screen before its content paints: a blank frame in the theme's background. A crossfade doesn't fix it; it shows that empty background mid-fade. Fix the cause: keep what was on screen (or the new screen's last-known content, painted natively) until the new screen can paint.
