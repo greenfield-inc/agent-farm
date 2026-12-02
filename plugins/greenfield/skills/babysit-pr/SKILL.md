@@ -1,6 +1,6 @@
 ---
 name: babysit-pr
-description: Use after a pull request is open to watch its CI and review-bot comments until it is ready. Fixes real findings, replies with a reason to false positives, rebases when the base moves, and stops when bots and required checks are green. Merges only when the person asked.
+description: Use after a pull request is open to watch its CI and review-bot comments until it is ready. Fixes real findings, replies with a reason to false positives, keeps up with the base without rewriting a branch other PRs are stacked on, and stops when bots and required checks are green. Merges only when the person asked.
 ---
 
 # Babysit PR
@@ -41,7 +41,7 @@ Every reply is posted under the person's account. Write it the way they would: s
 
 Screenshots and videos help reviewers. Host them where the repository's workflow says (the document destination your workspace instructions name, or a release asset, for example) and link them. Never commit evidence files.
 
-Keep an eye on the base branch and rebase when needed. If an overlapping PR makes this one obsolete, stop monitoring, tell the person, and ask before closing it unless closing was explicitly authorized.
+Keep an eye on the base branch and rebase when needed, except when another PR is stacked on this branch (`gh pr list --base <branch> --state open` lists one): then never rebase, squash or force-push it, and merge the base in instead, as `prepare-pr`'s Stacked PRs says. If an overlapping PR makes this one obsolete, stop monitoring, tell the person, and ask before closing it unless closing was explicitly authorized.
 
 Fix every finding within the PR's goal, including small in-scope improvements a reviewer or bot raises; don't dismiss an in-scope finding as out of scope. For a suggestion beyond the goal, don't grow the PR: capture it with `create-ticket` (or in the PR's findings or handoff file when ticket creation isn't authorized) and reply on the thread with the link. When you decline a finding as wrong, reply with the reason. Leave a greenfield review's Suggestions unfixed.
 
