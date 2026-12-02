@@ -443,7 +443,7 @@ A host creates one before it launches:
 
 ```bash
 agent-farm snapshot create --directory /work/session --json
-# {"path": "/work/session/.agent-farm/snapshots/9c41…", "digest": "9c41…", "plugins": {"greenfield": "0.1.0"}}
+# {"path": "/work/session/.agent-farm/snapshots/9c41…", "digest": "9c41…", "plugins": {"greenfield": "0.1.1"}}
 ```
 
 Without `--json` it prints the path. Agent Farm deletes no snapshots: they go

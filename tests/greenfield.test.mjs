@@ -462,7 +462,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.0$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.1$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.
@@ -936,4 +936,11 @@ test('Greenfield carries no Pane-specific instructions: a host supplies its own 
   if(!/\.(md|mjs|js|json|yaml|html)$/.test(file))continue;
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/\bpanes?\b|runpane|PANE_|pane:\/\/|"Asking the person in Pane"|Keep the Session tidy|secrets_request|"asked": "(relay \| )?notify"|through Notify|panel_id|panels wait/i,path.relative(path.join(root,'..'),file));
  }
+});
+
+test('greenfield 0.1.1 stacks PRs without rewriting a stacked-on branch, merges main in through the bottom, and lands bottom-up with merge commits',()=>{
+ const prepare=flatText('skills/prepare-pr/SKILL.md'),babysit=flatText('skills/babysit-pr/SKILL.md'),orchestrate=flatText('skills/orchestrate-sessions/SKILL.md');
+ for(const rule of ['Stacked PRs','`gh pr list --base <branch> --state open`','Bring main in only through the bottom branch','"Create a merge commit"','Once the next PR is retargeted, and before merging it','require the head to be up to date','`git diff origin/<base>...HEAD --numstat`'])assert.ok(prepare.includes(rule),rule);
+ assert.ok(babysit.includes("as `prepare-pr`'s Stacked PRs says"));
+ assert.ok(orchestrate.includes('When a stack merges bottom-up with merge commits'));
 });
