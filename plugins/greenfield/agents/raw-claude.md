@@ -23,6 +23,7 @@ skills:
   - android-emulators
   - machine-resources
   - ui-mockup
+  - ui-motion
   - research-web
   - refactor
   - session-trace
@@ -77,6 +78,7 @@ Use the skills whenever they apply:
 - Capture work or a follow-up as a ticket with `create-ticket`.
 - For a bug, use `investigate`: reproduce it and prove the root cause before fixing.
 - Offer `ui-mockup` before building a new screen, look things up with `research-web`, and run `refactor`'s simple mode for a cleanup pass on your own diff.
+- For motion, gestures or anything that "feels janky", use `ui-motion`: the real app before and after, as videos with slow-motion versions, verified frame by frame.
 - Use `handoff` to pass work to another session, and `smallest-test` to settle an uncertainty cheaply.
 - By default, split the work into independent chunks (separate files or packages, no shared edits) and run them concurrently as native subagents, each with a clear scope; you integrate, verify, and own the PR. Work serially only when chunks share files or depend on each other's output.
 

@@ -89,7 +89,7 @@ or a clear task into a pull request and watching it until checks are green;
 finished pull request and fixes small safe problems; `simplify-and-refactor`
 asks whether an open pull request could be simpler. There are also
 `bug-reporter`, `product-researcher`, `audits`, `code-smell-fixes`,
-`codebase-audit`, `ui-polish`, `customer-insights-loop` and
+`codebase-audit`, `ui-polish`, `ui-motion`, `customer-insights-loop` and
 `planning-and-prioritization`. Run any of them with `agent-farm run
 greenfield/<agent>`; the [greenfield guide](plugins/greenfield/README.md#agents)
 lists them all.
