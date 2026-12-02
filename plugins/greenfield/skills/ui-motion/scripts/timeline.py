@@ -9,6 +9,7 @@ responds), how long a transition really runs, and whether a change was a cut
 
   timeline.py clip.mp4 --region "row=30,790,640,930" --region "right=680,300,1760,1700"
   (x0,y0,x1,y1 in device px)  [--ffmpeg path] [--scale 0.25] [--thresh 1.5]
+Device size: --size, else $SIZE, else <clip>.size (capture.sh writes it), else the clip's own size.
 """
 import argparse, os, re, subprocess, sys
 import numpy as np
@@ -17,11 +18,13 @@ a = argparse.ArgumentParser()
 a.add_argument('clip')
 a.add_argument('--region', action='append', default=[])
 a.add_argument('--ffmpeg', default='ffmpeg')
-a.add_argument('--size', default=os.environ.get('SIZE'), help='screen size the --region boxes are in, WxH; default: the clip\'s own size')
+a.add_argument('--size', default=os.environ.get('SIZE'), help='screen size the --region boxes are in, WxH; default: <clip>.size, else the clip\'s own size')
 a.add_argument('--scale', type=float, default=0.25)
 a.add_argument('--thresh', type=float, default=1.2, help='mean abs diff (0-255) that counts as change')
 o = a.parse_args()
 
+if not o.size and os.path.exists(o.clip + '.size'):
+    o.size = open(o.clip + '.size').read().strip()
 if o.size:
     W, H = map(int, o.size.split('x'))
 else:

@@ -10,6 +10,9 @@
 # headless emulator: it only receives a few frames a second, so motion
 # collapses into jumps.)
 #
+# Writes <out.mp4>.size beside the clip with the device size (WxH), so timeline.py
+# reads --region boxes in device pixels although the clip is half size.
+#
 # Env: ADB, SERIAL or ANDROID_SERIAL (default: the only attached device), FFMPEG, SIZE (WxH px, default from wm size),
 #      ANIM_TMP (scratch folder adb can write)
 set -euo pipefail
@@ -55,4 +58,6 @@ total=$(python3 -c "print(round($t1-$t0,3))")
 "$FFMPEG" -v error -y -i "$host_tmp" -vf "fps=60,tpad=stop_mode=clone:stop_duration=$total,trim=duration=$total" \
   -c:v libx264 -crf 14 -preset veryfast -pix_fmt yuv420p "$out"
 rm -f "$host_tmp"
+printf '%s
+' "$SIZE" > "$out.size"
 echo "$out"
