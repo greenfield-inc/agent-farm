@@ -191,3 +191,90 @@ test('--switch-profile refuses a Claude session with no saved conversation, star
  assert.equal(f.launches().length,1,'no record was written');
  assert.match(r.stderr,new RegExp(`no saved conversation for ${id}`));assert.match(r.stderr,/agent-farm run reviewer/);
 });
+
+/** What the resumed Claude is told on SessionStart: runs the hook in the launch's --settings the way Claude Code does. */
+function resumeHook(argv){
+ const i=argv.indexOf('--settings');if(i<0)return undefined;
+ assert.equal(argv.lastIndexOf('--settings'),i,'one --settings, since Claude takes the last');
+ const hook=JSON.parse(argv[i+1]).hooks.SessionStart.at(-1).hooks[0];
+ // Exec form: Claude spawns command with args and no shell.
+ assert.ok(Array.isArray(hook.args));
+ const out=spawnSync(hook.command,hook.args,{input:JSON.stringify({hook_event_name:'SessionStart',source:'resume'}),encoding:'utf8'});
+ assert.equal(out.status,0,out.stderr);
+ const parsed=JSON.parse(out.stdout);assert.equal(parsed.hookSpecificOutput.hookEventName,'SessionStart');
+ return parsed.hookSpecificOutput.additionalContext;
+}
+
+test('a Claude resume under --switch-profile gets the new profile\'s instructions from a SessionStart hook (T-176)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const r=f.invoke('reviewer',['--resume',id,'--switch-profile']);
+ assert.equal(r.status,0,r.stderr);
+ const context=resumeHook(r.launched.argv);
+ assert.match(context,/^AGENT FARM PROFILE INSTRUCTIONS \(reviewer, \d{4}-\d\d-\d\dT[\d:.]+Z\)\nThis conversation was resumed as reviewer\. These instructions replace any earlier profile instructions/);
+ assert.match(context,/Claude reviewer\./);assert.doesNotMatch(context,/Claude planner\./);
+ assert.match(context,/LAUNCH CONTEXT/,'the same instructions a fresh launch gets');
+ // The system prompt still carries them, for a harness that reads it on resume.
+ assert.match(r.launched.argv[r.launched.argv.indexOf('--append-system-prompt')+1],/Claude reviewer\./);
+});
+
+test('a Claude --reload resume gets the instructions as they are now (T-176)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ fs.writeFileSync(path.join(f.root,'agents/planner-claude.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude planner, edited.\n');
+ const r=f.invoke('planner',['--resume',id,'--reload']);
+ assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv[r.launched.argv.indexOf('--resume')+1],id);
+ const context=resumeHook(r.launched.argv);
+ assert.match(context,/resumed as planner:claude/);assert.match(context,/Claude planner, edited\./);
+ // The hook prints a cached file under the launch's HOME, named by its content.
+ const dir=path.join(f.home,'.cache/agent-farm/resume-context');assert.equal(fs.readdirSync(dir).length,1);
+});
+
+test('fresh Claude launches and Codex resumes pass no resume hook (T-176)',t=>{
+ const f=fixture(t),fresh=f.invoke('planner:claude');
+ assert.equal(fresh.status,0,fresh.stderr);assert.equal(fresh.launched.argv.includes('--settings'),false);
+ assert.match(fresh.launched.argv[fresh.launched.argv.indexOf('--append-system-prompt')+1],/Claude planner\./);
+ const first=f.invoke('planner'),id=first.reported[0],[record]=f.launches().filter(r=>r.harness==='codex');
+ const sessions=path.join(record.codex_home,'sessions/2026/12/03');fs.mkdirSync(sessions,{recursive:true});
+ const thread='44444444-4444-4444-4444-444444444444';
+ fs.writeFileSync(path.join(sessions,`rollout-d-${thread}.jsonl`),JSON.stringify({type:'session_meta',payload:{id:thread,cwd:f.target,timestamp:new Date().toISOString(),thread_source:'user'}})+'\n');
+ const codex=f.invoke('planner',['--resume',id]);
+ assert.equal(codex.status,0,codex.stderr);assert.deepEqual(codex.launched.argv.slice(0,2),['resume',thread]);assert.equal(codex.launched.argv.includes('--settings'),false);
+});
+
+test('the resume hook runs with no shell, so any path works on every platform (review of #257)',async t=>{
+ const {resumeSettings}=await import('../dist/runtime.js');
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),"af it's [a] $x %y% ")),file=path.join(dir,'c.json');t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ fs.writeFileSync(file,'{"ok":true}');
+ const hook=resumeSettings(file).hooks.SessionStart[0].hooks[0];
+ assert.equal(hook.command,process.execPath);
+ const out=spawnSync(hook.command,hook.args,{encoding:'utf8'});
+ assert.equal(out.status,0,out.stderr);assert.equal(out.stdout,'{"ok":true}');
+});
+
+test('a native --settings keeps its own settings and hooks and gains the resume hook (review of #257)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const own={model:'x',hooks:{SessionStart:[{matcher:'startup',hooks:[{type:'command',command:'true'}]}],Stop:[{hooks:[{type:'command',command:'true'}]}]}};
+ fs.writeFileSync(path.join(f.target,'mine.json'),JSON.stringify(own));
+ const check=(args)=>{
+  const r=f.invoke('reviewer',['--resume',id,'--switch-profile',...args]);
+  assert.equal(r.status,0,r.stderr);
+  const settings=JSON.parse(r.launched.argv[r.launched.argv.indexOf('--settings')+1]);
+  assert.equal(settings.model,'x');assert.deepEqual(settings.hooks.Stop,own.hooks.Stop);
+  assert.deepEqual(settings.hooks.SessionStart[0],own.hooks.SessionStart[0]);assert.equal(settings.hooks.SessionStart.length,2);
+  assert.match(resumeHook(r.launched.argv),/Claude reviewer\./);
+ };
+ check(['--','--settings','mine.json']);
+ check(['--native-arg=--settings='+JSON.stringify(own)]);
+ const bad=f.invoke('reviewer',['--resume',id,'--switch-profile','--','--settings','missing.json']);
+ assert.equal(bad.status,1);assert.equal(bad.launched,undefined);assert.match(bad.stderr,/Could not read --settings missing\.json/);
+});
+
+test('each SessionStart gets a time-stamped context, since Claude drops one it has already seen (review of #257)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const r=f.invoke('reviewer',['--resume',id,'--switch-profile']);
+ assert.equal(r.status,0,r.stderr);
+ const first=resumeHook(r.launched.argv);
+ const later=Date.now()+5;while(Date.now()<later);
+ const second=resumeHook(r.launched.argv);
+ assert.notEqual(first,second);assert.equal(first.split('\n').slice(1).join('\n'),second.split('\n').slice(1).join('\n'));
+ assert.doesNotMatch(first,/@@AGENT_FARM_DELIVERED_AT@@/);
+});
