@@ -619,7 +619,8 @@ agent-farm run greenfield/orchestrator --resume 0c6d0d57-2f8b-4c8e-9a47-5b1f9e2f
 With a bare profile name, a resume uses the variant
 that started the session, so a session begun on `:codex` resumes on Codex even
 when the default is Claude. Naming a different variant, or a different profile,
-is an error, because the conversation belongs to the other harness. If the
+is an error, because the conversation belongs to the other harness, unless you
+add `--switch-profile` (below). If the
 session closed before anything was saved, Agent Farm starts a new conversation
 under the same ID. An ID Agent Farm did not record is passed to the harness as
 a native session ID. `--resume` works only for interactive launches, and it
@@ -635,6 +636,27 @@ before snapshots (Agent Farm 0.3.0 and older) resolves from what is installed:
 when its name no longer resolves there, the resume starts nothing and exits
 non-zero with `Session ID was started as greenfield/implementer:opus, which this
 Agent Farm no longer has. Start a fresh Session.`
+
+`--resume ID --switch-profile` continues a Claude conversation under the
+profile the command names, for example after a Pane Session switches its lead
+to another profile:
+
+```bash
+agent-farm run greenfield/reviewer --resume 0c6d0d57-2f8b-4c8e-9a47-5b1f9e2f3a10 --switch-profile
+```
+
+The named profile resolves as a fresh launch would (a name without a variant
+gets its default), from `--snapshot`, `--reload` or the record's snapshot as
+for any resume, and the recorded profile no longer needs to resolve. The launch
+gets a new launch ID and record, with the recorded conversation as its
+`native_session_id` and the old ID as `switched_from`; it prints the new ID as
+`AGENT_FARM_SESSION_ID`, so resume the new ID from then on, without the flag.
+The old record is kept. When the named profile and variant are the ones
+recorded, the flag changes nothing. The switch is refused, starting nothing,
+when the two profiles run on different harnesses (a Claude transcript means
+nothing to Codex) and between Codex profiles, because Codex keeps each
+profile's threads in that profile's own runtime Codex home. Both errors end
+with `Start a new session instead: agent-farm run REF`.
 
 A host that runs `agent-farm run` in a terminal it owns can restore that
 terminal into the same conversation. When the host sets

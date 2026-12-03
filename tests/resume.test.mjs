@@ -16,6 +16,10 @@ function fixture(t) {
  put('agents/planner-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude planner.\n');
  put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex planner.\n');
  put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-claude\n  codex:\n    agent: planner-codex\ndefault: codex\n');
+ put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude reviewer.\n');
+ put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex reviewer.\n');
+ put('profiles/reviewer.yaml','agent: reviewer-claude\n');
+ put('profiles/auditor.yaml','agent: reviewer-codex\n');
  // Fake harnesses record the argv they were started with.
  for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').writeFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},argv:process.argv.slice(2)}));\n`);
  const env={...process.env,HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_REPORT_SESSION_ID:'1'};
@@ -113,4 +117,62 @@ test('an interactive resume never asks which variant',{skip:process.platform!=='
  const result=spawnSync('/usr/bin/script',['-q','/dev/null',process.execPath,cli,'run','planner','--resume',id,'--config-root',f.root,'--directory',f.target,'--no-workspace'],{encoding:'utf8',stdio:['ignore','pipe','pipe'],timeout:15000,env:{...process.env,HOME:f.home,PATH:f.bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',PANE_PANEL_ID:'panel-under-test'}});
  assert.equal(result.error,undefined,'the launch waited for input');assert.equal(result.status,0,result.stdout);
  assert.doesNotMatch(result.stdout,/◆/,'the variant picker opened');assert.equal(JSON.parse(fs.readFileSync(record,'utf8')).harness,'claude');
+});
+
+/** A Claude launch of planner:claude with a saved transcript, so a resume has a conversation to reopen. */
+function claudeSession(f){
+ const id=f.invoke('planner:claude').reported[0];
+ fs.mkdirSync(path.join(f.home,'.claude/projects/-repo'),{recursive:true});fs.writeFileSync(path.join(f.home,'.claude/projects/-repo',id+'.jsonl'),'{}\n');
+ return id;
+}
+
+test('--switch-profile resumes a Claude conversation under another Claude profile with a new launch ID (T-171)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const r=f.invoke('reviewer',['--resume',id,'--switch-profile']);
+ assert.equal(r.status,0,r.stderr);assert.equal(r.launched.harness,'claude');
+ assert.equal(r.launched.argv[r.launched.argv.indexOf('--resume')+1],id,'the same Claude conversation');
+ assert.equal(r.launched.argv.includes('--session-id'),false);
+ assert.equal(r.reported.length,1);const next=r.reported[0];assert.notEqual(next,id);
+ const records=Object.fromEntries(f.launches().map(record=>[record.id,record]));
+ assert.deepEqual([records[next].profile,records[next].variant,records[next].harness,records[next].native_session_id,records[next].switched_from],['reviewer',undefined,'claude',id,id]);
+ assert.deepEqual([records[id].profile,records[id].variant],['planner','claude'],'the old record is kept');
+ // The host keeps resuming by the new launch ID, with no flag.
+ const again=f.invoke('reviewer',['--resume',next]);
+ assert.equal(again.status,0,again.stderr);assert.equal(again.launched.argv[again.launched.argv.indexOf('--resume')+1],id);assert.deepEqual(again.reported,[next]);
+});
+
+test('without --switch-profile a resume under another profile is still refused',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const r=f.invoke('reviewer',['--resume',id]);
+ assert.equal(r.status,1);assert.match(r.stderr,/was launched as planner:claude on claude; resume it with that profile and variant/);
+ assert.match(r.stderr,/--switch-profile/,'the refusal names the flag');assert.equal(r.launched,undefined);
+});
+
+test('--switch-profile is refused across harnesses and between Codex profiles (T-171)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const cross=f.invoke('auditor',['--resume',id,'--switch-profile']);
+ assert.equal(cross.status,1);assert.equal(cross.launched,undefined);
+ assert.match(cross.stderr,/Session .* runs on claude and auditor runs on codex/);assert.match(cross.stderr,/agent-farm run auditor/);
+ const codex=f.invoke('planner:codex').reported[0];
+ const between=f.invoke('auditor',['--resume',codex,'--switch-profile']);
+ assert.equal(between.status,1);assert.equal(between.launched,undefined);
+ assert.match(between.stderr,/Codex keeps each profile's conversations apart/);assert.match(between.stderr,/agent-farm run auditor/);
+ assert.equal(f.launches().length,2,'no record was written');
+});
+
+test('--switch-profile composes with --snapshot and --reload, and the old profile need not resolve (T-171)',t=>{
+ const f=fixture(t),id=claudeSession(f);
+ const snapshot=JSON.parse(spawnSync(process.execPath,[cli,'snapshot','create','--config-root',f.root,'--directory',f.target,'--json'],{encoding:'utf8',env:{...process.env,HOME:f.home}}).stdout).path;
+ const pinned=f.invoke('reviewer',['--snapshot',snapshot,'--resume',id,'--switch-profile']);
+ assert.equal(pinned.status,0,pinned.stderr);assert.equal(pinned.launched.argv[pinned.launched.argv.indexOf('--resume')+1],id);
+ const next=pinned.reported[0],record=f.launches().find(r=>r.id===next);assert.equal(record.profile,'reviewer');assert.ok(record.snapshot);
+ // A switch away from a profile that is gone works with --reload, which snapshots what is installed now.
+ fs.rmSync(path.join(f.root,'profiles/planner.yaml'));
+ const reloaded=f.invoke('reviewer',['--resume',id,'--switch-profile','--reload']);
+ assert.equal(reloaded.status,0,reloaded.stderr);assert.equal(reloaded.launched.argv[reloaded.launched.argv.indexOf('--resume')+1],id);
+});
+
+test('--switch-profile needs --resume',t=>{
+ const f=fixture(t),r=f.invoke('reviewer',['--switch-profile']);
+ assert.equal(r.status,1);assert.match(r.stderr,/--switch-profile .* use it with --resume ID/);
 });

@@ -696,7 +696,9 @@ export interface LaunchRecord { id: string; profile: string; variant?: string; h
   /** A headless launch (--exec, a process child): recorded so it can be found, never resumed. */
   headless?: boolean;
   /** The snapshot it resolved from: relative to `directory` when inside it, else absolute. A resume reads it again. */
-  snapshot?: string }
+  snapshot?: string;
+  /** The launch whose conversation this one continued under another profile (`--resume ID --switch-profile`). */
+  switched_from?: string }
 /** How a launch was started, as `agent-farm run` checked it (see links.ts). */
 export interface LaunchContext { entry_kind?: 'profile'|'agent'; parent?: {launch_id: string; ref: string}; link?: string }
 /** The environment variable that carries a launch's parent token to everything started from its shell. */
@@ -1097,7 +1099,9 @@ export function execute(argv: string[], cwd: string, environment: NodeJS.Process
 export interface LaunchSession { resume?: string; sessionId?: string; report?: string; record?: LaunchRecord; launch?: string }
 export function launchSession(manifest: Manifest, harness: 'claude'|'codex', resume: string|undefined, context: {interactive: boolean; nativeArgs: string[]; env?: NodeJS.ProcessEnv; home?: string;
   /** A headless launch (--exec, a process child) gets an ID and a record too, but no native session to resume. */
-  headless?: boolean; route?: string; launch?: LaunchContext}): LaunchSession {
+  headless?: boolean; route?: string; launch?: LaunchContext;
+  /** --switch-profile: a resume recorded under another profile continues under this one, on the same harness. */
+  switchProfile?: boolean}): LaunchSession {
   const env=context.env ?? process.env,home=context.home ?? os.homedir(),snapshot=manifest.snapshot ? snapshotReference(manifest.snapshot.path,manifest.directory) : undefined;
   // The parent comes from what `agent-farm run` checked, else from the token this process inherited.
   const parent=context.launch?.parent ?? environmentParent(env),[profile,variant]=(()=>{const ref=launchRef(manifest,context.route ?? 'main'),i=ref.indexOf(':');return i<0?[ref,undefined]:[ref.slice(0,i),ref.slice(i+1)];})();
@@ -1116,7 +1120,11 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
   // An ID Agent Farm did not record is a native session ID; hand it to the harness as is.
   if (!saved) return {resume,report:resume};
   if (saved.headless) throw new Error(`Session ${resume} was a headless launch (${saved.profile}${saved.variant?':'+saved.variant:''}); it can be found in its records and telemetry, but not resumed`);
-  if (saved.profile!==manifest.profile || saved.harness!==harness) throw new Error(`Session ${resume} was launched as ${saved.profile}${saved.variant?':'+saved.variant:''} on ${saved.harness}; resume it with that profile and variant`);
+  if (context.switchProfile && (saved.profile!==profile || saved.variant!==variant)) return switchedSession(saved,harness,variant?`${profile}:${variant}`:profile,{env,home,record,fresh});
+  if (saved.profile!==manifest.profile || saved.harness!==harness) {
+    const hint=saved.harness==='claude' && harness==='claude' ? `, or add --switch-profile to continue it as ${variant?`${profile}:${variant}`:profile}` : '';
+    throw new Error(`Session ${resume} was launched as ${saved.profile}${saved.variant?':'+saved.variant:''} on ${saved.harness}; resume it with that profile and variant${hint}`);
+  }
   const native=saved.native_session_id ?? (harness==='claude' ? (claudeTranscriptExists(saved.id,env,home) ? saved.id : undefined) : codexSession(saved));
   if (!native) {
     // Nothing was said before the panel closed; start fresh under the same ID so the host keeps one handle.
@@ -1126,6 +1134,21 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
   // A resume keeps its record's snapshot; --reload (or a record from before snapshots) records the one it used now.
   const updated={...saved,native_session_id:native,...(snapshot?{snapshot}:{})};
   return {resume:native,report:resume,launch:saved.id,record:canonical(updated)===canonical(saved) ? undefined : updated};
+}
+/** `--resume ID --switch-profile`: the recorded conversation continues under `ref`, as a new launch with its own ID
+ *  and record, so a host keeps resuming by launch ID. The old record stays. Only Claude can do this: its transcripts
+ *  live in one place for every profile, while Codex keeps each profile's threads in that profile's own CODEX_HOME. */
+function switchedSession(saved: LaunchRecord, harness: 'claude'|'codex', ref: string, launch: {env: NodeJS.ProcessEnv; home: string; record: (id: string)=>LaunchRecord; fresh: (id?: string)=>LaunchSession}): LaunchSession {
+  const next=`Start a new session instead: agent-farm run ${ref}`;
+  if (saved.harness!==harness) throw new Error(`Session ${saved.id} runs on ${saved.harness} and ${ref} runs on ${harness}; --switch-profile keeps a conversation only on the same harness. ${next}`);
+  if (harness==='codex') throw new Error(`Session ${saved.id} runs on Codex, and Codex keeps each profile's conversations apart (in the profile's own CODEX_HOME), so ${ref} can't reopen it. ${next}`);
+  const id=randomUUID(),record={...launch.record(id),switched_from:saved.id};
+  const native=saved.native_session_id ?? (claudeTranscriptExists(saved.id,launch.env,launch.home) ? saved.id : undefined);
+  if (!native) {
+    console.error(`agent-farm: no saved conversation for ${saved.id}; starting a new one as ${ref}`);
+    return {...launch.fresh(id),record};
+  }
+  return {resume:native,report:id,launch:id,record:{...record,native_session_id:native}};
 }
 /** One line on stderr per connection a launch left out, with the command that signs in. */
 function reportUnavailable(unavailable: UnavailableConnection[]): void {
@@ -1141,9 +1164,10 @@ function launchContext(manifest: Manifest, route: string, checked?: LaunchContex
 /** `start` is what `agent-farm run` checked about this launch (its entry kind, parent and link) and the CLI argv for
  *  launch-link command lines. A dispatched process child passes none; its parent then comes from AGENT_FARM_PARENT. */
 export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]} = {}): ChildProcess | undefined {
-  const {values,tokens}=parseArgs({args,options:{exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
+  const {values,tokens}=parseArgs({args,options:{exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? args.length;
   if (tokens.some(t=>t.kind==='positional' && t.index<separator)) throw new Error('Native arguments must follow -- or use --native-arg');
+  if (values['switch-profile'] && values.resume===undefined) throw new Error('--switch-profile moves a resumed session to another profile; use it with --resume ID');
   if (values.explain && values['print-launch']) throw new Error('Choose only one of --explain or --print-launch');
   if (values['strict-mcp'] && values['inherit-mcp']) throw new Error('Choose only one of --strict-mcp or --inherit-mcp');
   if (values['print-acp'] && (values.exec || values.explain || values['print-launch'])) throw new Error('--print-acp prints an interactive ACP launch; it cannot be combined with --exec, --explain or --print-launch');
@@ -1167,7 +1191,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const nativeArgs=[...(values['native-arg'] ?? []),...args.slice(separator+1)];
   // A dispatcher passes no context: its child is an agent, started through the process link its route names.
   const started=start.context ?? (route==='main' ? undefined : {entry_kind:'agent' as const,link:route.slice(route.lastIndexOf('/')+1)});
-  const session=launchSession(manifest,selected.harness,values.resume,{interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started});
+  const session=launchSession(manifest,selected.harness,values.resume,{interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started,switchProfile:values['switch-profile']});
   // A printed launch is spawned by its consumer: it gets an ID for its children's parent token and telemetry, but no record.
   const launchId=session.launch ?? (values['print-launch'] ? randomUUID() : undefined);
   // Telemetry carries how this launch started: from its record (a resume keeps its first parent), else from the check.
