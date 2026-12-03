@@ -75,6 +75,7 @@ function launchArguments(values:Record<string,string|boolean|string[]|undefined>
   for (const value of (values.arg as string[]|undefined) ?? []) args.push('--arg='+value);
   if (values.message!==undefined) args.push('--message='+values.message);
   if (values.resume!==undefined) args.push('--resume='+values.resume);
+  if (values['switch-profile']) args.push('--switch-profile');
   if (values['strict-mcp']) args.push('--strict-mcp');
   if (values['inherit-mcp']) args.push('--inherit-mcp');
   if (nativeArgs.length) args.push('--',...nativeArgs);
@@ -99,13 +100,13 @@ try {
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
     save:{type:'string'},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},harness:{type:'string'},'no-workspace':{type:'boolean'},yes:{type:'boolean'},directory:{type:'string',default:process.cwd()},'base-url':{type:'string'},'api-key-env':{type:'string'},
     build:{type:'boolean'},exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},
-    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
+    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
   }});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? rawArgs.length;
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
   const nativeArgs=[...(values['native-arg'] ?? []),...rawArgs.slice(separator+1)];
   const runCommand=['run','agent'].includes(positionals[0] ?? '');
-  if ((values['print-launch'] || values['print-acp'] || values['acp-adapter']!==undefined || values['native-arg'] || values.resume!==undefined || separator<rawArgs.length) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('Prepared launches, --resume and native arguments require run or agent');
+  if ((values['print-launch'] || values['print-acp'] || values['acp-adapter']!==undefined || values['native-arg'] || values.resume!==undefined || values['switch-profile'] || separator<rawArgs.length) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('Prepared launches, --resume, --switch-profile and native arguments require run or agent');
   if ((values['strict-mcp'] || values['inherit-mcp']) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('--strict-mcp and --inherit-mcp require run or agent');
   if (values.parent!==undefined && !runCommand) throw new Error('--parent requires run or agent');
   if (values['agent-only'] && !runCommand) throw new Error('--agent-only requires run or agent');
@@ -278,6 +279,7 @@ try {
     if (values['acp-adapter']!==undefined && !values['print-acp']) throw new Error('--acp-adapter requires --print-acp');
     if (values.build && nativeArgs.length) throw new Error('--build does not accept native arguments');
     if (values.build && (values.model!==undefined || values.reasoning!==undefined || values.speed!==undefined || values.arg!==undefined || values.resume!==undefined || values['strict-mcp'] || values['inherit-mcp'])) throw new Error('--build does not accept launch overrides, arguments or --resume');
+    if (values['switch-profile'] && values.resume===undefined) throw new Error('--switch-profile moves a resumed session to another profile; use it with --resume ID');
     if (values.reload && values.resume===undefined) throw new Error('--reload takes a new snapshot for a resume; use it with --resume ID');
     if (values.reload && values.snapshot!==undefined) throw new Error('Choose only one of --snapshot or --reload');
     if (values.snapshot==='') throw new Error('--snapshot needs the path of a snapshot folder');
@@ -303,7 +305,9 @@ try {
     const root=snapshot.path,built={snapshot:{path:snapshot.path,digest:snapshot.digest}};
     // A resume whose recorded name no longer resolves (a removed profile, agent or variant) starts nothing: there is
     // no fallback to the old bundle, because the record does not say which one it used (T-83 D10).
-    if (record) {
+    // A switch launches the profile it names, so the recorded one need not resolve any more.
+    const switching=!!values['switch-profile'];
+    if (record && !switching) {
       const recorded=`${record.profile}${record.variant?':'+record.variant:''}`;
       try { resolveProfile(root,recorded,workspace,{agentOnly:record.entry_kind==='agent'}); } catch (error) {
         // A recorded snapshot holds every name the launch could use, so failing there means this CLI rejects its files.
@@ -311,8 +315,8 @@ try {
         throw new StartFresh(`Session ${values.resume} was started as ${recorded}, which this Agent Farm no longer has. Start a fresh Session.`);
       }
     }
-    const linked=record ? resumeLink(root,positionals[1]!,record,workspace) : undefined;
-    let requested=linked ? linked.requested : values.resume!==undefined ? resumedProfile(root,positionals[1]!,values.resume,workspace) : positionals[1]!;
+    const linked=record && !switching ? resumeLink(root,positionals[1]!,record,workspace) : undefined;
+    let requested=linked ? linked.requested : values.resume!==undefined && !switching ? resumedProfile(root,positionals[1]!,values.resume,workspace) : positionals[1]!;
     // A launch with a parent must be one of its links (D2). The flag wins over the token this shell inherited.
     // A resume keeps the parent and link recorded at its first launch, so it is not checked again.
     if (values.parent==='') throw new Error('--parent needs a parent token (PLUGIN/NAME[:VARIANT]@LAUNCH-ID)');
