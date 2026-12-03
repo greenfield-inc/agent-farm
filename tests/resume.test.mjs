@@ -176,3 +176,18 @@ test('--switch-profile needs --resume',t=>{
  const f=fixture(t),r=f.invoke('reviewer',['--switch-profile']);
  assert.equal(r.status,1);assert.match(r.stderr,/--switch-profile .* use it with --resume ID/);
 });
+
+test('--switch-profile refuses an ID with no launch record, starting nothing (review)',t=>{
+ const f=fixture(t),id='0c6d0d57-2f8b-4c8e-9a47-5b1f9e2f3a10';
+ const r=f.invoke('auditor',['--resume',id,'--switch-profile']);
+ assert.equal(r.status,1);assert.equal(r.launched,undefined);assert.deepEqual(r.reported,[]);assert.deepEqual(f.launches(),[]);
+ assert.match(r.stderr,new RegExp(`--switch-profile needs the launch record of ${id}`));
+});
+
+test('--switch-profile refuses a Claude session with no saved conversation, starting nothing (review)',t=>{
+ const f=fixture(t),id=f.invoke('planner:claude').reported[0];
+ const r=f.invoke('reviewer',['--resume',id,'--switch-profile']);
+ assert.equal(r.status,1);assert.equal(r.launched,undefined);assert.deepEqual(r.reported,[]);
+ assert.equal(f.launches().length,1,'no record was written');
+ assert.match(r.stderr,new RegExp(`no saved conversation for ${id}`));assert.match(r.stderr,/agent-farm run reviewer/);
+});

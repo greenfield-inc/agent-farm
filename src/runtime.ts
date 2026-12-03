@@ -1118,9 +1118,13 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
   if (!resume) throw new Error('--resume needs a session ID');
   const saved=readLaunchRecord(resume,home);
   // An ID Agent Farm did not record is a native session ID; hand it to the harness as is.
-  if (!saved) return {resume,report:resume};
+  if (!saved) {
+    // A switch checks the recorded harness and hands the host a new launch ID, so it needs the record.
+    if (context.switchProfile) throw new Error(`--switch-profile needs the launch record of ${resume}, and there is none under ${launchRecords(home)}; it continues only a session Agent Farm recorded`);
+    return {resume,report:resume};
+  }
   if (saved.headless) throw new Error(`Session ${resume} was a headless launch (${saved.profile}${saved.variant?':'+saved.variant:''}); it can be found in its records and telemetry, but not resumed`);
-  if (context.switchProfile && (saved.profile!==profile || saved.variant!==variant)) return switchedSession(saved,harness,variant?`${profile}:${variant}`:profile,{env,home,record,fresh});
+  if (context.switchProfile && (saved.profile!==profile || saved.variant!==variant)) return switchedSession(saved,harness,variant?`${profile}:${variant}`:profile,{env,home,record});
   if (saved.profile!==manifest.profile || saved.harness!==harness) {
     const hint=saved.harness==='claude' && harness==='claude' ? `, or add --switch-profile to continue it as ${variant?`${profile}:${variant}`:profile}` : '';
     throw new Error(`Session ${resume} was launched as ${saved.profile}${saved.variant?':'+saved.variant:''} on ${saved.harness}; resume it with that profile and variant${hint}`);
@@ -1138,17 +1142,15 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
 /** `--resume ID --switch-profile`: the recorded conversation continues under `ref`, as a new launch with its own ID
  *  and record, so a host keeps resuming by launch ID. The old record stays. Only Claude can do this: its transcripts
  *  live in one place for every profile, while Codex keeps each profile's threads in that profile's own CODEX_HOME. */
-function switchedSession(saved: LaunchRecord, harness: 'claude'|'codex', ref: string, launch: {env: NodeJS.ProcessEnv; home: string; record: (id: string)=>LaunchRecord; fresh: (id?: string)=>LaunchSession}): LaunchSession {
+function switchedSession(saved: LaunchRecord, harness: 'claude'|'codex', ref: string, launch: {env: NodeJS.ProcessEnv; home: string; record: (id: string)=>LaunchRecord}): LaunchSession {
   const next=`Start a new session instead: agent-farm run ${ref}`;
   if (saved.harness!==harness) throw new Error(`Session ${saved.id} runs on ${saved.harness} and ${ref} runs on ${harness}; --switch-profile keeps a conversation only on the same harness. ${next}`);
   if (harness==='codex') throw new Error(`Session ${saved.id} runs on Codex, and Codex keeps each profile's conversations apart (in the profile's own CODEX_HOME), so ${ref} can't reopen it. ${next}`);
-  const id=randomUUID(),record={...launch.record(id),switched_from:saved.id};
+  // A switch that can't continue the conversation starts nothing, so a host keeps the old launch ID.
   const native=saved.native_session_id ?? (claudeTranscriptExists(saved.id,launch.env,launch.home) ? saved.id : undefined);
-  if (!native) {
-    console.error(`agent-farm: no saved conversation for ${saved.id}; starting a new one as ${ref}`);
-    return {...launch.fresh(id),record};
-  }
-  return {resume:native,report:id,launch:id,record:{...record,native_session_id:native}};
+  if (!native) throw new Error(`--switch-profile found no saved conversation for ${saved.id}, so there is nothing to continue as ${ref}. ${next}`);
+  const id=randomUUID();
+  return {resume:native,report:id,launch:id,record:{...launch.record(id),switched_from:saved.id,native_session_id:native}};
 }
 /** One line on stderr per connection a launch left out, with the command that signs in. */
 function reportUnavailable(unavailable: UnavailableConnection[]): void {

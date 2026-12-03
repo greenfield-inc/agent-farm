@@ -655,8 +655,11 @@ The old record is kept. When the named profile and variant are the ones
 recorded, the flag changes nothing. The switch is refused, starting nothing,
 when the two profiles run on different harnesses (a Claude transcript means
 nothing to Codex) and between Codex profiles, because Codex keeps each
-profile's threads in that profile's own runtime Codex home. Both errors end
-with `Start a new session instead: agent-farm run REF`.
+profile's threads in that profile's own runtime Codex home. It is also
+refused when the ID has no launch record, or when the recorded Claude session
+has no saved conversation, so a switch never prints a new ID for an empty
+conversation; the old ID still resumes as before. The harness and
+no-conversation errors end with `Start a new session instead: agent-farm run REF`.
 
 A host that runs `agent-farm run` in a terminal it owns can restore that
 terminal into the same conversation. When the host sets
