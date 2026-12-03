@@ -914,6 +914,25 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
   });
   return {manifest,agent,route,bundle,directory,launch,env,envOverrides,provider,telemetry,access,telemetryConnection,instructions,nativeChildren,unavailable,mcp};
 }
+/** Claude Code reads --append-system-prompt only when a conversation starts: on --resume it keeps the instructions the
+ *  conversation began with (checked on Claude Code 2.1.335). A SessionStart hook's additionalContext does reach a resumed
+ *  conversation, so a Claude resume also passes this hook in --settings. It runs on every SessionStart of the process
+ *  (resume, then any clear or compact), so the instructions survive those too. The hook prints a file written here,
+ *  named by its content, so the instructions never pass through a shell command line. */
+export function resumeContextFile(ref: string, instructions: string, home?: string, write = true): string {
+  const content=JSON.stringify({hookSpecificOutput:{hookEventName:'SessionStart',additionalContext:resumeContext(ref,instructions)}});
+  const file=path.join(home ?? os.homedir(),'.cache/agent-farm/resume-context',hash(content).slice(0,24)+'.json');
+  if (write && !fs.existsSync(file)) { fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700}); fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600}); fs.renameSync(file+'.'+process.pid,file); }
+  return file;
+}
+/** The instructions a resumed conversation gets. The old ones stay in its transcript, so these say they replace them. */
+export function resumeContext(ref: string, instructions: string): string {
+  return `AGENT FARM PROFILE INSTRUCTIONS (${ref})\nThis conversation was resumed as ${ref}. These instructions replace any earlier profile instructions in this conversation, including the ones it started with; where they differ, follow these.\n\n${instructions}`;
+}
+/** Claude Code settings that run `cat FILE` on SessionStart. The path is single-quoted for the hook's POSIX shell. */
+export function resumeSettings(file: string): {hooks: {SessionStart: {hooks: {type: 'command'; command: string; timeout: number}[]}[]}} {
+  return {hooks:{SessionStart:[{hooks:[{type:'command',command:`cat '${file.replace(/'/g,"'\\''")}'`,timeout:5}]}]}};
+}
 /** Native Claude arguments that run it non-interactively: `--print`, `-p`, or a short-flag cluster with p (`-pc`). */
 export function claudePrintMode(nativeArgs: string[] = []): boolean {
   return nativeArgs.some(arg => arg==='--print' || /^-[A-Za-z]*p[A-Za-z]*$/.test(arg));
@@ -965,7 +984,10 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     if (launch.model.reasoning) argv.push('--effort',launch.model.reasoning);
     if (instructions) argv.push('--append-system-prompt',instructions);
     if (defaultHeadless) argv.push('--print','--output-format','json');
-    if (options.resume) argv.push('--resume',options.resume);
+    if (options.resume) {
+      argv.push('--resume',options.resume);
+      if (instructions) argv.push('--settings',JSON.stringify(resumeSettings(resumeContextFile(launchRef(manifest,route),instructions,options.home,options.prepare!==false))));
+    }
     else if (options.sessionId) argv.push('--session-id',options.sessionId);
   } else {
     argv=['codex',...(defaultHeadless ? ['exec','--skip-git-repo-check','--json'] : []),...(options.resume ? ['resume',options.resume] : []),'--yolo','--cd',manifest.directory,'--model',launch.model.name];

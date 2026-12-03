@@ -493,7 +493,8 @@ source: docs/agent/plans/invoice-pdf/handoff/WP-01.md
 
 `headless` is `true` for `--exec` and every `--print-launch`, and `false`
 otherwise, including `--print-acp`. Claude receives the block through `--append-system-prompt`; Codex
-receives it through `developer_instructions`. It is present whether or not a
+receives it through `developer_instructions`. A Claude resume also gets it from a
+`SessionStart` hook (see [Resuming a session](#resuming-a-session)). It is present whether or not a
 message is supplied. Arguments are context only: there is no templating or
 substitution into instructions, skills, or frontmatter.
 
@@ -660,6 +661,17 @@ refused when the ID has no launch record, or when the recorded Claude session
 has no saved conversation, so a switch never prints a new ID for an empty
 conversation; the old ID still resumes as before. The harness and
 no-conversation errors end with `Start a new session instead: agent-farm run REF`.
+
+Claude Code reads `--append-system-prompt` only when a conversation starts; on
+`--resume` it keeps the instructions the conversation began with. So every
+Claude `--resume` (with or without `--switch-profile` or `--reload`) also passes
+`--settings` with a `SessionStart` hook that gives Claude this launch's
+instructions as `additionalContext`, headed `AGENT FARM PROFILE INSTRUCTIONS
+(REF)` and saying they replace any earlier profile instructions in the
+conversation. The hook prints a file under
+`~/.cache/agent-farm/resume-context/`, named by its content, and runs on every
+`SessionStart` of that Claude process (the resume, then any `/clear` or
+compact). Fresh launches and Codex resumes are unchanged.
 
 A host that runs `agent-farm run` in a terminal it owns can restore that
 terminal into the same conversation. When the host sets
