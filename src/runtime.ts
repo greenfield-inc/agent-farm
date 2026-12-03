@@ -918,20 +918,44 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
  *  conversation began with (checked on Claude Code 2.1.335). A SessionStart hook's additionalContext does reach a resumed
  *  conversation, so a Claude resume also passes this hook in --settings. It runs on every SessionStart of the process
  *  (resume, then any clear or compact), so the instructions survive those too. The hook prints a file written here,
- *  named by its content, so the instructions never pass through a shell command line. */
+ *  named by its content, so the instructions never pass through a command line. */
 export function resumeContextFile(ref: string, instructions: string, home?: string, write = true): string {
   const content=JSON.stringify({hookSpecificOutput:{hookEventName:'SessionStart',additionalContext:resumeContext(ref,instructions)}});
   const file=path.join(home ?? os.homedir(),'.cache/agent-farm/resume-context',hash(content).slice(0,24)+'.json');
   if (write && !fs.existsSync(file)) { fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700}); fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600}); fs.renameSync(file+'.'+process.pid,file); }
   return file;
 }
+/** Replaced with the time each time the hook runs. Claude Code (2.1.335) drops an additionalContext that matches one
+ *  already in the conversation, so without it a switch back to a profile used before (A, B, A) would keep B's. */
+const resumeStamp='@@AGENT_FARM_DELIVERED_AT@@';
 /** The instructions a resumed conversation gets. The old ones stay in its transcript, so these say they replace them. */
 export function resumeContext(ref: string, instructions: string): string {
-  return `AGENT FARM PROFILE INSTRUCTIONS (${ref})\nThis conversation was resumed as ${ref}. These instructions replace any earlier profile instructions in this conversation, including the ones it started with; where they differ, follow these.\n\n${instructions}`;
+  return `AGENT FARM PROFILE INSTRUCTIONS (${ref}, ${resumeStamp})\nThis conversation was resumed as ${ref}. These instructions replace any earlier profile instructions in this conversation, including the ones it started with; where they differ, follow these.\n\n${instructions}`;
 }
-/** Claude Code settings that run `cat FILE` on SessionStart. The path is single-quoted for the hook's POSIX shell. */
-export function resumeSettings(file: string): {hooks: {SessionStart: {hooks: {type: 'command'; command: string; timeout: number}[]}[]}} {
-  return {hooks:{SessionStart:[{hooks:[{type:'command',command:`cat '${file.replace(/'/g,"'\\''")}'`,timeout:5}]}]}};
+/** Claude Code settings whose SessionStart hook prints FILE, stamped with the time. The hook is exec form (`command` and `args`), which Claude
+ *  spawns with no shell on every platform, so no path needs quoting for sh, Git Bash or PowerShell. It runs this Node. */
+export function resumeSettings(file: string): {hooks: {SessionStart: {hooks: {type: 'command'; command: string; args: string[]; timeout: number}[]}[]}} {
+  return {hooks:{SessionStart:[{hooks:[{type:'command',command:process.execPath,args:['-e',`process.stdout.write(require("fs").readFileSync(process.argv[1],"utf8").replace(${JSON.stringify(resumeStamp)},()=>new Date().toISOString()))`,file],timeout:5}]}]}};
+}
+/** Claude takes the last --settings it is given, so a native --settings (a file or inline JSON, `--settings X` or
+ *  `--settings=X`) is read and the resume hook added to its SessionStart hooks; the result replaces every native one.
+ *  A file path resolves from `cwd`, Claude's working directory. */
+export function mergeResumeSettings(nativeArgs: string[], hook: ReturnType<typeof resumeSettings>, cwd: string): {nativeArgs: string[]; settings: Record<string,unknown>} {
+  const rest: string[]=[];let given: string|undefined;
+  for (let i=0;i<nativeArgs.length;i++) {
+    const arg=nativeArgs[i]!;
+    if (arg==='--settings' && i+1<nativeArgs.length) { given=nativeArgs[++i]; continue; }
+    if (arg.startsWith('--settings=')) { given=arg.slice('--settings='.length); continue; }
+    rest.push(arg);
+  }
+  if (given===undefined) return {nativeArgs,settings:hook};
+  let base: unknown;
+  try { base=JSON.parse(given.trim().startsWith('{') ? given : fs.readFileSync(path.resolve(cwd,given),'utf8')); }
+  catch (error) { throw new Error(`Could not read --settings ${given} to add the resume instructions hook to it: ${error instanceof Error ? error.message : error}`); }
+  if (!base || typeof base!=='object' || Array.isArray(base)) throw new Error(`--settings ${given} is not a JSON object, so the resume instructions hook can't be added to it`);
+  const settings=base as Record<string,unknown>,hooks=(settings.hooks && typeof settings.hooks==='object' ? settings.hooks : {}) as Record<string,unknown>;
+  const existing=Array.isArray(hooks.SessionStart) ? hooks.SessionStart : [];
+  return {nativeArgs:rest,settings:{...settings,hooks:{...hooks,SessionStart:[...existing,...hook.hooks.SessionStart]}}};
 }
 /** Native Claude arguments that run it non-interactively: `--print`, `-p`, or a short-flag cluster with p (`-pc`). */
 export function claudePrintMode(nativeArgs: string[] = []): boolean {
@@ -969,7 +993,7 @@ function wrapLaunch(resolved: ResolvedLaunch, argv: string[], acp?: {adapter: st
 export function command(bundle: string, route: string, options: LaunchOptions = {}) {
   const resolved=resolveLaunchFor(bundle,route,options);
   const {manifest,agent,launch,directory,env,envOverrides,instructions}=resolved;
-  const nativeArgs=options.nativeArgs ?? [];
+  let nativeArgs=options.nativeArgs ?? [];
   // Explicit native arguments own the mode and output format, including resume.
   const defaultHeadless=options.headless && nativeArgs.length===0;
   let argv: string[];
@@ -986,7 +1010,11 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     if (defaultHeadless) argv.push('--print','--output-format','json');
     if (options.resume) {
       argv.push('--resume',options.resume);
-      if (instructions) argv.push('--settings',JSON.stringify(resumeSettings(resumeContextFile(launchRef(manifest,route),instructions,options.home,options.prepare!==false))));
+      if (instructions) {
+        const merged=mergeResumeSettings(nativeArgs,resumeSettings(resumeContextFile(launchRef(manifest,route),instructions,options.home,options.prepare!==false)),manifest.directory);
+        nativeArgs=merged.nativeArgs;
+        argv.push('--settings',JSON.stringify(merged.settings));
+      }
     }
     else if (options.sessionId) argv.push('--session-id',options.sessionId);
   } else {

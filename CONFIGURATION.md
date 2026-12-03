@@ -667,11 +667,18 @@ Claude Code reads `--append-system-prompt` only when a conversation starts; on
 Claude `--resume` (with or without `--switch-profile` or `--reload`) also passes
 `--settings` with a `SessionStart` hook that gives Claude this launch's
 instructions as `additionalContext`, headed `AGENT FARM PROFILE INSTRUCTIONS
-(REF)` and saying they replace any earlier profile instructions in the
-conversation. The hook prints a file under
-`~/.cache/agent-farm/resume-context/`, named by its content, and runs on every
-`SessionStart` of that Claude process (the resume, then any `/clear` or
-compact). Fresh launches and Codex resumes are unchanged.
+(REF, TIME)` and saying they replace any earlier profile instructions in the
+conversation. The hook runs the Node that runs Agent Farm, with no shell, to
+print a file under `~/.cache/agent-farm/resume-context/`, named by its content,
+with TIME set when it runs: Claude ignores a context identical to one already in
+the conversation, which would otherwise lose a switch back to an earlier profile.
+It runs on every `SessionStart` of that Claude process (the resume, then any
+`/clear` or compact). Claude uses only the last `--settings` it is given, so a
+native `--settings` (a file or inline JSON) is read and the hook added to its
+`SessionStart` hooks; one that can't be read stops the resume. Where Claude's
+settings disable hooks (`disableAllHooks`, or managed settings that allow only
+managed hooks), the hook doesn't run and a resume keeps the instructions the
+conversation started with. Fresh launches and Codex resumes are unchanged.
 
 A host that runs `agent-farm run` in a terminal it owns can restore that
 terminal into the same conversation. When the host sets
