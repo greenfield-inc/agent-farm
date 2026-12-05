@@ -8,12 +8,15 @@ import {files,hash} from './runtime.js';
 import {readPhoto} from './svg.js';
 
 const sections=['profiles','agents','skills','instructions','references'];
-interface Plugin{name:string;version:string;cli_major:number;source?:{repository:string;commit:string};checksums?:Record<string,string>}
+/** Where a packed plugin came from: its repository, the commit packed, and its folder in that repository (`.` for the root; absent in packs from earlier Agent Farm versions). */
+export interface PackedSource{repository:string;commit:string;path?:string}
+interface Plugin{name:string;version:string;cli_major:number;source?:PackedSource;checksums?:Record<string,string>}
 interface Receipt{name:string;version:string;layout?:number;source?:unknown;checksums:Record<string,string>}
 
 function manifest(root:string):Plugin{
  const file=path.join(root,'plugin.yaml'),doc=parseDocument(fs.readFileSync(file,'utf8'),{uniqueKeys:true});if(doc.errors.length)throw new Error(doc.errors.map(e=>e.message).join('; '));const value=doc.toJS() as Plugin;
- configurationName(value?.name,'plugin name');if(!/^\d+\.\d+\.\d+$/.test(value?.version??'')||value?.cli_major!==0)throw new Error(`Expected a valid plugin name, semantic version, and cli_major: 0 in ${file}`);return value;
+ configurationName(value?.name,'plugin name');if(!/^\d+\.\d+\.\d+$/.test(value?.version??'')||value?.cli_major!==0)throw new Error(`Expected a valid plugin name, semantic version, and cli_major: 0 in ${file}`);
+ const folder=value.source?.path;if(folder!==undefined&&(typeof folder!=='string'||!validFolder(folder)))throw new Error(`Expected source.path in ${file} to be a folder inside the repository, such as plugins/${value.name} or .`);return value;
 }
 function inventory(root:string){const entries:Record<string,string>={};for(const section of sections){const folder=path.join(root,section);if(!fs.existsSync(folder))continue;for(const file of files(folder))entries[path.relative(root,file).split(path.sep).join('/')]=hash(fs.readFileSync(file));}return entries;}
 function validRelative(relative:string){const parts=relative.split(/[\\/]/);if((!sections.includes(parts[0]!)&&relative!=='plugin.yaml')||parts.includes('..')||path.isAbsolute(relative))throw new Error(`Invalid plugin receipt path: ${relative}`);}
@@ -35,10 +38,25 @@ export function validatePlugin(root:string,hostRoot?:string){
  return {info,checksums,profiles};
 }
 
-export function packPlugin(source:string,destination:string){
- source=fs.realpathSync(source);destination=path.resolve(destination);const {info,checksums}=validatePlugin(source);if(fs.existsSync(destination))throw new Error('Output already exists; choose a fresh output directory');const commit=execFileSync('git',['rev-parse','HEAD'],{cwd:source,encoding:'utf8'}).trim();let repository=info.source?.repository;
- if(!repository){try{repository=execFileSync('git',['remote','get-url','origin'],{cwd:source,encoding:'utf8'}).trim();}catch{repository=source;}}
- fs.mkdirSync(destination,{recursive:true});for(const relative of Object.keys(checksums)){const target=path.join(destination,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(source,relative),target);}fs.writeFileSync(path.join(destination,'plugin.yaml'),stringify({...info,source:{repository,commit},checksums}));return validatePlugin(destination);
+/** A repository-relative folder: `.` or forward-slash segments, none of them `..`. */
+function validFolder(folder:string){return folder==='.'||(folder!==''&&!folder.startsWith('/')&&!/^[a-zA-Z]:/.test(folder)&&folder.split('/').every(part=>part!==''&&part!=='.'&&part!=='..'&&!part.includes('\\')));}
+/** A remote URL without the user name or token an HTTPS remote can carry. */
+export function publicRepository(url:string){try{const parsed=new URL(url);if(parsed.username||parsed.password){parsed.username='';parsed.password='';return parsed.toString();}}catch{}return url;}
+function git(cwd:string,...args:string[]){return execFileSync('git',args,{cwd,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();}
+
+/**
+ * Pack the plugin at `source` (or at `source/<options.path>`, for a repository checkout) into `destination`, with
+ * checksums and `source: {repository, commit, path}`. The commit is the checkout's HEAD, the path is the plugin's
+ * folder in that repository as git sees it, and the repository is `options.repository`, else the manifest's own
+ * source repository, else the origin remote, else the checkout's folder.
+ */
+export function packPlugin(source:string,destination:string,options:{path?:string;repository?:string}={}){
+ source=fs.realpathSync(source);
+ if(options.path!==undefined){const folder=options.path.split(path.sep).join('/').replace(/\/+$/,'');if(!validFolder(folder))throw new Error(`--path must be a folder inside SOURCE, such as plugins/<name>: ${options.path}`);const plugin=path.join(source,folder);if(!fs.existsSync(path.join(plugin,'plugin.yaml')))throw new Error(`No plugin.yaml in ${plugin}`);source=fs.realpathSync(plugin);}
+ destination=path.resolve(destination);const {info,checksums}=validatePlugin(source);if(fs.existsSync(destination))throw new Error('Output already exists; choose a fresh output directory');
+ const commit=git(source,'rev-parse','HEAD'),folder=git(source,'rev-parse','--show-prefix').replace(/\/$/,'')||'.';let repository=options.repository;
+ if(!repository){try{repository=git(source,'remote','get-url','origin');}catch{repository=info.source?.repository??fs.realpathSync(git(source,'rev-parse','--show-toplevel'));}}
+ fs.mkdirSync(destination,{recursive:true});for(const relative of Object.keys(checksums)){const target=path.join(destination,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(source,relative),target);}fs.writeFileSync(path.join(destination,'plugin.yaml'),stringify({...info,source:{repository:publicRepository(repository),commit,path:folder},checksums}));return validatePlugin(destination);
 }
 
 function readReceipt(file:string):Receipt|undefined{return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):undefined;}

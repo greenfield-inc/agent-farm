@@ -226,3 +226,78 @@ test('plugin pack accepts a plugin without a source',t=>{
  assert.ok(Object.keys(packed.info.checksums).length>0);
  assert.equal(packed.info.source.repository,fs.realpathSync(source.root));
 });
+
+/** A git repository holding the fixture plugin at plugins/roles, with an origin remote, committed. */
+function repositoryWithPlugin(t,origin='https://github.com/example/plugins.git'){
+ const base=fixture(t),repo=path.join(base,'repo');
+ const plugin=makePlugin(base,'roles');
+ fs.mkdirSync(path.join(repo,'plugins'),{recursive:true});
+ fs.renameSync(plugin.root,path.join(repo,'plugins/roles'));
+ put(repo,'README.md','fixture repository\n');
+ const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();
+ git('init','-q');
+ if(origin)git('remote','add','origin',origin);
+ git('add','.');
+ git('-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','fixture');
+ return {base,repo,commit:git('rev-parse','HEAD')};
+}
+
+test('plugin pack --path records the plugin\'s folder in its repository, and the receipt and list carry it',t=>{
+ const {base,repo,commit}=repositoryWithPlugin(t),output=path.join(base,'packed'),config=path.join(base,'config');
+ const result=cliRun(config,['plugin','pack',repo,output,'--path','plugins/roles']);
+ assert.equal(result.status,0,result.stderr);
+ assert.deepEqual(JSON.parse(result.stdout).source,{repository:'https://github.com/example/plugins.git',commit,path:'plugins/roles'});
+ assert.match(commit,/^[0-9a-f]{40}$/);
+ assert.deepEqual(validatePlugin(output).info.source,{repository:'https://github.com/example/plugins.git',commit,path:'plugins/roles'});
+ assert.equal(cliRun(config,['plugin','validate',output]).status,0);
+ assert.equal(cliRun(config,['plugin','install',output]).status,0);
+ const receipt=JSON.parse(fs.readFileSync(path.join(config,'.plugins/roles.json'),'utf8'));
+ assert.deepEqual(receipt.source,{repository:'https://github.com/example/plugins.git',commit,path:'plugins/roles'});
+ assert.deepEqual(JSON.parse(cliRun(config,['plugin','list']).stdout)[0].source,receipt.source);
+});
+
+test('plugin pack reads the path from git when SOURCE is the plugin folder, and records . for a repository root',t=>{
+ const {base,repo,commit}=repositoryWithPlugin(t);
+ const nested=cliRun(path.join(base,'config'),['plugin','pack',path.join(repo,'plugins/roles'),path.join(base,'nested')]);
+ assert.equal(nested.status,0,nested.stderr);
+ assert.deepEqual(JSON.parse(nested.stdout).source,{repository:'https://github.com/example/plugins.git',commit,path:'plugins/roles'});
+ const root=makePlugin(base,'top');
+ execFileSync('git',['init','-q'],{cwd:root.root});
+ execFileSync('git',['add','.'],{cwd:root.root});
+ execFileSync('git',['-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','fixture'],{cwd:root.root});
+ const top=cliRun(path.join(base,'config'),['plugin','pack',root.root,path.join(base,'top-packed')]);
+ assert.equal(top.status,0,top.stderr);
+ assert.equal(JSON.parse(top.stdout).source.path,'.');
+});
+
+test('plugin pack drops credentials from the origin URL',t=>{
+ const {base,repo}=repositoryWithPlugin(t,'https://user:secret-token@github.com/example/plugins.git');
+ const result=cliRun(path.join(base,'config'),['plugin','pack',repo,path.join(base,'packed'),'--path','plugins/roles']);
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(JSON.parse(result.stdout).source.repository,'https://github.com/example/plugins.git');
+ assert.doesNotMatch(fs.readFileSync(path.join(base,'packed/plugin.yaml'),'utf8'),/secret-token/);
+});
+
+test('plugin pack --path refuses a path outside SOURCE, a missing folder, and other commands',t=>{
+ const {base,repo}=repositoryWithPlugin(t),config=path.join(base,'config');
+ for(const bad of ['../elsewhere','/abs/plugins/roles','plugins/missing']){
+  const result=cliRun(config,['plugin','pack',repo,path.join(base,'out-'+bad.replace(/\W/g,'')),'--path',bad]);
+  assert.notEqual(result.status,0,bad);
+ }
+ assert.match(cliRun(config,['plugin','list','--path','plugins/roles']).stderr,/--path is only supported by plugin pack/);
+});
+
+test('a manifest whose source.path leaves the repository is rejected',t=>{
+ const base=fixture(t),plugin=makePlugin(base,'roles');
+ plugin.put('plugin.yaml','name: roles\nversion: 1.0.0\ncli_major: 0\nsource:\n  repository: https://github.com/example/plugins.git\n  commit: 0123456789abcdef0123456789abcdef01234567\n  path: ../outside\n');
+ assert.throws(()=>validatePlugin(plugin.root),/source\.path/);
+});
+
+test('a packed plugin without source.path still installs and lists unchanged',t=>{
+ const base=fixture(t),plugin=makePlugin(base,'roles'),config=path.join(base,'config');
+ const legacy={repository:'https://github.com/example/plugins.git',commit:'0123456789abcdef0123456789abcdef01234567'};
+ plugin.put('plugin.yaml',`name: roles\nversion: 1.0.0\ncli_major: 0\nsource:\n  repository: ${legacy.repository}\n  commit: ${legacy.commit}\n`);
+ installPlugin(plugin.root,config);
+ assert.deepEqual(JSON.parse(fs.readFileSync(path.join(config,'.plugins/roles.json'),'utf8')).source,legacy);
+ assert.deepEqual(listPlugins(config),[{name:'roles',version:'1.0.0',source:legacy,profiles:2}]);
+});
