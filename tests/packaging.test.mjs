@@ -114,9 +114,15 @@ test('restore never overwrites a manifest edited after an interrupted pack',t=>{
   assert.match(result.stderr,/plugins\/greenfield\/plugin\.yaml changed since an earlier pack stamped it/);
   assert.equal(fs.readFileSync(manifest,'utf8'),edited,`${command} kept the edit`);
  }
- // Back to the committed text, the saved copy is stale but harmless: restore leaves the files and clears it.
+ // Back to the committed text (with CRLF, as git on Windows checks it out), the saved copy is stale but harmless:
+ // restore leaves the files and clears it.
  git('checkout','--','plugins');
- assert.equal(run('restore').status,0);
+ const crlf=committed.replace(/\r?\n/g,'\r\n');
+ fs.writeFileSync(manifest,crlf);
+ const restored=run('restore');
+ assert.equal(restored.status,0,restored.stderr);
+ assert.equal(fs.readFileSync(manifest,'utf8'),crlf,'a line-ending difference is not an edit, and is left alone');
+ git('checkout','--','plugins');
  assert.equal(git('status','--porcelain','--','plugins'),'');
  assert.equal(fs.existsSync(path.join(base,'.agent-farm/generated/bundled-plugin-manifests.json')),false);
 });

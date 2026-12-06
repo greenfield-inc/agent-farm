@@ -15,12 +15,15 @@ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['i
 
 // Puts back each manifest that still holds what the stamp wrote. One already back to its original is left alone;
 // one changed since the stamp is never overwritten: restore refuses, names it, and keeps the saved file.
+// Line endings don't count: git on Windows checks a manifest out with CRLF.
+const same=(a,b)=>a!==undefined&&b!==undefined&&a.replace(/\r\n/g,'\n')===b.replace(/\r\n/g,'\n');
+const current=relative=>fs.existsSync(path.join(root,relative))?fs.readFileSync(path.join(root,relative),'utf8'):undefined;
 function restore(){
  if(!fs.existsSync(saved))return;
  const entries=Object.entries(JSON.parse(fs.readFileSync(saved,'utf8')));
- const changed=entries.filter(([relative,{original,stamped}])=>{const current=fs.existsSync(path.join(root,relative))?fs.readFileSync(path.join(root,relative),'utf8'):undefined;return current!==stamped&&current!==original;}).map(([relative])=>relative);
+ const changed=entries.filter(([relative,{original,stamped}])=>!same(current(relative),stamped)&&!same(current(relative),original)).map(([relative])=>relative);
  if(changed.length)throw new Error(`${changed.join(', ')} changed since an earlier pack stamped it, so restoring the saved manifest would overwrite your edit. Check the file (git diff), then delete ${path.relative(root,saved)} and pack again.`);
- for(const [relative,{original,stamped}] of entries)if(fs.readFileSync(path.join(root,relative),'utf8')===stamped)fs.writeFileSync(path.join(root,relative),original);
+ for(const [relative,{original,stamped}] of entries)if(same(current(relative),stamped))fs.writeFileSync(path.join(root,relative),original);
  fs.rmSync(saved);
 }
 
