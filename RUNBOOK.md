@@ -75,7 +75,9 @@ runs `scripts/pack-bundled-plugins.mjs stamp`, which writes checksums and
 The commit is HEAD, so publish only from a pushed commit (the tag workflow
 does). It refuses when `plugins/` differs from HEAD; for a local package that is
 never published, set `AGENT_FARM_PACK_UNSTAMPED=1`. If a pack stops halfway,
-`node scripts/pack-bundled-plugins.mjs restore` puts the manifests back.
+`node scripts/pack-bundled-plugins.mjs restore` (or the next pack) puts the
+manifests back. It restores a manifest only while it still holds what the stamp
+wrote; one you changed since is left alone, and restore stops and names it.
 
 Check a plugin before release with
 `node dist/cli.js plugin validate plugins/<name> --config-root "$(mktemp -d)"`.

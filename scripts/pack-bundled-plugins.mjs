@@ -13,9 +13,14 @@ const saved=path.join(root,'.agent-farm/generated/bundled-plugin-manifests.json'
 const escape='AGENT_FARM_PACK_UNSTAMPED';
 const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
 
+// Puts back each manifest that still holds what the stamp wrote. One already back to its original is left alone;
+// one changed since the stamp is never overwritten: restore refuses, names it, and keeps the saved file.
 function restore(){
  if(!fs.existsSync(saved))return;
- for(const [relative,text] of Object.entries(JSON.parse(fs.readFileSync(saved,'utf8'))))fs.writeFileSync(path.join(root,relative),text);
+ const entries=Object.entries(JSON.parse(fs.readFileSync(saved,'utf8')));
+ const changed=entries.filter(([relative,{original,stamped}])=>{const current=fs.existsSync(path.join(root,relative))?fs.readFileSync(path.join(root,relative),'utf8'):undefined;return current!==stamped&&current!==original;}).map(([relative])=>relative);
+ if(changed.length)throw new Error(`${changed.join(', ')} changed since an earlier pack stamped it, so restoring the saved manifest would overwrite your edit. Check the file (git diff), then delete ${path.relative(root,saved)} and pack again.`);
+ for(const [relative,{original,stamped}] of entries)if(fs.readFileSync(path.join(root,relative),'utf8')===stamped)fs.writeFileSync(path.join(root,relative),original);
  fs.rmSync(saved);
 }
 
@@ -26,7 +31,7 @@ async function stamp(){
   throw new Error(`${reason}. The bundled plugins are published with the commit they come from, so pack from a clean checkout, or set ${escape}=1 for a local package that is never published.`);
  };
  let dirty;
- try{dirty=git('status','--porcelain','--untracked-files=all','--','plugins');}catch{refuse(`${root} is not a git checkout`);}
+ try{dirty=git('status','--porcelain','--untracked-files=all','--ignored','--','plugins');}catch{refuse(`${root} is not a git checkout`);}
  if(dirty)refuse(`plugins/ differs from HEAD:\n${dirty}`);
  const {packPlugin}=await import(new URL('../dist/plugins.js',import.meta.url));
  const manifest=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'));
@@ -36,11 +41,12 @@ async function stamp(){
   for(const name of fs.readdirSync(path.join(root,'plugins')).sort()){
    const relative=`plugins/${name}/plugin.yaml`;
    if(!fs.existsSync(path.join(root,relative)))continue;
-   const {info}=packPlugin(root,path.join(scratch,name),{path:`plugins/${name}`,repository});
-   originals[relative]=fs.readFileSync(path.join(root,relative),'utf8');
+   const {info,warnings}=packPlugin(root,path.join(scratch,name),{path:`plugins/${name}`,repository});
+   if(warnings.length)throw new Error(warnings.join('\n'));// The dirty check above should make this unreachable.
+   originals[relative]={original:fs.readFileSync(path.join(root,relative),'utf8'),stamped:fs.readFileSync(path.join(scratch,name,'plugin.yaml'),'utf8')};
    fs.mkdirSync(path.dirname(saved),{recursive:true});
    fs.writeFileSync(saved,JSON.stringify(originals,null,2));
-   fs.copyFileSync(path.join(scratch,name,'plugin.yaml'),path.join(root,relative));
+   fs.writeFileSync(path.join(root,relative),originals[relative].stamped);
    console.log(`Stamped ${relative}: ${info.source.repository} ${info.source.commit} ${info.source.path}`);
   }
  }catch(error){restore();throw error;}

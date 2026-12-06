@@ -301,3 +301,31 @@ test('a packed plugin without source.path still installs and lists unchanged',t=
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(config,'.plugins/roles.json'),'utf8')).source,legacy);
  assert.deepEqual(listPlugins(config),[{name:'roles',version:'1.0.0',source:legacy,profiles:2}]);
 });
+
+test('plugin pack keeps the user of an ssh:// remote',t=>{
+ const {base,repo}=repositoryWithPlugin(t,'ssh://git@github.com/example/plugins.git');
+ const result=cliRun(path.join(base,'config'),['plugin','pack',repo,path.join(base,'packed'),'--path','plugins/roles']);
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(JSON.parse(result.stdout).source.repository,'ssh://git@github.com/example/plugins.git');
+});
+
+test('plugin pack warns when the packed files differ from the commit it records',t=>{
+ const {base,repo}=repositoryWithPlugin(t),config=path.join(base,'config');
+ const clean=cliRun(config,['plugin','pack',repo,path.join(base,'clean'),'--path','plugins/roles']);
+ assert.equal(clean.status,0,clean.stderr);
+ assert.doesNotMatch(clean.stderr,/warning/);
+ put(repo,'plugins/roles/profiles/planner.yaml','agent: worker\n# edited\n');
+ put(repo,'plugins/roles/skills/review/extra.md','untracked\n');
+ const dirty=cliRun(config,['plugin','pack',repo,path.join(base,'dirty'),'--path','plugins/roles']);
+ assert.equal(dirty.status,0,dirty.stderr);
+ assert.match(dirty.stderr,/warning: The packed files differ from commit [0-9a-f]{12}.*profiles\/planner\.yaml.*skills\/review\/extra\.md/);
+});
+
+test('plugin pack outside a git checkout says it needs one',t=>{
+ const base=fixture(t),plugin=makePlugin(base,'roles');
+ fs.mkdirSync(path.join(base,'empty-ceiling'));
+ const result=spawnSync(process.execPath,[cli,'plugin','pack',plugin.root,path.join(base,'packed'),'--config-root',path.join(base,'config')],{encoding:'utf8',env:{...process.env,GIT_CEILING_DIRECTORIES:base}});
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/plugin pack needs SOURCE in a git checkout with at least one commit/);
+ assert.doesNotMatch(result.stderr,/Command failed/);
+});

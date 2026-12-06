@@ -86,7 +86,7 @@ agent-farm plugin pack SOURCE OUTPUT      # create a checksummed plugin package
 agent-farm plugin pack REPO OUTPUT --path plugins/NAME  # pack a plugin in a repository subfolder
 ```
 
-`plugin pack` needs SOURCE in a git checkout. It copies the plugin's files,
+`plugin pack` needs SOURCE in a git checkout with at least one commit. It copies the plugin's files,
 adds their checksums to `plugin.yaml`, and records where they came from:
 
 ```yaml
@@ -99,8 +99,12 @@ source:
 SOURCE is the plugin folder itself, or, with `--path FOLDER`, a repository
 checkout holding the plugin at `FOLDER`. Either way `path` is the folder as git
 sees it. Without an origin remote, `repository` falls back to the manifest's own
-`source.repository`, then to the checkout's local folder. Credentials in an
-HTTPS remote are dropped. Packs made by earlier Agent Farm versions have no `path`;
+`source.repository`, then to the checkout's local folder. A user name or token in
+an HTTP(S) remote is dropped; other remotes, such as `ssh://git@host/...`, are
+kept as they are. The pack copies the files on disk but records HEAD, so when a
+plugin file is uncommitted, untracked or git-ignored it still packs and prints a
+`warning:` naming those files on stderr; commit them and pack again for a
+source that matches. Packs made by earlier Agent Farm versions have no `path`;
 they still install and list as before. A hand-written `source.path` must stay
 inside the repository (no absolute path or `..`), or validation fails.
 

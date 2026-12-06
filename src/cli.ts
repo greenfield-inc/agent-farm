@@ -234,7 +234,7 @@ try {
   } else if (positionals[0]==='plugin') {
     const operation=positionals[1];
     if (operation==='validate' && positionals.length===3) console.log(JSON.stringify(validatePlugin(path.resolve(positionals[2]!),path.resolve(values['config-root']!)),null,2));
-    else if (operation==='pack' && positionals.length===4) console.log(JSON.stringify(packPlugin(path.resolve(positionals[2]!),path.resolve(positionals[3]!),{path:values.path}).info,null,2));
+    else if (operation==='pack' && positionals.length===4) { const packed=packPlugin(path.resolve(positionals[2]!),path.resolve(positionals[3]!),{path:values.path});for(const warning of packed.warnings)console.error(`warning: ${warning}`);console.log(JSON.stringify(packed.info,null,2)); }
     else if (operation==='install' && (positionals.length===2 || positionals.length===3)) {
       const input=positionals[2],candidate=input?path.resolve(input):undefined,bundledName=input&&candidate&&!fs.existsSync(candidate)?configurationName(input,'bundled plugin name'):'greenfield',bundled=fileURLToPath(new URL('../plugins/'+bundledName,import.meta.url));
       const source=candidate&&fs.existsSync(candidate)?candidate:bundled;if(!fs.existsSync(source))throw new Error(input?`Plugin source or bundled plugin not found: ${input}`:`Bundled default plugin greenfield not found at ${bundled}; reinstall Agent Farm or pass a plugin source`);
