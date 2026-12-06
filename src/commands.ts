@@ -273,10 +273,13 @@ export const commands: Command[] = [
   },
   {
     name: 'plugin pack',
-    usage: 'agent-farm plugin pack SOURCE OUTPUT',
+    usage: 'agent-farm plugin pack SOURCE OUTPUT [--path FOLDER]',
     group: 'plugins',
-    description: 'Create a checksummed plugin package from a source configuration directory.',
-    examples: ['agent-farm plugin pack ./plugins/roles /tmp/roles-package'],
+    description: 'Create a checksummed plugin package from a plugin folder in a git checkout. Its plugin.yaml records source {repository, commit, path}: the origin remote, HEAD, and the plugin\'s folder in the repository (. for the root). See CONFIGURATION.md, Plugins.',
+    flags: [
+      {name: 'path', description: 'SOURCE is a repository checkout and the plugin is in this folder of it, such as plugins/greenfield', type: 'string'},
+    ],
+    examples: ['agent-farm plugin pack ./plugins/roles /tmp/roles-package', 'agent-farm plugin pack ./agent-farm /tmp/greenfield-package --path plugins/greenfield'],
   },
   {
     name: 'doctor',

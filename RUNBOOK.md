@@ -68,6 +68,24 @@ independent; each plugin's version is in its `plugin.yaml`.
   `tests/machine-security.test.mjs`. The Windows ones need `pwsh` (or Windows
   PowerShell), and CI runs them on all three OSes.
 
+`npm publish` (and `npm pack`) publishes each bundled plugin packed: `prepack`
+runs `scripts/pack-bundled-plugins.mjs stamp`, which writes checksums and
+`source: {repository, commit, path: plugins/<name>}` into every
+`plugins/<name>/plugin.yaml`, and `postpack` puts the committed manifests back.
+The commit is HEAD, so publish only from a pushed commit (the tag workflow
+does). It refuses when `plugins/` differs from HEAD; for a local package that is
+never published, set `AGENT_FARM_PACK_UNSTAMPED=1`. Only one pack of a checkout runs at a time:
+`prepack` takes `.agent-farm/generated/bundled-pack.lock` and `postpack`
+releases it, on every path including the override, so a second pack refuses
+while one runs. If a pack stops halfway, run
+`node scripts/pack-bundled-plugins.mjs restore`. It releases the lock and puts
+back every manifest that still holds what the stamp wrote, using the journal
+`.agent-farm/generated/bundled-plugin-manifests.json`. A manifest you changed
+since is left alone and stays in the journal, and restore names it. Before
+packing again, compare it with HEAD, remove any `source` and `checksums` lines
+the stamp added, commit the edit you want or revert it, then delete the
+journal.
+
 Check a plugin before release with
 `node dist/cli.js plugin validate plugins/<name> --config-root "$(mktemp -d)"`.
 `pnpm test` installs every plugin under `plugins/` and fails when one fails that

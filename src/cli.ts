@@ -100,7 +100,7 @@ try {
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
     save:{type:'string'},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},harness:{type:'string'},'no-workspace':{type:'boolean'},yes:{type:'boolean'},directory:{type:'string',default:process.cwd()},'base-url':{type:'string'},'api-key-env':{type:'string'},
     build:{type:'boolean'},exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},
-    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
+    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},path:{type:'string'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
   }});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? rawArgs.length;
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
@@ -114,6 +114,7 @@ try {
   const snapshotCommand=positionals[0]==='snapshot';
   if (values.json && !(positionals[0]==='profiles' && positionals[1]==='list') && !snapshotCommand) throw new Error('--json is only supported by profiles list and snapshot create');
   if ((values.title!==undefined || values.description!==undefined || values.photo!==undefined) && !(positionals[0]==='profiles' && positionals[1]==='set')) throw new Error('--title, --description and --photo are only supported by profiles set');
+  if (values.path!==undefined && !(positionals[0]==='plugin' && positionals[1]==='pack')) throw new Error('--path is only supported by plugin pack');
   const globalCommand=['set','unset','status'].includes(positionals[0] ?? '') && positionals[1]==='global';
   if(values.yes && !(positionals[0]==='workspace'&&positionals[1]==='trust'))throw new Error('--yes is only supported by workspace trust');
   if(values['no-workspace'] && !runCommand && positionals[0]!=='inspect' && !(positionals[0]==='mcp'&&positionals[1]==='login') && !(positionals[0]==='workspace'&&positionals[1]==='show'))throw new Error('--no-workspace is supported by run, inspect, mcp login, and workspace show');
@@ -233,14 +234,14 @@ try {
   } else if (positionals[0]==='plugin') {
     const operation=positionals[1];
     if (operation==='validate' && positionals.length===3) console.log(JSON.stringify(validatePlugin(path.resolve(positionals[2]!),path.resolve(values['config-root']!)),null,2));
-    else if (operation==='pack' && positionals.length===4) console.log(JSON.stringify(packPlugin(path.resolve(positionals[2]!),path.resolve(positionals[3]!)).info,null,2));
+    else if (operation==='pack' && positionals.length===4) { const packed=packPlugin(path.resolve(positionals[2]!),path.resolve(positionals[3]!),{path:values.path});for(const warning of packed.warnings)console.error(`warning: ${warning}`);console.log(JSON.stringify(packed.info,null,2)); }
     else if (operation==='install' && (positionals.length===2 || positionals.length===3)) {
       const input=positionals[2],candidate=input?path.resolve(input):undefined,bundledName=input&&candidate&&!fs.existsSync(candidate)?configurationName(input,'bundled plugin name'):'greenfield',bundled=fileURLToPath(new URL('../plugins/'+bundledName,import.meta.url));
       const source=candidate&&fs.existsSync(candidate)?candidate:bundled;if(!fs.existsSync(source))throw new Error(input?`Plugin source or bundled plugin not found: ${input}`:`Bundled default plugin greenfield not found at ${bundled}; reinstall Agent Farm or pass a plugin source`);
       console.log(JSON.stringify(installPlugin(source,path.resolve(values['config-root']!)),null,2));
     } else if(operation==='list'&&positionals.length===2)console.log(JSON.stringify(listPlugins(path.resolve(values['config-root']!)),null,2));
     else if(operation==='uninstall'&&positionals.length===3)console.log(JSON.stringify(uninstallPlugin(positionals[2]!,path.resolve(values['config-root']!)),null,2));
-    else throw new Error('Use: agent-farm plugin validate SOURCE | pack SOURCE OUTPUT | install [SOURCE|BUNDLED-NAME] | list | uninstall NAME');
+    else throw new Error('Use: agent-farm plugin validate SOURCE | pack SOURCE OUTPUT [--path FOLDER] | install [SOURCE|BUNDLED-NAME] | list | uninstall NAME');
   } else if (positionals[0]==='profiles' || positionals[0]==='inspect') {
     if (positionals[0]==='profiles' && positionals[1]==='set') {
       if (positionals.length!==3) throw new Error('Use: agent-farm profiles set REF [--title TEXT] [--description TEXT] [--photo FILE.svg]');

@@ -83,7 +83,36 @@ agent-farm plugin list                    # name, version, source, profile count
 agent-farm plugin uninstall NAME
 agent-farm plugin validate SOURCE         # check a plugin source without installing
 agent-farm plugin pack SOURCE OUTPUT      # create a checksummed plugin package
+agent-farm plugin pack REPO OUTPUT --path plugins/NAME  # pack a plugin in a repository subfolder
 ```
+
+`plugin pack` needs SOURCE in a git checkout with at least one commit. It copies the plugin's files,
+adds their checksums to `plugin.yaml`, and records where they came from:
+
+```yaml
+source:
+  repository: https://github.com/greenfield-inc/agent-farm.git  # the checkout's origin remote
+  commit: 0f3c...                       # the checkout's HEAD, 40 hex characters
+  path: plugins/greenfield              # the plugin's folder in the repository; . for the root
+```
+
+SOURCE is the plugin folder itself, or, with `--path FOLDER`, a repository
+checkout holding the plugin at `FOLDER`. Either way `path` is the folder as git
+sees it. Without an origin remote, `repository` falls back to the manifest's own
+`source.repository`, then to the checkout's local folder. A user name or token in
+an HTTP(S) remote is dropped; other remotes, such as `ssh://git@host/...`, are
+kept as they are. The pack copies the files on disk but records HEAD, so when a
+plugin file is uncommitted, untracked, git-ignored or deleted it still packs and prints a
+`warning:` naming those files on stderr; commit them and pack again for a
+source that matches. Packs made by earlier Agent Farm versions have no `path`;
+they still install and list as before. A hand-written `source.path` must stay
+inside the repository (no absolute path or `..`), or validation fails.
+
+The receipt's `source` is the packed plugin's `source` as written, or
+`{path}` (the folder installed from) for a plugin that was never packed. The
+bundled plugins in the npm package are packed from the release commit, so their
+receipts read `{repository: https://github.com/greenfield-inc/agent-farm.git,
+commit, path: plugins/<name>}`.
 
 Installed content lives under `plugins/<name>/`, with one receipt at
 `.plugins/<name>.json`. An install or update holds a shared lock but compares
