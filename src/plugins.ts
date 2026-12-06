@@ -59,8 +59,9 @@ export function packPlugin(source:string,destination:string,options:{path?:strin
  const folder=git(source,'rev-parse','--show-prefix').replace(/\/$/,'')||'.';let repository=options.repository;
  if(!repository){try{repository=git(source,'remote','get-url','origin');}catch{repository=info.source?.repository??(folder==='.'?source:path.resolve(source,...folder.split('/').map(()=>'..')));}}
  fs.mkdirSync(destination,{recursive:true});for(const relative of Object.keys(checksums)){const target=path.join(destination,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(source,relative),target);}fs.writeFileSync(path.join(destination,'plugin.yaml'),stringify({...info,source:{repository:publicRepository(repository),commit,path:folder},checksums}));
- // The pack copies the working tree but records HEAD; say so when they differ (uncommitted, untracked or ignored plugin files).
- const differing=git(source,'status','--porcelain','--untracked-files=all','--ignored','--','plugin.yaml',...sections.filter(section=>fs.existsSync(path.join(source,section)))).split('\n').filter(Boolean).map(line=>line.slice(3));
+ // The pack copies the working tree but records HEAD; say so when they differ (uncommitted, untracked, ignored or deleted plugin
+ // files). Every section is named, present or not, so a deleted tracked section still shows.
+ const differing=git(source,'status','--porcelain','--untracked-files=all','--ignored','--','plugin.yaml',...sections).split('\n').filter(Boolean).map(line=>line.slice(3));
  const warnings=differing.length?[`The packed files differ from commit ${commit.slice(0,12)}, which the pack records as its source: ${differing.join(', ')}. Commit them and pack again so the source matches.`]:[];
  return {...validatePlugin(destination),warnings};
 }

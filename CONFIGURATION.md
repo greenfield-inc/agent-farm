@@ -102,7 +102,7 @@ sees it. Without an origin remote, `repository` falls back to the manifest's own
 `source.repository`, then to the checkout's local folder. A user name or token in
 an HTTP(S) remote is dropped; other remotes, such as `ssh://git@host/...`, are
 kept as they are. The pack copies the files on disk but records HEAD, so when a
-plugin file is uncommitted, untracked or git-ignored it still packs and prints a
+plugin file is uncommitted, untracked, git-ignored or deleted it still packs and prints a
 `warning:` naming those files on stderr; commit them and pack again for a
 source that matches. Packs made by earlier Agent Farm versions have no `path`;
 they still install and list as before. A hand-written `source.path` must stay

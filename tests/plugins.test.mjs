@@ -329,3 +329,12 @@ test('plugin pack outside a git checkout says it needs one',t=>{
  assert.match(result.stderr,/plugin pack needs SOURCE in a git checkout with at least one commit/);
  assert.doesNotMatch(result.stderr,/Command failed/);
 });
+
+test('plugin pack warns when a whole tracked section was deleted',t=>{
+ const {base,repo}=repositoryWithPlugin(t),config=path.join(base,'config');
+ fs.rmSync(path.join(repo,'plugins/roles/instructions'),{recursive:true});
+ put(repo,'plugins/roles/agents/worker.md','---\nharness: codex\nmodel: fixture-model\nskills: [review]\n---\nFixture body.\n');
+ const result=cliRun(config,['plugin','pack',repo,path.join(base,'packed'),'--path','plugins/roles']);
+ assert.equal(result.status,0,result.stderr);
+ assert.match(result.stderr,/warning: The packed files differ from commit .*instructions\/worker\.md/);
+});

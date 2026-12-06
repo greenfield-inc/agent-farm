@@ -98,31 +98,63 @@ test('packing refuses to stamp bundled plugins that differ from the commit, unle
  assert.equal(fs.readFileSync(path.join(base,'plugins/greenfield/plugin.yaml'),'utf8'),before);
 });
 
-test('restore never overwrites a manifest edited after an interrupted pack',t=>{
+/** A packable git checkout with the stamp script, and a runner for it that never inherits the unstamped override. */
+function stampFixture(t){
  const base=packable(t);
  fs.cpSync(path.join(root,'scripts/pack-bundled-plugins.mjs'),path.join(base,'scripts/pack-bundled-plugins.mjs'));
- const git=commitFixture(base),manifest=path.join(base,'plugins/greenfield/plugin.yaml'),committed=fs.readFileSync(manifest,'utf8');
- const script=path.join(base,'scripts/pack-bundled-plugins.mjs'),run=command=>spawnSync(process.execPath,[script,command],{cwd:base,encoding:'utf8',env:{...process.env,AGENT_FARM_PACK_UNSTAMPED:''}});
- // A pack stopped after prepack: manifests stamped, saved copy left. The person resets plugins/ with git, then edits.
+ const git=commitFixture(base),script=path.join(base,'scripts/pack-bundled-plugins.mjs');
+ const run=(command,env={})=>spawnSync(process.execPath,[script,command],{cwd:base,encoding:'utf8',env:{...process.env,AGENT_FARM_PACK_UNSTAMPED:'',...env}});
+ return {base,git,run,journal:path.join(base,'.agent-farm/generated/bundled-plugin-manifests.json'),manifest:name=>path.join(base,`plugins/${name}/plugin.yaml`)};
+}
+
+test('a second pack of the same checkout cannot start, or restore, while the first is still archiving',t=>{
+ const {git,run,journal,manifest}=stampFixture(t);
+ assert.equal(run('stamp').status,0);
+ const stamped=fs.readFileSync(manifest('greenfield'),'utf8');
+ assert.match(stamped,/path: plugins\/greenfield/);
+ for (const env of [{},{AGENT_FARM_PACK_UNSTAMPED:'1'}]) {
+  const second=run('stamp',env);
+  assert.notEqual(second.status,0,'the override does not bypass the lock either');
+  assert.match(second.stderr,/Another pack of this checkout is running/);
+  assert.equal(fs.readFileSync(manifest('greenfield'),'utf8'),stamped,'the first pack\'s stamps are untouched');
+  assert.ok(fs.existsSync(journal),'the refused pack leaves the first pack\'s journal');
+ }
+ assert.equal(run('restore').status,0);
+ assert.equal(git('status','--porcelain','--','plugins'),'');
+ assert.equal(run('stamp').status,0,'the lock is released by restore');
+ assert.equal(run('restore').status,0);
+});
+
+test('restore puts back every stamp it can, keeps an edited manifest, and its advice unblocks the next pack',t=>{
+ const {git,run,journal,manifest}=stampFixture(t);
+ const committed=fs.readFileSync(manifest('greenfield'),'utf8');
+ // A pack stopped after prepack, then the person edits one stamped manifest.
+ assert.equal(run('stamp').status,0);
+ const edited=fs.readFileSync(manifest('greenfield'),'utf8').replace(/^version: .*$/m,'version: 9.9.9');
+ fs.writeFileSync(manifest('greenfield'),edited);
+ const result=run('restore');
+ assert.notEqual(result.status,0);
+ assert.match(result.stderr,/plugins\/greenfield\/plugin\.yaml changed since a pack stamped it, so restore kept your edit; every other manifest is restored/);
+ assert.equal(fs.readFileSync(manifest('greenfield'),'utf8'),edited,'the edit is kept');
+ assert.equal(git('status','--porcelain','--','plugins'),'M plugins/greenfield/plugin.yaml','only the edited manifest still differs');
+ assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(journal,'utf8'))),['plugins/greenfield/plugin.yaml']);
+ // Following the advice: delete the journal; with the edit reverted the next pack stamps cleanly.
+ fs.rmSync(journal);
+ fs.writeFileSync(manifest('greenfield'),committed);
+ assert.equal(run('stamp').status,0);
+ assert.equal(run('restore').status,0);
+ assert.equal(git('status','--porcelain','--','plugins'),'');
+});
+
+test('restore treats a manifest back at its original, even with CRLF line endings, as already restored',t=>{
+ const {git,run,journal,manifest}=stampFixture(t);
+ const committed=fs.readFileSync(manifest('greenfield'),'utf8');
  assert.equal(run('stamp').status,0);
  git('checkout','--','plugins');
- const edited=committed.replace(/^version: .*$/m,'version: 9.9.9');
- fs.writeFileSync(manifest,edited);
- for (const command of ['stamp','restore']) {
-  const result=run(command);
-  assert.notEqual(result.status,0,command);
-  assert.match(result.stderr,/plugins\/greenfield\/plugin\.yaml changed since an earlier pack stamped it/);
-  assert.equal(fs.readFileSync(manifest,'utf8'),edited,`${command} kept the edit`);
- }
- // Back to the committed text (with CRLF, as git on Windows checks it out), the saved copy is stale but harmless:
- // restore leaves the files and clears it.
- git('checkout','--','plugins');
  const crlf=committed.replace(/\r?\n/g,'\r\n');
- fs.writeFileSync(manifest,crlf);
+ fs.writeFileSync(manifest('greenfield'),crlf);
  const restored=run('restore');
  assert.equal(restored.status,0,restored.stderr);
- assert.equal(fs.readFileSync(manifest,'utf8'),crlf,'a line-ending difference is not an edit, and is left alone');
- git('checkout','--','plugins');
- assert.equal(git('status','--porcelain','--','plugins'),'');
- assert.equal(fs.existsSync(path.join(base,'.agent-farm/generated/bundled-plugin-manifests.json')),false);
+ assert.equal(fs.readFileSync(manifest('greenfield'),'utf8'),crlf,'a line-ending difference is not an edit, and is left alone');
+ assert.equal(fs.existsSync(journal),false);
 });

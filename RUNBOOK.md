@@ -74,10 +74,13 @@ runs `scripts/pack-bundled-plugins.mjs stamp`, which writes checksums and
 `plugins/<name>/plugin.yaml`, and `postpack` puts the committed manifests back.
 The commit is HEAD, so publish only from a pushed commit (the tag workflow
 does). It refuses when `plugins/` differs from HEAD; for a local package that is
-never published, set `AGENT_FARM_PACK_UNSTAMPED=1`. If a pack stops halfway,
-`node scripts/pack-bundled-plugins.mjs restore` (or the next pack) puts the
-manifests back. It restores a manifest only while it still holds what the stamp
-wrote; one you changed since is left alone, and restore stops and names it.
+never published, set `AGENT_FARM_PACK_UNSTAMPED=1`. Only one pack of a checkout runs at a time:
+the stamp's journal, `.agent-farm/generated/bundled-plugin-manifests.json`, is
+its lock, and a second pack refuses while it exists. If a pack stops halfway,
+run `node scripts/pack-bundled-plugins.mjs restore`. It puts back every manifest
+that still holds what the stamp wrote. A manifest you changed since is left
+alone and stays in the journal, and restore names it; check it, then delete the
+journal to pack again.
 
 Check a plugin before release with
 `node dist/cli.js plugin validate plugins/<name> --config-root "$(mktemp -d)"`.
