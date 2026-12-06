@@ -55,7 +55,7 @@ export function packPlugin(source:string,destination:string,options:{path?:strin
  if(options.path!==undefined){const folder=options.path.split(path.sep).join('/').replace(/\/+$/,'');if(!validFolder(folder))throw new Error(`--path must be a folder inside SOURCE, such as plugins/<name>: ${options.path}`);const plugin=path.join(source,folder);if(!fs.existsSync(path.join(plugin,'plugin.yaml')))throw new Error(`No plugin.yaml in ${plugin}`);source=fs.realpathSync(plugin);}
  destination=path.resolve(destination);const {info,checksums}=validatePlugin(source);if(fs.existsSync(destination))throw new Error('Output already exists; choose a fresh output directory');
  const commit=git(source,'rev-parse','HEAD'),folder=git(source,'rev-parse','--show-prefix').replace(/\/$/,'')||'.';let repository=options.repository;
- if(!repository){try{repository=git(source,'remote','get-url','origin');}catch{repository=info.source?.repository??fs.realpathSync(git(source,'rev-parse','--show-toplevel'));}}
+ if(!repository){try{repository=git(source,'remote','get-url','origin');}catch{repository=info.source?.repository??(folder==='.'?source:path.resolve(source,...folder.split('/').map(()=>'..')));}}
  fs.mkdirSync(destination,{recursive:true});for(const relative of Object.keys(checksums)){const target=path.join(destination,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(source,relative),target);}fs.writeFileSync(path.join(destination,'plugin.yaml'),stringify({...info,source:{repository:publicRepository(repository),commit,path:folder},checksums}));return validatePlugin(destination);
 }
 
