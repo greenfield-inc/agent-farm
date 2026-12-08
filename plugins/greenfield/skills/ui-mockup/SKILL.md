@@ -21,7 +21,7 @@ Pick the method that fits, and say which you used:
 - **HTML and CSS**, when exact text, real data, responsive behaviour, or a pixel comparison later matters, and whenever you have no image tool: rebuild the screen from the product's real components, styles, icons and fonts, matching its layout, type, spacing, colours, and density. The result can be opened, resized, and compared against a screenshot.
 - The approved design that `visual` checks are judged against should be exact. If the approved option is a generated image with invented details, either rebuild it in HTML or list which details are illustrative.
 - Ask before using any paid fallback.
-- Produce three distinct options per round and label them 1 to 3. Change only what is in scope and give exact labels. Check the text and look for unintended changes. Share all three as file links and explain any fidelity limits.
+- Produce three distinct options per round and label them 1 to 3. Change only what is in scope and give exact labels. Check the text and look for unintended changes. Share all three as file links and explain any fidelity limits. When you show the options or screens together on a page, follow `page`'s Screenshots and mock-ups rule: every image opens full size on click, and the arrow keys move between them.
 - Ask for a favourite, then refine it with their feedback, using it as the next round's starting point. Keep the original screenshots and earlier options.
 
 ## Approval and saving
