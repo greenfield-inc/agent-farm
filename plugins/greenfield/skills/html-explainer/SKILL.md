@@ -109,10 +109,6 @@ The whole vocabulary. A page uses what it needs and invents nothing:
   (a lesson, a promise, a dependency).
 - `details > summary`: for depth the reader opts into. The page must
   read complete with every `details` closed.
-- Image viewer: a page with two or more screenshots or mock-ups pastes
-  `page`'s [lightbox.html](../page/references/lightbox.html) before
-  `</body>`, so each image opens full size and the arrow keys move
-  between them. That counts as genuinely needing interaction.
 
 ## The bar
 
