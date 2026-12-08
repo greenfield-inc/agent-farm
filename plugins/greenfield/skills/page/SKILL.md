@@ -51,6 +51,10 @@ Open with one drawing right after the title: the whiteboard sketch the rest of t
 
 Use what the page needs and invent nothing else: a status chip, a panel, a call-out with a coloured left border (accent, warn, bad), a card for repeated items, and `details` for depth the reader opts into. The page must read complete with every `details` closed.
 
+## Screenshots and mock-ups
+
+Any page that shows two or more screenshots, mock-ups or other images gets the image viewer in [references/lightbox.html](references/lightbox.html): paste it once, unchanged, just before `</body>`. Clicking an image opens it full size, and the left and right arrow keys (or the on-screen arrows, or a swipe) move through every image on the page in order. Esc closes it. Don't wait to be asked; people use it to compare screens quickly. Give each image a `figcaption` or a real `alt`, since that's the viewer's caption. Mark decorative images with `data-no-lightbox`. Before sharing, open an image and press the right arrow twice to check that it moves. With JavaScript off, the images still show in the page, so this doesn't break rule 2 below.
+
 ## Before you share it
 
 1. Someone who reads only the drawings and headings leaves oriented.

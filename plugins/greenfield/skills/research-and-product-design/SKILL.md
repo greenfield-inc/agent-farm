@@ -7,7 +7,7 @@ description: Take a feature, workstream or open question from ambiguity to an ap
 
 A person decides on a feature by looking at pages, not by answering a long interview. This skill builds those pages: a research packet with three grounded options, then design rounds until the person approves one.
 
-Start each packet page from [references/template.html](references/template.html) and each comparison grid from [references/compare.html](references/compare.html).
+Start each packet page from [references/template.html](references/template.html) and each comparison grid from [references/compare.html](references/compare.html). Both show many screens, so paste `page`'s image viewer ([lightbox.html](../page/references/lightbox.html)) into each, as `page`'s Screenshots and mock-ups rule says.
 
 ## Rules
 
