@@ -485,7 +485,7 @@ test('the map links self-asked questions to the asking worker and shows each PR\
  for(const line of ['schedule:         3 checks each at 5, 10, 15, then 30 minutes; after 3 quiet 30-minute checks, expire','on start:         fire one test wake-up in the background','on dispatch:      start a fresh watcher at 5 minutes (or reset the running one to 5)','whenever active:  if the last wake-up is more than one interval overdue, tell the user the watcher failed, then restart it','a new needs_you is relayed as Questions and resumption says, files opened','"Set up a watcher? I\'ll check in at 5 minutes, slow down while nothing changes, and tell you only when something does." Start it unless the user says no'])assert.ok(skill.includes(line),line);
 });
 
-test('reviewers size every review with the bundled script, run security and PHI always, and have the lead verify each finding itself',t=>{
+test('reviewers size every review with the bundled script, always check security, PHI and correctness, and have the lead verify each finding itself',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-review-pipeline-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  for(const profile of ['reviewer:claude','reviewer:codex']){
@@ -497,9 +497,9 @@ test('reviewers size every review with the bundled script, run security and PHI 
   const script=fs.readdirSync(bundle,{recursive:true}).find(file=>String(file).endsWith(path.join('review','scripts','review-size.mjs')));
   assert.ok(script,`${profile} bundles review-size.mjs`);
  }
- includesAll(REVIEWERS,['and run the principles for that size, with principle 13 (security and PHI) on every review','Verify each Must-Fix and Should-Fix yourself as the review skill says','`Size: … because …` and `Budget:` lines','`Scope:` and `Approach/scope:` line']);
+ includesAll(REVIEWERS,['and run the principles for that size, with principles 13 (security and PHI) and 16 (correctness and regressions) on every review','Verify each Must-Fix and Should-Fix yourself as the review skill says','`Size: … because …` and `Budget:` lines','`Scope:` and `Approach/scope:` line']);
  includesAll(['skills/review/SKILL.md'],['scripts/review-size.mjs','Never lower it.','### Verify each finding','verify every Must-Fix and Should-Fix candidate yourself','Post one you can\'t verify as Should-Fix marked "unverified"','**Size:** [small|standard|large] because','Scope: in | out ([why]) · Approach/scope: no | yes','Source: [where the value comes from] → Sink: [where it ends up] → Missing control:']);
- includesAll(['skills/principled-review/SKILL.md'],['| small | 4, 5 and 13;','Principle 13 (security and PHI) runs at every size','### Principle 13: Security Boundaries & PHI','missing control redaction','### Principle 9: Query, Data & Hot-Path Cost','names the hot path, the scale and an estimate']);
+ includesAll(['skills/principled-review/SKILL.md'],['| small | 4, 5, 13 and 16;','4 to 6 agents','| standard | 3, 4, 5, 12, 13 and 16,','Up to 11 agents','| large | every relevant principle, up to all 16 |','### Principle 16: Correctness, Regressions & Failure Modes','Principles 13 (security and PHI) and 16 (correctness and regressions) run at every size','### Principle 13: Security Boundaries & PHI','missing control redaction','### Principle 9: Query, Data & Hot-Path Cost','names the hot path, the scale and an estimate']);
  includesAll(['skills/review/CRITERIA.md'],['A PHI exposure is Must-Fix at any reach, in every review, follow-ups included','## 7. Routing','keep the one that sends the finding to the person']);
  assert.equal(fs.existsSync(path.join(root,'agents','review-checker.md')),false,'no review checker (D-66)');
  for(const file of ['skills/review/SKILL.md',...REVIEWERS])assert.doesNotMatch(flatText(file),/checker|other vendor|same vendor/i,file);
@@ -526,7 +526,7 @@ test('reviews check a cover sheet\'s criteria against their evidence, and implem
 });
 
 test('greenfield documents the relay, the map, sized and verified reviews, and review on ready',()=>{
- includesAll(['README.md'],['numbered `needs_you` block','sends `recorded: Q-n → …`','`review-size.mjs`','Principle 13 (security and PHI) runs on every review','the review lead verifies every Must-Fix and Should-Fix itself','a planned build, a quick fix or a tweak alike, and then its review starts on its own, without asking you','`Human review: required`','There is no separate checker']);
+ includesAll(['README.md'],['numbered `needs_you` block','sends `recorded: Q-n → …`','`review-size.mjs`','Principles 13 (security and PHI) and 16 (correctness and regressions) run on every review','the review lead verifies every Must-Fix and Should-Fix itself','a planned build, a quick fix or a tweak alike, and then its review starts on its own, without asking you','`Human review: required`','There is no separate checker']);
  includesAll(['index.html'],['sized, after CI and QA','verifies each finding before posting it']);
  for(const file of ['README.md','index.html'])assert.doesNotMatch(flatText(file),/end-of-Session pass|once per workstream/,file);
 });

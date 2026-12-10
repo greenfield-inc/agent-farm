@@ -125,7 +125,7 @@ ranked by consequence — data loss and security first, wrong behavior second,
 regressions third, then style. Deduplicate findings that multiple agents
 caught. Size the range first, pass that same range to principled-review as its
 `DIFF_RANGE` for every finder, and run the principles for that size, with
-principle 13 (security and PHI) on every review. Verify each Must-Fix and
+principles 13 (security and PHI) and 16 (correctness and regressions) on every review. Verify each Must-Fix and
 Should-Fix yourself as the review skill says, and use it to post the final
 review to GitHub.
 
