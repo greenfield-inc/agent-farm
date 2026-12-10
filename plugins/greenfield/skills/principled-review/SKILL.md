@@ -70,11 +70,11 @@ Read the diff, then choose principles by the review's size. The `review` skill s
 
 | Size | Principles that run |
 | --- | --- |
-| small | 4, 5 and 13; plus 9 when the diff adds or changes a query, data access, or work on a hot path, and 12 when there is a spec or cover sheet. 3 to 5 agents. Skip 3: a small batch has no scope to creep |
-| standard | 3, 4, 5, 12 and 13, plus those the diff makes relevant: 9 for queries, data access or hot paths; 14 and 15 when behaviour or tests changed; the rest only when relevant files changed (for example 7 and 10 only when UI components changed). Up to 10 agents |
-| large | every relevant principle, up to all 15 |
+| small | 4, 5, 13 and 16; plus 9 when the diff adds or changes a query, data access, or work on a hot path, and 12 when there is a spec or cover sheet. 4 to 6 agents. Skip 3: a small batch has no scope to creep |
+| standard | 3, 4, 5, 12, 13 and 16, plus those the diff makes relevant: 9 for queries, data access or hot paths; 14 and 15 when behaviour or tests changed; the rest only when relevant files changed (for example 7 and 10 only when UI components changed). Up to 11 agents |
+| large | every relevant principle, up to all 16 |
 
-Principle 13 (security and PHI) runs at every size, and 12 joins at every size when a spec or cover sheet exists. List every skipped principle in one line with the reason; the `review` skill copies the Ran/Skipped line into its Principles section.
+Principles 13 (security and PHI) and 16 (correctness and regressions) run at every size, and 12 joins at every size when a spec or cover sheet exists. List every skipped principle in one line with the reason; the `review` skill copies the Ran/Skipped line into its Principles section.
 
 Spawn the chosen agents in parallel in a single message. Pass each
 agent the branch name, changed file list, and the PROJECT_CONTEXT block.
@@ -694,6 +694,39 @@ should be tested and isn't), wrong-level tests, redundant tests that
 should be deleted, production fidelity gaps, recommendations.
 ```
 
+### Principle 16: Correctness, Regressions & Failure Modes
+
+```
+Review the diff for runtime bugs and behavioral regressions.
+
+PROJECT_CONTEXT: {project_context}
+Changed files: {file_list}
+
+1. Trace callers of every modified function, API, IPC handler, schema, or
+   default. Check for broken fallbacks, weakened validation, and changed
+   semantics that violate a caller's expectations.
+2. Walk the logic at its boundaries. Check inverted conditions, off-by-one
+   errors, null, undefined and empty collections. Look for stale closures
+   or cached state across pods, tabs or remounts, and partial updates
+   left behind when a later step fails.
+3. Trace overlapping timers, syncs and requests through completion and
+   teardown. Check missing awaits, unhandled rejections, re-entrancy,
+   and listeners, handles or views leaked on teardown or error.
+4. Follow errors from external services, database, file and network calls.
+   Look for missing handlers, swallowed errors, optional work that crashes
+   the happy path, and failures that open or close a path against its contract.
+
+For each candidate, cite the real trigger or caller at file:line and
+state the failure: "If X happens, then Y breaks because Z." Verify it
+with a code trace or a targeted check or test. Drop speculative cases.
+Explicitly mark any remaining unverified candidate and say what evidence
+is missing. Leave style, lint, convention and security-boundary findings
+to their respective principles.
+
+OUTPUT: PASS/WARN/FAIL/N/A status. For each finding, give the trigger,
+expected and actual behavior, and verification evidence or status.
+```
+
 ## Step 4: Aggregate Results
 
 After the started agents complete, aggregate into a final report:
@@ -720,6 +753,7 @@ After the started agents complete, aggregate into a final report:
 | 13 | Security Boundaries & PHI | {status} | {count} |
 | 14 | Test Integrity | {status} | {count} |
 | 15 | Test Strategy | {status} | {count} |
+| 16 | Correctness, Regressions & Failure Modes | {status} | {count} |
 
 Ran: {n, names} · Skipped: {names - reason each, or "none"}
 
@@ -746,6 +780,7 @@ Ran: {n, names} · Skipped: {names - reason each, or "none"}
 - Security boundary gaps (Principle 13) with no control are CRITICAL severity
 - A missing index, unbounded scan or data-sized loop on a hot path
   (Principle 9) is CRITICAL severity
+- Confirmed behavioral regressions and correctness bugs (Principle 16) are CRITICAL
 - PHI reaching a sink without a control (Principle 13) is CRITICAL
   severity
 - Principles 14, 15 report N/A when the diff contains no test changes and
