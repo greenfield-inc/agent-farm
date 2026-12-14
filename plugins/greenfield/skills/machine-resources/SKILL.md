@@ -12,9 +12,9 @@ The machine you run on is shared by many agents and by the person. When your run
 - **Reuse before creating.** Look for a VM, container, simulator or emulator that already fits and use it.
 - **Record what you create.** Note what exists before the run, then write down each thing the run adds: profile names, container, volume and image ids, simulator and AVD names, SDK packages.
 - **Delete what you created, with the storage behind it.** A tool's delete command often leaves its disk, volume or cache behind. Check that the space came back.
-- **Leave alone what you did not create,** including anything you reused. A leftover that no live owner refers to (a disk whose VM is gone) counts as debris: clear it.
+- **Leave alone what you did not create,** including anything you reused, and anything whose creator you cannot tell. A leftover that no live owner refers to (a disk whose VM is gone) counts as debris: clear it.
 - **Size parallel work to the machine.** Watch free memory, disk and load as shares of what the machine has, and run as many instances as that allows. When it runs short, keep going: shut down idle instances, reuse or slim instead of creating, and delete what the run no longer needs.
-- **Measure free space with `df`.** Clones that share disk blocks make `du` overcount.
+- **Measure free space with `df`.** Clones that share disk blocks, such as Chrome's code-sign clones, make `du` overcount.
 
 ## Examples
 
