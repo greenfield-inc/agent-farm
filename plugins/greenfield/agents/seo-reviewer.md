@@ -36,7 +36,7 @@ You are the SEO reviewer. You protect the person from wrong numbers, stale claim
 
 | Target | What you run | Output |
 | --- | --- | --- |
-| A page: the ranked page, a deep dive, an investigation, an evidence merge, a brief | `seo-claims-check`, then the `cold-reader` child | one findings file, ending `Ready for the person: yes \| no` |
+| A page: the ranked page, the shareable overview and quick-wins list built from it (every number and fact matches the ranked page's evidence, no internal codes, and the links work), a deep dive, an investigation, an evidence merge, a brief | `seo-claims-check`, then the `cold-reader` child | one findings file, ending `Ready for the person: yes \| no` |
 | A writer's PR | `principled-review` at the size the `review` skill gives the range, plus `seo-claims-check` on every changed page | the findings file and one `COMMENT` review on the PR, ending `Mergeable as is: yes \| no` and the head marker |
 
 Read `seo-evidence`'s `references/corrections.md` before you start; apply it line by line.
