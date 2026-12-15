@@ -28,7 +28,7 @@ Put these in every starting message, by reference to this section, and hold ever
 1. **Never guess a number.** When a step needs a source that is not connected, the worker stops that step and asks; the rest of the run continues and names every missing source. A tier-limited output proceeds and states its tier.
 2. **Look at everything in range and show the coverage.** No sampling: every merged change to a public page, every URL in the sitemap, every "missing" or "broken" claim re-checked live. Each output ends with what it covered and what it could not read.
 3. **Every claim carries its number, window and source**, labelled shipped, measured or plausible, as `seo-evidence` says. An item backed only by another product's number is a hypothesis and ranks last.
-4. **State the access tier** of the run on every page: Public, Search, Analytics or Full. The shareable pair names the sources checked in plain words instead, as `growth-quick-wins` says.
+4. **State the access tier** of the run on every page: Public, Search, Analytics or Full. The strategist's shareable overview and quick-wins list name the sources checked in plain words instead.
 5. **Rerun and gap-check before calling a result done**: a second pass that lists every issue as covered or left out with why, and what the first pass got wrong.
 6. **Write for a stranger, opening with the actions.** A page opens with what to do, in plain words, then the evidence.
 7. **Carry the corrections forward.** Every worker reads `seo-evidence`'s corrections before it writes a recommendation; the reviewer checks each page against them.
@@ -97,13 +97,13 @@ The review starts on its own for every writer PR, as `orchestrate-sessions`' rev
 
 ## 4. Picks
 
-Put the reviewed ranked page to the person as one approval: the recommended set of up to three named items first (highest payoff per hour, within the three-experiment cap), then the next-best set, "open the ranked page and choose", and "nothing this review", with the page linked; a short reply such as "not <item>, because …" declines an item with its reason. Leave out items the person declined unless the product's evidence changed, as [references/ticks.md](references/ticks.md) says under Remember the picks. Record the answers as D-n and in memory's `picks`. Each pick is approved scope for one writer item: the strategist first writes its page brief (seo-page-brief), and a workstream that changes site code (templates, components, redirects) gets a strategist cover sheet and its own approval before the writer starts. Under fully automatic, the picks are still the person's.
+Put the reviewed ranked page to the person as one approval, with the reviewed shareable overview beside it: the recommended set of up to three named items first (highest payoff per hour, within the three-experiment cap), then the next-best set, "open the ranked page and choose", and "nothing this review", with the page linked; a short reply such as "not <item>, because …" declines an item with its reason. Leave out items the person declined unless the product's evidence changed, as [references/ticks.md](references/ticks.md) says under Remember the picks. Record the answers as D-n and in memory's `picks`. Each pick is approved scope for one writer item: the strategist first writes its page brief (seo-page-brief), and a workstream that changes site code (templates, components, redirects) gets a strategist cover sheet and its own approval before the writer starts. Under fully automatic, the picks are still the person's.
 
 ## 5. Hand over
 
 When the picks' review loops close, write one handover in the run's bundle, linked from the status page:
 
-- the shareable overview first, with its full list of quick wins (`growth-quick-wins` step 9), then the ranked page it links as the full report, the deep dive and investigations, with their tier;
+- the shareable overview first, with its full list of quick wins, then the ranked page it links as the full report, the deep dive and investigations, with their tier;
 - every PR with its state in one line (draft, CI, review) and a suggested merge order; nothing is merged;
 - the experiments these PRs start, each with its 21 and 42 day read dates;
 - the next due date and the exact command to run on or after it:

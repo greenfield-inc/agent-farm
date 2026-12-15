@@ -14,7 +14,6 @@
   var m = new URLSearchParams(location.search).get('mode');
   var dark = m ? m === 'dark' : window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
   document.documentElement.classList.toggle('dark', !!dark);
-  window.__grainSetTheme = function(t){ document.documentElement.classList.toggle('dark', t === 'dark'); };
 })();
 </script>
 <style>

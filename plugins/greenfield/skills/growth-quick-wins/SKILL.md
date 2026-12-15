@@ -97,12 +97,12 @@ The page then goes to review before the person sees it: the reviewer role (seo-r
 
 Build two pages from the reviewed ranked page in a `share/` folder of the same bundle, so the folder opens on the overview, and keep each template's style sheet as it is:
 
-- `share/index.html` from [assets/shareable-overview.html](assets/shareable-overview.html): the biggest finding as a plain one-line headline, a short lede, four big numbers, one section per main finding (two or three) with the one visual that shows it, the top five quick wins with their times, four bigger bets from the workstreams, how the look was done, and a card linking to the full list.
+- `share/index.html` from [assets/shareable-overview.html](assets/shareable-overview.html): the biggest finding as a plain one-line headline, a short lede, four big numbers, one section per main finding (two or three) with the one visual that shows it, the top five quick wins with their times, four bigger bets from the workstreams, a short note on the sources used and their limits, and a card linking to the full list.
 - `share/quick-wins.html` from [assets/shareable-quick-wins.html](assets/shareable-quick-wins.html): every quick win in the ranked page's order and groups, each with its action, why, time and category tag, and a link back to the overview.
 
 Both pages link to the ranked page at the bottom as the full report, with a relative link (`../<ranked page>.html`). Write them for a founder or a friend: plain words, absolute dates, and every number and fact taken from the ranked page with the date of its check. They leave out internal codes (decision, question and finding numbers), tier and role names and run cost, and name the sources checked in plain words in place of the tier. They add nothing the ranked page does not support.
 
-The pair then goes to the reviewer, who checks it against the ranked page. After those findings are fixed, publish the bundle to the document destination the repository's workspace instructions name (with none, keep the local files and give their paths) and hand the overview to the person.
+The pair then goes to the reviewer, who checks it against the ranked page. After those findings are fixed, publish the bundle to the document destination the repository's workspace instructions name (with none, keep the local files and give their paths). Report the overview and the ranked page together; under the SEO loop, the orchestrator puts them to the person with the picks.
 
 ## After the person picks
 
