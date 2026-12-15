@@ -92,6 +92,7 @@ Markdown file points nowhere. Pull requests run `pnpm typecheck` and the test
 suite in CI (`.github/workflows/ci.yml`, and `.github/workflows/test.yml` on Linux, macOS and Windows).
 
 `tests/greenfield-names.test.mjs` fails when a file under `plugins/greenfield*/`
-names Parsa or Tyler, so skills never send agents to a specific person. To allow
-one on purpose, add the `allow-personal-names` label to the pull request, or set
-`AGENT_FARM_ALLOW_PERSONAL_NAMES=1` locally.
+names Parsa or Tyler, so skills never send agents to a specific person. To keep a
+name on purpose, add the line to `tests/greenfield-names-allowlist.txt` in the
+same pull request, where it goes through normal review. An entry whose line no
+longer exists also fails the test.

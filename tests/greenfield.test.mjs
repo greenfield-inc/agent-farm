@@ -415,7 +415,7 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
  assert.match(skill,/Use the orchestrator agent's worker routing defaults/);
 });
 
-test('customer-insights-loop runs Opus 5.5 medium on Claude only, coordinates with the orchestrator\'s shared rules, and names no product, host or person',t=>{
+test('customer-insights-loop runs Opus 5.5 medium on Claude only, coordinates with the orchestrator\'s shared rules, and names no product or host (people are checked by greenfield-names.test.mjs)',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-insights-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  assert.equal(fs.existsSync(path.join(root,'agents/customer-insights-loop.yaml')),false,'a single Claude agent, not a variant set');
@@ -425,7 +425,7 @@ test('customer-insights-loop runs Opus 5.5 medium on Claude only, coordinates wi
  assert.deepEqual(Object.keys(main.children).sort(),['advisor','investigator','researcher']);
  for(const profile of ['customer-insights-loop','orchestrator:claude','orchestrator:codex'])assert.ok(resolveProfile(root,profile).nodes.main.instructions.includes('# Coordination'),profile);
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
- for(const file of [...walk(path.join(root,'skills/customer-insights-loop')),path.join(root,'agents/customer-insights-loop.md')])assert.doesNotMatch(fs.readFileSync(file,'utf8'),/\b(pane|runpane|posthog|hogql|grain|parsa)\b/i,path.relative(root,file));
+ for(const file of [...walk(path.join(root,'skills/customer-insights-loop')),path.join(root,'agents/customer-insights-loop.md')])assert.doesNotMatch(fs.readFileSync(file,'utf8'),/\b(pane|runpane|posthog|hogql|grain)\b/i,path.relative(root,file));
  includesAll(['skills/customer-insights-loop/SKILL.md'],['Before stage 1, ask how hands-on the person wants to be','record the answer in the ledger as `autonomy`','With no answer, wait']);
  includesAll(['skills/orchestrate-sessions/SKILL.md'],['set concurrency to what free disk and machine load allow','relaunch that review on `reviewer:claude` and note the swap on the PR\'s card']);
  verify(build(root,'customer-insights-loop',target));

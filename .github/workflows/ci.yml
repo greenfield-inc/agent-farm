@@ -2,17 +2,11 @@ name: CI
 
 on:
   pull_request:
-    # labeled/unlabeled rerun the checks when the allow-personal-names label changes.
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main]
 
 permissions:
   contents: read
-
-# The allow-personal-names label lets Parsa or Tyler appear in a Greenfield plugin (tests/greenfield-names.test.mjs).
-env:
-  AGENT_FARM_ALLOW_PERSONAL_NAMES: ${{ contains(github.event.pull_request.labels.*.name, 'allow-personal-names') && '1' || '' }}
 
 jobs:
   check:
