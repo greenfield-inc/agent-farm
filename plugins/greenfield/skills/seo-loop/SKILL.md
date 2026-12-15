@@ -28,9 +28,11 @@ Put these in every starting message, by reference to this section, and hold ever
 1. **Never guess a number.** When a step needs a source that is not connected, the worker stops that step and asks; the rest of the run continues and names every missing source. A tier-limited output proceeds and states its tier.
 2. **Look at everything in range and show the coverage.** No sampling: every merged change to a public page, every URL in the sitemap, every "missing" or "broken" claim re-checked live. Each output ends with what it covered and what it could not read.
 3. **Every claim carries its number, window and source**, labelled shipped, measured or plausible, as `seo-evidence` says. An item backed only by another product's number is a hypothesis and ranks last.
-4. **State the access tier** of the run on every page: Public, Search, Analytics or Full. The strategist's shareable overview and quick-wins list name the sources checked in plain words instead.
+4. **State the access tier** of the run on every page: Public, Search, Analytics or Full.
 5. **Rerun and gap-check before calling a result done**: a second pass that lists every issue as covered or left out with why, and what the first pass got wrong.
 6. **Write for a stranger, opening with the actions.** A page opens with what to do, in plain words, then the evidence.
+
+The strategist's shareable overview and quick-wins list are the one exception to rules 4 and 6: the overview opens with the biggest finding, and both name the sources checked in plain words with no tier name.
 7. **Carry the corrections forward.** Every worker reads `seo-evidence`'s corrections before it writes a recommendation; the reviewer checks each page against them.
 8. **Nothing merges or goes live without the person.** Pages go to the document destination privately; a site change is a draft PR the person merges.
 9. **At most three new experiments per review**, each with an owner and a decision date, so each one can be read cleanly at 21 and 42 days.
@@ -86,14 +88,14 @@ Route each step as [references/routing.md](references/routing.md) says. Each ite
 | 4 | Ask why | investigator, seo-search-diagnosis | one item per unexplained drop the measurer or the person names |
 | 5 | Write the deep dive | measurer, seo-read-back deep-dive output, then the reviewer | first run with a repository; after a quarter of reads |
 | 6 | Merge one evidence base | strategist, against `seo-evidence` | the Session covers more than one product, or the deep dive found a lesson the references lack |
-| 7 | Apply it to the site | strategist, growth-quick-wins with its rerun and gap check | every first run; every review |
-| 8 | Hand over a ranked list | reviewer, then the person picks, then a writer per pick | after step 7 |
+| 7 | Apply it to the site | strategist, growth-quick-wins with its rerun and gap check and its shareable pair; the reviewer on the ranked page, then on each shareable page | every first run; every review |
+| 8 | Hand over a ranked list | the person picks, then a writer per pick | after step 7 |
 
 A first run goes 1 to 8 in order; steps 2 and 3 run in parallel, and step 4 starts as soon as the measurer names a drop. A later run is a review: due read-backs, then outcomes first (sign-ups, leads or whatever the product counts), then the supporting signals (clicks, impressions, indexing, AI referrals), then at most three new experiments.
 
 ## 3. Review every page and every PR
 
-The review starts on its own for every writer PR, as `orchestrate-sessions`' review policy says, and, by this skill's own rule, for every page that goes to the person: the deep dive, each investigation, the evidence merge and the ranked page. A page brief goes straight to the writer; the review of the writer's PR checks the page it produced. Launch your `seo-reviewer` link as a new agent in the item's workspace. Its starting message names the target (the PR and range, or the page path and its revision), the findings file in the Session folder, the access tier, and this section. Findings use greenfield's routing fields, so `orchestrate-sessions`' After a review section, the fix-round budget and the status page all work unchanged. For a page, a Must-Fix goes back to the role that wrote it as a revision of the same page, and the follow-up checks only the findings sent. A page reaches the person only when its latest review says `Ready for the person: yes`.
+The review starts on its own for every writer PR, as `orchestrate-sessions`' review policy says, and, by this skill's own rule, for every page that goes to the person: the deep dive, each investigation, the evidence merge, the ranked page and each page of its shareable pair. A page brief goes straight to the writer; the review of the writer's PR checks the page it produced. Launch your `seo-reviewer` link as a new agent in the item's workspace. Its starting message names the target (the PR and range, or the page path and its revision), the findings file in the Session folder, the access tier, and this section. Findings use greenfield's routing fields, so `orchestrate-sessions`' After a review section, the fix-round budget and the status page all work unchanged. For a page, a Must-Fix goes back to the role that wrote it as a revision of the same page, and the follow-up checks only the findings sent. A page reaches the person only when its latest review says `Ready for the person: yes`.
 
 ## 4. Picks
 
