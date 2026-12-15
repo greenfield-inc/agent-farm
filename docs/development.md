@@ -89,4 +89,9 @@ snapshots to `.agent-farm/snapshots/`, which are both gitignored.
 
 `tests/docs-links.test.mjs` fails when a relative link or `#anchor` in a tracked
 Markdown file points nowhere. Pull requests run `pnpm typecheck` and the test
-suite in CI (`.github/workflows/ci.yml`).
+suite in CI (`.github/workflows/ci.yml`, and `.github/workflows/test.yml` on Linux, macOS and Windows).
+
+`tests/greenfield-names.test.mjs` fails when a file under `plugins/greenfield*/`
+names Parsa or Tyler, so skills never send agents to a specific person. To allow
+one on purpose, add the `allow-personal-names` label to the pull request, or set
+`AGENT_FARM_ALLOW_PERSONAL_NAMES=1` locally.
