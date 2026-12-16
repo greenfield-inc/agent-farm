@@ -1,0 +1,4 @@
+# Lines allowed to name Parsa or Tyler in a Greenfield plugin (tests/greenfield-names.test.mjs).
+# One entry per line: <repo-relative path>:<the line's exact text, trimmed>
+# For example: plugins/greenfield/skills/example/SKILL.md:Credit: Parsa's original sketch.
+# An entry that no longer matches a line fails the test, so remove it with the line.
