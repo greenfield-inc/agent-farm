@@ -1,6 +1,6 @@
 ---
 name: growth-quick-wins
-description: "Audit any product's search and AI discovery from its URL and return one ranked HTML page: 25 to 50 quick wins and 10 to 15 larger workstreams, each backed by a measured number or a live check. Use for 'what are our quick wins', 'audit this site's growth', 'low-hanging fruit for <url>' or 'growth plan for <product>'."
+description: "Audit any product's search and AI discovery from its URL and return one ranked HTML page (25 to 50 quick wins and 10 to 15 larger workstreams, each backed by a measured number or a live check) and a shareable overview and quick-wins list built from it. Use for 'what are our quick wins', 'audit this site's growth', 'low-hanging fruit for <url>' or 'growth plan for <product>'."
 ---
 
 # Growth Quick Wins
@@ -9,6 +9,8 @@ Given a URL or product name, produce one self-contained HTML page with:
 
 1. **25 to 50 quick wins**, grouped into this week, next two weeks and this month, ranked inside each group, and opened by the top 10.
 2. **10 to 15 workstreams** for larger improvements.
+
+Once that page passes review, it becomes a shareable pair for a reader outside the team: an overview and the full list of quick wins, both linking to the ranked page as the deep dive (step 9).
 
 It works from the public site alone and gets sharper with Search Console, analytics, the site's repository or a sign-up survey. The page states the tier it ran at.
 
@@ -20,6 +22,7 @@ The method lives in these files:
 - [references/workstreams.md](references/workstreams.md): the workstream catalog and time estimates.
 - [assets/page-template.html](assets/page-template.html): the output page.
 - [references/worked-page.html](references/worked-page.html): a finished page built from Product A's 25 quick wins.
+- [assets/shareable-overview.html](assets/shareable-overview.html) and [assets/shareable-quick-wins.html](assets/shareable-quick-wins.html): the shareable pair, with slots and a comment on what goes where.
 
 The `seo-evidence` skill holds the evidence rules and the corrections list ([corrections.md](../seo-evidence/references/corrections.md)). Every item on the page follows both.
 
@@ -88,10 +91,21 @@ Put the second pass on the page in its own section.
 - Apply the corrections list in `seo-evidence` to every item.
 - Have the cold-reader child read the page as a first-time visitor, and fix what confuses it.
 
-The page then goes to review before the person sees it: the reviewer role (seo-reviewer) runs the claims check on it. After the review's findings are fixed, publish the page to the document destination the repository's workspace instructions name (with none, keep the local file and give its path) and hand it to the person.
+The page then goes to review before the person sees it: the reviewer role (seo-reviewer) runs the claims check on it. After the review's findings are fixed, write the shareable pair (step 9).
+
+## 9. Write the shareable pair
+
+Build two pages from the reviewed ranked page in a `share/` folder of the same bundle, so the folder opens on the overview, and keep each template's style sheet as it is:
+
+- `share/index.html` from [assets/shareable-overview.html](assets/shareable-overview.html): the biggest finding as a plain one-line headline, a short lede, four big numbers, one section per main finding (two or three) with the one visual that shows it, the top five quick wins with their times, four bigger bets from the workstreams, a short note on the sources used and their limits, and a card linking to the full list.
+- `share/quick-wins.html` from [assets/shareable-quick-wins.html](assets/shareable-quick-wins.html): every quick win in the ranked page's order and groups, each with its action, why, time and category tag, and a link back to the overview.
+
+Both pages link to the ranked page at the bottom as the full report, with a relative link (`../<ranked page>.html`). Write them for a founder or a friend: plain words, absolute dates, and every number and fact taken from the ranked page with the date of its check. They leave out internal codes (decision, question and finding numbers), tier and role names and run cost, and name the sources checked in plain words in place of the tier. They add nothing the ranked page does not support. Fill each slot with escaped text: `&`, `<` and `>` become entities, and quotes too inside attribute values such as `aria-label`. The only markup on either page is the template's own.
+
+Each page then goes to the reviewer as its own page review, checked against the ranked page's reviewed revision. After those findings are fixed, publish the bundle to the document destination the repository's workspace instructions name (with none, keep the local files and give their paths). Report the overview and the ranked page together; under the SEO loop, the orchestrator puts them to the person with the picks.
 
 ## After the person picks
 
-Each picked quick win or workstream that adds or changes a page becomes a brief through `seo-page-brief`, and each shipped change gets an experiment record through `seo-experiments`. This skill writes only the page.
+Each picked quick win or workstream that adds or changes a page becomes a brief through `seo-page-brief`, and each shipped change gets an experiment record through `seo-experiments`. This skill writes only the pages.
 
 Provenance: ported on 2026-11-21 from greenfield-inc/skills#187 at commit ac05069 (2026-11-04). Changed on port: publishing goes to the document destination; the rerun and gap-check step and the review step were added; corrections point to `seo-evidence`; the second case is ratios only and the customer method is generalized with no case attached; the top 10, review dates per item and the worked page were added; the first dry run's fixes are kept.

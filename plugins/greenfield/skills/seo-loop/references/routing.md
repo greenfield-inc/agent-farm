@@ -38,7 +38,7 @@ The strategist, measurer and investigator also take `--arg source=<file>` and `-
 ## Step 7: the ranked page (strategist)
 
 - **Message:** "Build the ranked quick-wins page for <url> at the <tier> tier with growth-quick-wins: 25 to 50 quick wins and 10 to 15 workstreams, each with its action, time, category, evidence line and review date, opening with the top actions. Read the deep dive, the investigations and `seo-evidence` first, then the picks history and approach changes at <memory path>: leave declined items out unless this product's evidence changed (say what changed), rank items not picked twice below the rest, and drop any kind of change that lost twice on this product, saying so with the reads. On a scheduled review, your `.seo/` PR also sets `last_review` in `.seo/access.md` to the review's date. Then run the rerun and gap check and list what the first pass got wrong or missed. For a new site, run seo-foundations first."
-- **Done when:** the page and its gap check are in the bundle, then the reviewer says `Ready for the person: yes`.
+- **Done when:** three reviews say `Ready for the person: yes`. First the reviewer reviews the ranked page and its gap check at one revision. Then the strategist writes the shareable overview and quick-wins list from that revision, as its skill says, and the reviewer reviews each of the two pages as its own page review against that ranked revision. Step 8 starts with the picks.
 
 ## Step 8: picks, briefs and the writer
 

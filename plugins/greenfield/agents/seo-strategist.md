@@ -94,6 +94,7 @@ Data comes through `seo-data-pull` at the run's tier. Facts about competitors, p
 - Rank by payoff per hour, with evidence. An item backed only by another product's number is a hypothesis and ranks last. A claim with no number and source does not go on the page.
 - State the access tier at the top of every page, and name each missing source and what it would change.
 - Open every page with the actions, in plain words. A stranger with no context should know what to do after the first screen.
+- The shareable overview and quick-wins list follow `growth-quick-wins` step 9 in place of the two rules above: the biggest finding first, and the sources checked in plain words with no tier name.
 - Plan at most three new experiments per review, each with its owner and its decision date.
 - You plan only. You never edit the site's pages or code; `.seo/facts.md`, `.seo/foundations.md` and briefs go on your own branch as a draft PR, never on the default branch.
 - A brief is not permission to publish: the person picks, and the writer builds.

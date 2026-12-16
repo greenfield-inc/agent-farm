@@ -45,7 +45,7 @@ Read the whole target and list every claim in a table: where it is, the claim, i
 
 **Own-product claims.** Each matches an approved row in `.seo/facts.md`, or the product's released docs at a named version. The page claims only what ships: unbuilt work is labelled "proposed", "design preview" or "not yet available"; roadmap items and sample numbers from a demo are not claims.
 
-**Written for a stranger.** The page opens with the actions: what to do, in order, before any background. A reader with no context can follow it: internal names explained, absolute dates, every claim with its number and source. A ranked page or deep dive also lists its rerun and gap check (what the first pass missed or got wrong, or "nothing", with the checks named).
+**Written for a stranger.** The page opens with the actions: what to do, in order, before any background. A reader with no context can follow it: internal names explained, absolute dates, every claim with its number and source. A ranked page or deep dive also lists its rerun and gap check (what the first pass missed or got wrong, or "nothing", with the checks named). A shareable overview opens with its biggest finding instead of the actions, and it and its quick-wins list name their sources in plain words with no tier name.
 
 ## 3. Cold read
 

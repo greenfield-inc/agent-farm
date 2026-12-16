@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The shareable full list: every quick win from the reviewed ranked page, in its order and groups, numbered continuously.
+     Replace every {{...}} placeholder and repeat the example <li> per item.
+     Each item: the action in one line (<strong>), why in one line (<p>, with the number and its date), one category tag and the time.
+     Category tags: t-idx Indexing, t-pg Pages, t-cl Cleanup, t-ai AI discovery, t-ms Measurement; add t-hy Hypothesis to an item backed only by another product's number.
+     Plain words for a reader outside the team: no internal codes, tier names, role names or run cost. -->
+<title>{{Product}}: all {{N}} quick wins</title>
+<script>
+(function(){
+  var m = new URLSearchParams(location.search).get('mode');
+  var dark = m ? m === 'dark' : window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches;
+  document.documentElement.classList.toggle('dark', !!dark);
+})();
+</script>
+<style>
+  :root{--bg:#fbfaf7;--card:#fff;--ink:#1d1d1b;--muted:#6b6a66;--line:#e9e6df;--accent-soft:#fdf3dc;
+    --idx:#c8473b;--idx-s:#fbe9e6;--pg:#2f6fb5;--pg-s:#e6eefa;--cl:#6b6a66;--cl-s:#efede8;--ai:#8a5cc2;--ai-s:#f0e9fa;--ms:#2f8a5b;--ms-s:#e5f3ea;--hy:#9a6a00;--hy-s:#fdf3dc}
+  html.dark{--bg:#141413;--card:#1d1d1b;--ink:#f1efe9;--muted:#a3a19a;--line:#2e2d2a;--accent-soft:#3a2f14;
+    --idx:#ec7a6e;--idx-s:#3a1f1c;--pg:#7fb0ea;--pg-s:#1a2738;--cl:#bdbab2;--cl-s:#2a2926;--ai:#bf9be8;--ai-s:#2a2138;--ms:#6cc596;--ms-s:#18301f;--hy:#f2b632;--hy-s:#3a2f14}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink)}
+  body{font:17px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+  main{max-width:760px;margin:0 auto;padding:96px 28px 120px;overflow-wrap:break-word}
+  section{margin-top:100px}
+  .eyebrow{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);margin:0 0 14px}
+  h1{font-size:42px;line-height:1.1;letter-spacing:-.02em;margin:0 0 24px}
+  h2{font-size:28px;margin:0 0 8px}
+  .lede{font-size:20px;color:var(--muted);margin:0}
+  a{color:inherit}
+  .back{font-size:15px;color:var(--muted);text-decoration:none;display:inline-block;margin-bottom:48px}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin-top:36px}
+  ol.wins{list-style:none;padding:0;margin:28px 0 0}
+  ol.wins li{display:grid;grid-template-columns:48px 1fr auto;gap:18px;padding:26px 0;border-top:1px solid var(--line)}
+  ol.wins li:last-child{border-bottom:1px solid var(--line)}
+  .n{width:36px;height:36px;border-radius:50%;background:var(--accent-soft);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px}
+  ol.wins strong{display:block;margin-bottom:4px}
+  ol.wins p{margin:0 0 10px;color:var(--muted);font-size:15px}
+  .time{font-size:13px;color:var(--muted);white-space:nowrap;padding-top:6px}
+  .tag{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:999px;margin-right:6px}
+  .t-idx{color:var(--idx);background:var(--idx-s)} .t-pg{color:var(--pg);background:var(--pg-s)}
+  .t-cl{color:var(--cl);background:var(--cl-s)} .t-ai{color:var(--ai);background:var(--ai-s)} .t-ms{color:var(--ms);background:var(--ms-s)}
+  .t-hy{color:var(--hy);background:var(--hy-s)}
+  footer{margin-top:100px;padding-top:28px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+  footer p{margin:0 0 8px}
+  @media (max-width:640px){main{padding:56px 20px 96px} h1{font-size:32px} ol.wins li{grid-template-columns:40px 1fr} .time{grid-column:2;padding-top:0}}
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="index.html">← Back to the overview</a>
+  <p class="eyebrow">{{Product}} · quick wins · {{Month D, YYYY}}</p>
+  <h1>All {{N}} quick wins</h1>
+  <p class="lede">Within each timeframe, the list follows the full report's order. {{Where every item comes from, with the date: for example, a live check of the site or a public page on that day.}}</p>
+  <!-- Keep only the tags this list uses. -->
+  <div class="legend"><span class="tag t-idx">Indexing</span><span class="tag t-pg">Pages</span><span class="tag t-cl">Cleanup</span><span class="tag t-ai">AI discovery</span><span class="tag t-ms">Measurement</span><span class="tag t-hy">Hypothesis</span></div>
+
+  <section><p class="eyebrow">Under two hours each</p><h2>This week</h2><ol class="wins">
+    <li><span class="n">1</span><div><strong>{{The action, in one line}}</strong><p>{{Why, in one line, with the number and its date.}}</p><span class="tag t-idx">Indexing</span></div><span class="time">{{15 min}}</span></li>
+  </ol></section>
+
+  <section><p class="eyebrow">Pages and fixes up to a day</p><h2>Next two weeks</h2><ol class="wins">
+    <li><span class="n">{{k}}</span><div><strong>{{Action}}</strong><p>{{Why}}</p><span class="tag t-pg">Pages</span></div><span class="time">{{half day}}</span></li>
+  </ol></section>
+
+  <section><p class="eyebrow">Bigger pages and recurring checks</p><h2>This month</h2><ol class="wins">
+    <li><span class="n">{{j}}</span><div><strong>{{Action}}</strong><p>{{Why, naming the other product's number and the check that would confirm it here.}}</p><span class="tag t-hy">Hypothesis</span><span class="tag t-ai">AI discovery</span></div><span class="time">{{1 h}}</span></li>
+  </ol></section>
+
+  <footer>
+    <p>Prepared {{Month D, YYYY}} from {{sources}}. {{What was not changed or submitted.}} Times are rough estimates.</p>
+    <p>For the evidence behind every item, see <a href="{{../ranked-page.html}}">the full report</a>.</p>
+  </footer>
+</main>
+</body>
+</html>
