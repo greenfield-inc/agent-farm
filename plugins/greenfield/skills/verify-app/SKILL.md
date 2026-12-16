@@ -18,7 +18,7 @@ Prove what works with evidence, say what you could not determine, and leave a tr
 
 - Use browser automation. Select elements by what a user sees: labels, button text, placeholders, routes.
 - Use a unique marker for anything you create, such as `agent-e2e-<timestamp>`, so it can be found and removed.
-- Go directly to the requested route. Prefer accessible selectors and targeted snapshots. Capture the visual states the criteria name, plus evidence of failures and important outcomes; skip screenshots of routine clicks and unrelated viewports. Name files in journey order, for example `01-open-invoice.png`, in the caller's evidence folder outside tracked source.
+- Go directly to the requested route. Prefer accessible selectors and targeted snapshots. Capture the visual states the criteria name, plus evidence of failures and important outcomes; skip screenshots of routine clicks and unrelated viewports. Name files in journey order, for example `01-open-invoice.png`, in the caller's evidence folder outside tracked source. When the evidence goes on a page, every screenshot opens full screen with `page`'s [gallery](../page/references/gallery.html).
 - Record video only when asked, or when a timing or interaction criterion needs it. Wait for explicit readiness signals instead of fixed sleeps.
 - For `visual` checks, capture the named screens at the same size and state as the design reference. You capture. The reviewers judge.
 - Pace the steps like a person when timing matters, so effects fire in the order a user would cause them.

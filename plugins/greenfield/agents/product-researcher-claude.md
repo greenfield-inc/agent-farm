@@ -12,6 +12,7 @@ skills:
   - research-web
   - explain-visually
   - html-explainer
+  - page
   - eli5
   - cold-read
   - create-ticket

@@ -51,9 +51,9 @@ Open with one drawing right after the title: the whiteboard sketch the rest of t
 
 Use what the page needs and invent nothing else: a status chip, a panel, a call-out with a coloured left border (accent, warn, bad), a card for repeated items, and `details` for depth the reader opts into. The page must read complete with every `details` closed.
 
-## Screenshots and mock-ups
+## Images open full screen
 
-Any page that shows two or more screenshots, mock-ups or other images gets the image viewer in [references/lightbox.html](references/lightbox.html): paste it once, unchanged, just before `</body>`. Clicking an image opens it full size, and the left and right arrow keys (or the on-screen arrows, or a swipe) move through every image on the page in order. Esc closes it. Don't wait to be asked; people use it to compare screens quickly. Give each image a `figcaption` or a real `alt`, since that's the viewer's caption. Mark decorative images with `data-no-lightbox`. Before sharing, open an image and press the right arrow twice to check that it moves. With JavaScript off, the images still show in the page, so this doesn't break rule 2 below.
+Every image in a page opens full screen: screenshots, mock-ups, photos, rendered diagrams, one image or fifty. Use the gallery in [references/gallery.html](references/gallery.html), and don't build another viewer. Each image is a link to its own full-screen slide, with **Previous**, **Next** and **Close** links that walk every image on the page in order and return to where the reader was. It is plain links and CSS `:target`, so it works where scripts are blocked, as some page viewers do; its optional script only adds the arrow keys and Esc. Copy the style once, link each image as the file shows, and put one slide per image before `</body>`. Give each image a `figcaption` or a real `alt`: it becomes the slide's caption. Before sharing, with JavaScript off, open the first image, click Next until it wraps, then Close.
 
 ## Before you share it
 

@@ -18,7 +18,8 @@ Open decisions  named, not chosen: "cron vs queue vs provider".
                 Link each to its section in the options document once that exists
                 Behaviour a reference product has settled may appear above it as
                 "Proposed behaviour" (pattern, source, proposal); approaches never do
-Evidence        screenshots, quotes, links, the bug report if there is one.
+Evidence        screenshots (each opening full screen, `page`'s gallery), quotes,
+                links, the bug report if there is one.
                 Attribute reports. Mark what is suspected rather than known
 Sources         the discussion, issue, or document each requirement came from
 Related         every other document for this work, as it appears: explainers,

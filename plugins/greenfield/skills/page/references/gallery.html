@@ -1,0 +1,60 @@
+<!-- Full-screen image gallery. Works with scripts OFF (CSS :target only).
+
+  Every image in a page written for a person opens full screen, with Previous,
+  Next and Close. Number the page's images 1..N in reading order, across every
+  section, so Previous and Next walk the whole page.
+
+  1. The style block goes once, inside the page's <style> (or as its own block).
+  2. Each image in the page becomes a link to its slide:
+       <figure id="thumb-3">
+         <a class="thumb" href="#view-3"><img src="evidence/03-saved.png" alt="Settings saved"></a>
+         <figcaption>Settings saved, toast shown</figcaption>
+       </figure>
+     The figure's id is where Close returns to. Lay thumbnails out however the
+     page needs: inline, side by side, or in a <div class="gallery"> grid.
+  3. One slide per image, all together just before </body> (or the optional
+     script), in the same order. Image 1's Previous goes to N, N's Next to 1:
+       <section class="view" id="view-3" aria-label="Image 3 of 7">
+         <nav>
+           <a href="#view-2">&larr; Previous</a>
+           <span>3 / 7 &middot; Settings saved, toast shown</span>
+           <a href="#view-4">Next &rarr;</a>
+           <a href="#thumb-3">Close</a>
+         </nav>
+         <a class="stage" href="evidence/03-saved.png" target="_blank" title="Open the image on its own"><img src="evidence/03-saved.png" alt="" loading="lazy"></a>
+       </section>
+  4. Optional: paste the script at the end for arrow keys and Esc. Never rely on it.
+
+  The slide shows the same file as the thumbnail, so nothing new is fetched.
+  With a data: URI image the bytes appear twice; keep images as files in the
+  bundle (evidence/, mockups/) where the page can. An inline <svg> drawing too
+  detailed to read at column width gets a slide too: wrap it in <a class="thumb"
+  href="#view-N">, and give its slide <div class="stage"> holding a copy of the
+  <svg> in place of the linked <img>.
+-->
+<style>
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px 14px; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: calc(100vh - 72px); width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: calc(100vh - 72px); background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
+</style>
+<script>
+  /* Optional: arrow keys and Esc. The links above already do everything. */
+  document.addEventListener('keydown', function (e) {
+    var v = document.querySelector('.view:target'); if (!v) return;
+    var i = { ArrowLeft: 0, ArrowRight: 1, Escape: 2 }[e.key]; if (i === undefined) return;
+    var a = v.querySelectorAll('nav a')[i]; if (!a) return;
+    e.preventDefault(); location.hash = a.getAttribute('href');
+  });
+</script>

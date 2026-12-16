@@ -8,6 +8,7 @@ description: Run the authorized end-to-end PR QA and report checks, screenshots,
   and unresolved failures.
 skills:
   - pr-test-automation
+  - page
   - ios-simulators
   - android-emulators
   - machine-resources

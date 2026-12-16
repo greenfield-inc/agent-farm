@@ -109,6 +109,10 @@ The whole vocabulary. A page uses what it needs and invents nothing:
   (a lesson, a promise, a dependency).
 - `details > summary`: for depth the reader opts into. The page must
   read complete with every `details` closed.
+- Images: every screenshot, mock-up or other image opens full screen
+  with Previous, Next and Close, using the `page` skill's gallery
+  ([gallery.html](../page/references/gallery.html)) unchanged. It
+  works with scripts off.
 
 ## The bar
 
@@ -117,7 +121,8 @@ Before opening the page, verify all of these; fix rather than ship:
 1. The drawings could carry the page alone: a reader who skims only
    them and the headers leaves oriented.
 2. Renders complete with JavaScript disabled and every `details`
-   closed.
+   closed; with JavaScript off, every image still opens full screen
+   and Next walks through all of them.
 3. Nothing is fetched: no `src`, `href`, or `url()` that loads an
    external resource (stylesheet, script, font, image). URLs quoted as
    text or code content are fine; a page about an endpoint must be able
