@@ -58,6 +58,7 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
   .gallery figure { margin: 0; }
   a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
   a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
   a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
   .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
   .view:target { display: flex; }
