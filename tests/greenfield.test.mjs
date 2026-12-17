@@ -956,11 +956,15 @@ test('every Greenfield page template opens its images full screen with the page 
  for(const file of templates){
   const html=fs.readFileSync(file,'utf8'),relative=path.relative(root,file);
   const images=[...html.matchAll(/<img\b[^>]*>/g)].filter(([tag])=>!/data:image/.test(tag));
-  if(!images.length)continue;checked++;
+  const marked=html.includes('Full-screen gallery: copied unchanged');
+  if(!images.length&&!marked)continue;checked++;
   assert.ok(html.includes(style),relative+': carries gallery.html\'s style unchanged');
+  const script=gallery.slice(gallery.indexOf('\n<script>')+1,gallery.indexOf('</script>')+9);
+  if(html.includes('/* Optional: arrow keys and Esc.'))assert.ok(html.includes(script),relative+': carries gallery.html\'s optional script unchanged');
   const thumbs=[...html.matchAll(/<a class="thumb" href="#view-(\d+)">/g)].map(match=>Number(match[1]));
   const views=[...html.matchAll(/<section class="view" id="view-(\d+)"/g)].map(match=>Number(match[1]));
-  assert.deepEqual(views,thumbs.map((_,index)=>index+1),relative+': one slide per image, numbered in page order');
+  assert.deepEqual(views,thumbs.map((_,index)=>index+1),relative+': one slide per image, numbered 1 to N');
+  assert.deepEqual(thumbs,views,relative+': thumbnails link to their slides in page order');
   assert.equal(images.length,thumbs.length*2,relative+': every image is a thumbnail with a slide');
   for(const n of views){
    const slide=html.slice(html.indexOf('id="view-'+n+'"'));
@@ -969,7 +973,7 @@ test('every Greenfield page template opens its images full screen with the page 
    assert.ok(html.includes('id="thumb-'+n+'"'),relative+': Close target thumb-'+n);
   }
  }
- assert.ok(checked>=2,'checked the research-and-product-design templates');
+ assert.ok(checked>=3,'checked the research-and-product-design templates and the PR walkthrough');
  const page=fs.readFileSync(path.join(root,'skills/page/SKILL.md'),'utf8');
  assert.match(page,/Every image in a page opens full screen/);
  assert.doesNotMatch(page,/lightbox/);

@@ -24,15 +24,16 @@ figcaption{font-size:13px;color:var(--mut);margin-top:6px} a{color:inherit}
   a.thumb img { display: block; width: 100%; height: auto; }
   .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
   a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
-  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
   .view:target { display: flex; }
-  .view nav { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; padding: 10px 14px; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
   .view nav span { flex: 1; min-width: 12em; text-align: center; }
   .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
   .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
   .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
-  .view .stage img { display: block; max-width: 100%; max-height: calc(100vh - 72px); width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
-  .view .stage svg { display: block; width: 100%; height: calc(100vh - 72px); background: var(--bg, #fff); border-radius: 4px; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
   @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
 </style>
 </head>
@@ -64,7 +65,7 @@ figcaption{font-size:13px;color:var(--mut);margin-top:6px} a{color:inherit}
     var v = document.querySelector('.view:target'); if (!v) return;
     var i = { ArrowLeft: 0, ArrowRight: 1, Escape: 2 }[e.key]; if (i === undefined) return;
     var a = v.querySelectorAll('nav a')[i]; if (!a) return;
-    e.preventDefault(); location.hash = a.getAttribute('href');
+    e.preventDefault(); location.replace(a.getAttribute('href'));
   });
 </script>
 </body>
