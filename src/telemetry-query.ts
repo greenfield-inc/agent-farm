@@ -43,7 +43,7 @@ function shorten(record:ObjectMap):number {
   return count;
 }
 /** Complete lines of a file as it stood when this started; a final line still being written is skipped. */
-function* lines(fd:number):Generator<string> {
+export function* lines(fd:number):Generator<string> {
   const size=fs.fstatSync(fd).size,chunk=Buffer.alloc(1024*1024);let position=0,pending:Buffer[]=[];
   while(position<size){
     const n=fs.readSync(fd,chunk,0,Math.min(chunk.length,size-position),position);if(!n)throw Error('Telemetry changed while exporting');

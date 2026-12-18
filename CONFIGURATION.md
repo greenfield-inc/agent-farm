@@ -7,7 +7,7 @@ generated launch bundles, which read it at dispatch time. The bare
 `agent-farm` menu, `init`, and `doctor` always use `$HOME/.config/agent-farm`.
 
 ```text
-settings.json                  Host settings: telemetry, provider, default_plugin, mcp
+settings.json                  Host settings: telemetry, usage, provider, default_plugin, mcp
 profiles/
   planner.yaml                 CLI entry point with claude and codex variants
   implementer.yaml             CLI entry point: agent: implementer
@@ -1167,6 +1167,65 @@ The collector preserves those payloads rather than claiming full content
 sanitization. Opt-in `capture_content` includes native conversation payloads as
 described above; stdout/stderr are never intercepted. There is no automatic
 retention policy yet; remove completed session directories when no longer needed.
+
+### Usage ledger
+
+The usage ledger keeps one row per model request: token counts and short labels,
+never prompt, response, or tool text. Rows are built field by field from a fixed
+list, so nothing else in an event or transcript reaches them:
+
+```json
+{"v":1,"ts":"2026-12-17T21:04:11.120Z","machine":"m_0123456789ab","machine_name":"mac-mini",
+ "source":"agent-farm","provider":"anthropic","plan":"max","model":"claude-opus-5-5",
+ "harness":"claude","profile":"greenfield/implementer","launch":"…","session":"…",
+ "project":"agent-farm","key":"req_…","in":1200,"out":850,"cache_read":91000,
+ "cache_write_5m":0,"cache_write_1h":4100,"reasoning":null,"cost_usd":0.41}
+```
+
+- `in` is new, uncached input. Codex counts cached input (and cache writes)
+  inside its input total, so Codex rows store that total minus both, the way Claude
+  counts. `out` includes reasoning; `reasoning` repeats Codex's share of it.
+- `key` identifies the request: Claude's request ID, Codex's response ID from a
+  rollout, or for Codex telemetry and older rollouts, the conversation ID and event
+  time. A key is written once.
+- `project` is the repository folder name, or `null` outside a repository. It is
+  never a path.
+- `plan` is `max`, `pro`, and so on when the source records it, otherwise
+  `unknown`. Claude transcripts never record it. `cost_usd` is set only where
+  Claude's telemetry reported it.
+- `source` is `agent-farm` (telemetry), `claude-transcript`, or `codex-rollout`.
+
+Rows go in `<usage dir>/<machine id>/<yyyy-mm>.jsonl` by UTC month, with files
+`0600` and folders `0700`. The usage dir is `~/.local/state/agent-farm/usage`
+unless host `settings.json` sets another absolute path:
+
+```json
+{"usage": {"directory": "/absolute/path/to/agent-farm-usage"}}
+```
+
+`machine.json` in the usage dir holds the machine's ID, generated once, and a
+display name, which starts as the host name and may be edited.
+
+Two commands fill the ledger. Both may be rerun at any time and add only what is
+new; a lock keeps two runs on one machine apart.
+
+```bash
+agent-farm usage index [--directory STORE]   # telemetry store; default: telemetry.directory
+agent-farm usage import                      # Claude transcripts and Codex rollouts
+```
+
+`index` reads each session's Claude `api_request` and Codex `response.completed`
+events, and records a finished session in `indexed-sessions` so it isn't read
+again. `import` reads `~/.claude/projects` (or `$CLAUDE_CONFIG_DIR/projects`),
+the native Codex home's `sessions` and `archived_sessions`, and the Codex homes
+Agent Farm launches with under `~/.cache/agent-farm/native-proof/`. It skips Claude
+requests already in the ledger, so an Agent Farm request keeps its profile and plan
+when `index` ran first. Codex telemetry and rollouts share no request ID, so a Codex
+conversation's rows come from whichever source the ledger saw first. Run `index`
+before `import`.
+
+Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default), so run
+`import` at least that often to keep history.
 
 ## Host provider target
 
