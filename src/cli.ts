@@ -95,6 +95,8 @@ let launching:{root:string;requested:string;workspace:Parameters<typeof resolveP
 try {
   if(rawArgs[0]==='ui'||rawArgs[0]==='traces'||rawArgs[0]==='telemetry'){
     await (await import('./telemetry-cli.js')).telemetryCommand(rawArgs);
+  }else if(rawArgs[0]==='usage'){
+    (await import('./usage-ledger.js')).usageCommand(rawArgs);
   }else{
   const {values,tokens}=parseArgs({args:rawArgs,allowPositionals:true,strict:true,tokens:true,options:{
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
