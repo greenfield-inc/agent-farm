@@ -17,6 +17,8 @@ const hostEntries=['.plugins','plugins','settings.json','.agent-farm','.git','no
 const osMetadata=new Set(['.DS_Store','Thumbs.db','desktop.ini']);
 /** The largest file a snapshot takes from a plugin folder when the install receipt doesn't list it. */
 const unlistedLimit=5*1024*1024;
+/** How long a launch may hold the lock that replaces a bad snapshot folder before another takes it as abandoned. */
+const repairTimeout=5000;
 
 export interface Snapshot {
   /** The snapshot folder, absolute. It reads as a config root. */
@@ -79,6 +81,23 @@ function unlisted(pluginRoot:string,listed:Record<string,string>):Map<string,str
 /** A receipt's checksums plus those of the files it doesn't list, as a snapshot's own receipt records them. */
 const withUnlisted=(listed:Record<string,string>,added:Map<string,string>)=>({...listed,...Object.fromEntries([...added].map(([relative,file])=>[relative,hash(fs.readFileSync(file))]))});
 
+/** Moves the folder at `target` aside unless it is good. Only one launch at a time may, and it checks again once it
+ *  holds the lock: otherwise a launch that saw the bad folder could move away the copy another just put there, which
+ *  that launch is already reading. */
+function replaceBad(target:string,good:()=>boolean):void{
+  const lock=path.join(path.dirname(target),`.repairing-${path.basename(target)}`);
+  try{fs.mkdirSync(lock);}catch{
+    // Held by another launch, or left by one that was killed.
+    const held=fs.statSync(lock,{throwIfNoEntry:false});
+    if(held&&Date.now()-held.mtimeMs>repairTimeout)try{fs.rmdirSync(lock);}catch{/* Another launch removed it. */}
+    return;
+  }
+  const aside=path.join(path.dirname(target),`.replaced-${randomUUID()}`);
+  try{if(!good())fs.renameSync(target,aside);}catch{/* Open in another process on Windows: the caller tries again. */}
+  finally{fs.rmSync(lock,{recursive:true,force:true});}
+  fs.rmSync(aside,{recursive:true,force:true});
+}
+
 /** Copies what a config root can resolve (each installed plugin's receipt files and the files added to its sections
  *  since, which a new snapshot names on stderr; a receipt without its source path; the root's own agents, profiles,
  *  skills, instructions and references; and default_plugin) into `<directory>/.agent-farm/snapshots/<digest>/`, a folder that reads as a config root and never changes once written.
@@ -138,14 +157,15 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
     }
     fs.writeFileSync(path.join(staging,'snapshot.json'),JSON.stringify({format:snapshotFormat,digest,plugins,created_at:new Date().toISOString()},null,2)+'\n');
     fs.writeFileSync(path.join(staging,'checksums.json'),JSON.stringify(contents(staging),null,2));
-    // A folder at the name that holds other files (damaged, or planted) is moved aside and replaced in one rename.
-    if(fs.existsSync(target)&&!reuse()){const aside=path.join(parent,`.replaced-${randomUUID()}`);try{fs.renameSync(target,aside);fs.rmSync(aside,{recursive:true,force:true});}catch{/* Another launch replaced it first. */}}
-    // A lost race (another launch's copy is in place, or is being swapped) falls through to the wait below; EPERM is
-    // the Windows form.
-    try{fs.renameSync(staging,target);for(const warning of warnings)console.error(warning);}catch(error){if(!['ENOTEMPTY','EEXIST','EPERM'].includes((error as NodeJS.ErrnoException).code!)&&!fs.existsSync(target))throw error;}
+    // Launches can race here. Each puts its copy at an empty name, or takes a turn at replacing a bad folder, until the
+    // folder is good; a swap by another launch can briefly leave the name empty.
+    for(const deadline=Date.now()+2*repairTimeout;Date.now()<deadline;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50)){
+      if(fs.existsSync(target))replaceBad(target,()=>!!reuse());
+      // A lost race leaves another launch's copy in place; EPERM is the Windows form.
+      if(!fs.existsSync(target)&&fs.existsSync(staging))try{fs.renameSync(staging,target);for(const warning of warnings)console.error(warning);}catch(error){if(!['ENOTEMPTY','EEXIST','EPERM'].includes((error as NodeJS.ErrnoException).code!)&&!fs.existsSync(target))throw error;}
+      const found=reuse();if(found)return found;
+    }
   }finally{fs.rmSync(staging,{recursive:true,force:true});}
-  // Launches racing to replace a bad folder can briefly leave the name empty or mid-swap; wait for the winner's copy.
-  for(let attempt=0;attempt<40;attempt++){const found=reuse();if(found)return found;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50);}
   return refuse(target,'does not hold the files its name was computed from, and could not be replaced');
 }
 
