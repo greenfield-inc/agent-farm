@@ -244,7 +244,7 @@ test('an inherited snapshot says so on stderr, since it wins over --config-root 
  assert.equal(f.invoke(['team/reviewer','--explain','--snapshot',v1.path],{AGENT_FARM_SNAPSHOT:path.join(f.base,'gone')}).status,0);
 });
 
-test('symlinks in a local section are copied as their content, and only receipt files of a plugin are copied (F-4)',{skip:process.platform==='win32'},t=>{
+test('symlinks in a local section are copied as their content, and virtualenvs and OS metadata in a plugin are not (F-4)',{skip:process.platform==='win32'},t=>{
  const f=fixture(t),dotfiles=path.join(f.base,'dotfiles/myskill');fs.mkdirSync(dotfiles,{recursive:true});
  fs.writeFileSync(path.join(dotfiles,'SKILL.md'),'---\nname: myskill\ndescription: Mine.\n---\nMine.\n');
  fs.mkdirSync(path.join(f.root,'skills'));fs.symlinkSync(dotfiles,path.join(f.root,'skills/myskill'));
@@ -338,4 +338,27 @@ test('concurrent fresh launches over a damaged folder never crash with a raw ENO
   for(const r of results){assert.doesNotMatch(r.err,/ENOENT|ENOTEMPTY|EEXIST|EPERM/,r.err);assert.equal(r.code,0,r.err);}
   assert.doesNotMatch(fs.readFileSync(path.join(info.path,'plugins/team/agents/lead.md'),'utf8'),/Damaged/);
  }
+});
+
+test('a skill added in place to an installed plugin is in the next snapshot, named once on stderr, and launches',t=>{
+ const f=fixture(t),plugin=path.join(f.root,'plugins/team'),before=createSnapshot(f.root,f.target);
+ const put=(relative,content)=>{const file=path.join(plugin,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,content);};
+ const lead=fs.readFileSync(path.join(plugin,'agents/lead.md'),'utf8');
+ put('agents/lead.md',lead.replace('model: claude-opus-5-5\n','model: claude-opus-5-5\nskills: [work-map]\n'));
+ // The required skill is not there yet: a snapshot taken now fails to start, and says which snapshot and how old.
+ const stale=JSON.parse(f.invoke(['snapshot','create','--json']).stdout).path,{created_at}=JSON.parse(fs.readFileSync(path.join(stale,'snapshot.json'),'utf8'));
+ put('skills/work-map/SKILL.md','---\nname: work-map\ndescription: Map.\n---\nMap.\n');
+ for(const skipped of ['.env','.venv/lib.py','node_modules/x.js','__pycache__/x.pyc'])put('skills/work-map/'+skipped,'x');
+ put('skills/work-map/big.bin',Buffer.alloc(5*1024*1024+1));put('notes.txt','outside the sections');
+ const warning="Snapshot includes 1 file team's install receipt doesn't list: skills/work-map/SKILL.md (added in place). It is used as is; run Reload profile after editing a profile, so the change is checked.\n";
+ const created=f.invoke(['snapshot','create']);assert.equal(created.status,0,created.stderr);assert.equal(created.stderr,warning);
+ const snapshot=created.stdout.trim();
+ assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(snapshot,'checksums.json'),'utf8'))).filter(name=>/work-map|notes/.test(name)),['plugins/team/skills/work-map/SKILL.md']);
+ const reused=f.invoke(['snapshot','create']);assert.deepEqual([reused.stdout.trim(),reused.stderr],[snapshot,''],'a reused snapshot does not warn again');
+ assert.deepEqual(f.bundleOf(f.explain(['team/lead','--snapshot',snapshot])).nodes.main.skills,['work-map']);
+ const failed=f.invoke(['team/lead','--exec','--snapshot',stale]);assert.equal(failed.status,1);
+ assert.match(failed.stderr,/Missing skill team\/work-map required by team\/lead/);assert.ok(failed.stderr.endsWith(`Resolved from snapshot ${stale}, taken ${created_at}.\n`),failed.stderr);
+ // The inherited-snapshot line counts the added file on both sides.
+ const inherited=(folder)=>f.invoke(['team/reviewer','--explain'],{AGENT_FARM_SNAPSHOT:folder}).stderr;
+ assert.doesNotMatch(inherited(snapshot),/which differs/);assert.match(inherited(before.path),/which differs/);
 });

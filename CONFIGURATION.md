@@ -385,13 +385,16 @@ not resolved or checked for existence.
 
 A snapshot is a frozen copy of what a launch can resolve, so a team of agents
 runs one version of its plugins while the installed copy is updated. It holds
-the files each installed plugin's receipt lists, and the receipt without its
-source path; the config root's own `agents/`, `profiles/`, `skills/`,
+the files each installed plugin's receipt lists, plus files added to its
+`profiles/`, `agents/`, `skills/`, `instructions/` and `references/` since; a
+receipt that lists them all, without its source path; the config root's own `agents/`, `profiles/`, `skills/`,
 `instructions/` and `references/`, with a symlink copied as the file or folder
-it points to; and `default_plugin`. Files left in a plugin folder that its
-receipt doesn't list (caches, a `.venv`) are not copied, nor are `.DS_Store`,
-`Thumbs.db` and `desktop.ini` files a receipt does list, nor a listed file
-deleted from the folder.
+it points to; and `default_plugin`. A file the receipt doesn't list is left out
+when it is outside those folders, its name or a folder it is in starts with a dot
+(`.env`, `.venv`) or is `node_modules` or `__pycache__`, or it is over 5 MB.
+Also left out are `.DS_Store`, `Thumbs.db` and `desktop.ini` files, even listed
+ones, and a listed file deleted from the folder. Writing a new snapshot names the
+files added in place on stderr; reusing one prints nothing.
 It lives at `<launch directory>/.agent-farm/snapshots/<digest>/`, reads as a
 config root, and is never changed once written: the same installed files give
 the same folder. It sits outside `.agent-farm/generated/`, so a Pane Session move
@@ -405,8 +408,8 @@ this order:
 2. On `--resume ID`, the snapshot in the launch record.
 3. An inherited `AGENT_FARM_SNAPSHOT` (empty counts as unset). It wins over
    `--config-root`, so when its plugins differ from those installed in the
-   config root in use (a plugin added, removed, or with any file changed, by its
-   receipt's checksums), or its `default_plugin` differs, the launch prints `Resolving from AGENT_FARM_SNAPSHOT=PATH,
+   config root in use (a plugin added, removed, or reinstalled with any file
+   changed, by its receipt's checksums, or with files added in place), or its `default_plugin` differs, the launch prints `Resolving from AGENT_FARM_SNAPSHOT=PATH,
    which differs from what is installed in ROOT (set AGENT_FARM_SNAPSHOT= to
    resolve from --config-root)` on stderr. A snapshot that matches stays quiet.
 4. Otherwise a new snapshot of what is installed, in the launch directory.
@@ -437,7 +440,9 @@ only when it holds exactly the files hashed now; otherwise it replaces it, so a
 folder committed to a repository can't stand in for the installed plugins. One
 that is missing, fails its checksum, or was written in a newer format than this CLI
 reads is refused with an error that names Reload profile and `--resume ID
---reload`. Agent Farm never falls back to the installed plugins for it.
+--reload`. Agent Farm never falls back to the installed plugins for it. When a name
+doesn't resolve from a given, recorded or inherited snapshot, the error ends with
+`Resolved from snapshot PATH, taken TIME.`
 
 A host creates one before it launches:
 
