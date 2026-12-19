@@ -91,6 +91,8 @@ function recordedSnapshot(reference:string,directory:string,recorded:string|unde
 /** A resume that can't be honoured; printed as is, without the variant hint. */
 class StartFresh extends Error {}
 let launching:{root:string;requested:string;workspace:Parameters<typeof resolveProfile>[2]}|undefined;
+/** The earlier snapshot (given, recorded or inherited) names are being resolved from, so a failure can say how old it is. */
+let resolvingFrom:string|undefined;
 
 try {
   if(rawArgs[0]==='ui'||rawArgs[0]==='traces'||rawArgs[0]==='telemetry'){
@@ -304,6 +306,7 @@ try {
       // another plugin version is warned.
       : inherited ? (()=>{const opened=openSnapshot(inherited,directory);if(differsFromInstalled(opened.path,realRoot))console.error(`Resolving from ${snapshotVariable}=${inherited}, which differs from what is installed in ${realRoot} (set ${snapshotVariable}= to resolve from --config-root)`);return opened;})()
       : createSnapshot(realRoot,directory);
+    if(!values.reload&&(values.snapshot!==undefined||record?.snapshot||inherited))resolvingFrom=snapshot.path;
     const root=snapshot.path,built={snapshot:{path:snapshot.path,digest:snapshot.digest}};
     // A resume whose recorded name no longer resolves (a removed profile, agent or variant) starts nothing: there is
     // no fallback to the old bundle, because the record does not say which one it used (T-83 D10).
@@ -330,6 +333,7 @@ try {
       // A process link by name runs the parent's compiled route, as its dispatcher would (D4).
       if (values.build) throw new Error(`${requested} is a process link of ${checked.parent}; it has no bundle of its own to build`);
       const bundle=build(root,checked.parent,directory,workspace,built);
+      resolvingFrom=undefined;
       const args=['--exec',...launchArguments(values,nativeArgs)];
       run(bundle,checked.route,args,undefined,realRoot,true,{context,cli});
     } else {
@@ -343,6 +347,7 @@ try {
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
     const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built});
+    resolvingFrom=undefined;
     context??={entry_kind:JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')).entry_kind};
     if (launches) {
       const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
@@ -359,5 +364,6 @@ try {
 } catch (error) {
   const message=error instanceof Error ? error.message : String(error),variant=!(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
   console.error('error:',variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message);
+  if (resolvingFrom) console.error(`Resolved from snapshot ${resolvingFrom}, taken ${JSON.parse(fs.readFileSync(path.join(resolvingFrom,'snapshot.json'),'utf8')).created_at}.`);
   process.exitCode=1;
 }
