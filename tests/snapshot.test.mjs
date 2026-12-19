@@ -324,6 +324,23 @@ test('a moved resume whose snapshot is gone everywhere names the current directo
  assert.ok(r.stderr.includes(`Snapshot ${path.join(moved,record.snapshot)} is missing`),r.stderr);
 });
 
+test('repairing a damaged folder from several launches at once never moves a repaired copy away',async t=>{
+ const f=fixture(t),{Worker}=await import('node:worker_threads'),workers=8;
+ // Each worker repairs the folder at the same moment, then keeps opening the copy it was given until every worker is done.
+ const source=`const {workerData:d,parentPort}=require('node:worker_threads');import(d.module).then(({createSnapshot,openSnapshot})=>{
+  const gate=new Int32Array(d.gate);Atomics.add(gate,0,1);Atomics.notify(gate,0);while(Atomics.load(gate,0)<d.workers);
+  let error,finished=false;
+  try{const {path}=createSnapshot(d.root,d.target);Atomics.add(gate,1,1);finished=true;do openSnapshot(path,d.target);while(Atomics.load(gate,1)<d.workers);}catch(e){error=String(e);if(!finished)Atomics.add(gate,1,1);}
+  parentPort.postMessage(error??'');});`;
+ for(let round=0;round<40;round++){
+  const info=createSnapshot(f.root,f.target);fs.appendFileSync(path.join(info.path,'plugins/team/agents/lead.md'),'\nDamaged.\n');
+  const gate=new SharedArrayBuffer(8),module=new URL('../dist/snapshot.js',import.meta.url).href;
+  const errors=await Promise.all(Array.from({length:workers},()=>new Promise((resolve,reject)=>{const w=new Worker(source,{eval:true,workerData:{module,gate,workers,root:f.root,target:f.target}});w.once('message',resolve);w.once('error',reject);})));
+  assert.deepEqual(errors.filter(Boolean),[],`round ${round}`);
+ }
+ assert.deepEqual(fs.readdirSync(path.join(f.target,'.agent-farm/snapshots')).filter(n=>n.startsWith('.')),[],'no staging, replaced or lock folders left');
+});
+
 test('concurrent fresh launches over a damaged folder never crash with a raw ENOENT or ENOTEMPTY (review notes)',async t=>{
  const f=fixture(t),{spawn}=await import('node:child_process');
  // About 300 skill files widen the race window enough to show a lost rename (review round 3).
