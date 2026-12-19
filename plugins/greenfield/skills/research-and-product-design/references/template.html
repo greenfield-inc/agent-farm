@@ -52,6 +52,25 @@ th { font-size: 13px; color: var(--muted); font-weight: 600; }
 .tw { overflow-x: auto; }
 svg text { font-family: -apple-system, system-ui, sans-serif; }
 @media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } }
+/* Full-screen gallery: copied unchanged from page/references/gallery.html */
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
 </style>
 </head>
 <body>
@@ -92,11 +111,11 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
 <h2 id="current">3. Current state</h2>
 <p>The screens the feature touches, as they are today. Every image is a real capture.</p>
 <div class="grid2">
-  <figure><a href="../current/SCREEN.png"><img src="../current/SCREEN.png" alt="SCREEN"></a><figcaption><b>SCREEN NAME</b> · SOURCE (PR, docs media, help page or local build)</figcaption></figure>
-  <figure><a href="../current/SCREEN-2.png"><img src="../current/SCREEN-2.png" alt="SCREEN 2"></a><figcaption><b>SCREEN NAME</b> · SOURCE</figcaption></figure>
+  <figure id="thumb-1"><a class="thumb" href="#view-1"><img src="../current/SCREEN.png" alt="SCREEN"></a><figcaption><b>SCREEN NAME</b> · SOURCE (PR, docs media, help page or local build)</figcaption></figure>
+  <figure id="thumb-2"><a class="thumb" href="#view-2"><img src="../current/SCREEN-2.png" alt="SCREEN 2"></a><figcaption><b>SCREEN NAME</b> · SOURCE</figcaption></figure>
 </div>
 <!-- For system work, add today's diagram, drawn from the code. -->
-<figure><a href="../current/today.svg"><img src="../current/today.svg" alt="How it works today"></a><figcaption><b>How it works today</b> · services, data stores and outside systems, and what flows between them</figcaption></figure>
+<figure id="thumb-3"><a class="thumb" href="#view-3"><img src="../current/today.svg" alt="How it works today"></a><figcaption><b>How it works today</b> · services, data stores and outside systems, and what flows between them</figcaption></figure>
 <h3>Code facts (at COMMIT)</h3>
 <div class="tw"><table>
   <tr><th>What exists</th><th>Where</th></tr>
@@ -106,7 +125,7 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
 
 <h2 id="references">4. References</h2>
 <div class="grid3">
-  <figure><a href="../refs/PRODUCT.png"><img src="../refs/PRODUCT.png" alt="PRODUCT"></a><figcaption><b>PRODUCT: WHAT THE IMAGE SHOWS</b> · <a href="https://EXAMPLE">help article</a>. Take: write the one thing to borrow or avoid.</figcaption></figure>
+  <figure id="thumb-4"><a class="thumb" href="#view-4"><img src="../refs/PRODUCT.png" alt="PRODUCT"></a><figcaption><b>PRODUCT: WHAT THE IMAGE SHOWS</b> · <a href="https://EXAMPLE">help article</a>. Take: write the one thing to borrow or avoid.</figcaption></figure>
   <figure><figcaption><b>PRODUCT</b> · <a href="https://EXAMPLE">docs</a> (no image available). Describe the screen in one sentence. Take: write the one thing to borrow or avoid.</figcaption></figure>
 </div>
 <h3>Standards</h3>
@@ -124,7 +143,7 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
   <div class="panel"><b>Costs</b><ul><li>Cost and buildability in one line.</li><li>Tables and columns it adds: NAMES, or none.</li></ul></div>
 </div>
 <div class="grid2">
-  <figure><a href="shots/option1-ROW.png"><img src="shots/option1-ROW.png" alt="Option 1, STATE"></a><figcaption><b>1 · STATE</b>: write what this screen shows.</figcaption></figure>
+  <figure id="thumb-5"><a class="thumb" href="#view-5"><img src="shots/option1-ROW.png" alt="Option 1, STATE"></a><figcaption><b>1 · STATE</b>: write what this screen shows.</figcaption></figure>
 </div>
 <details><summary>Copy</summary><p>Write every label, button, empty state, error and message, exactly as shipped.</p></details>
 
@@ -137,7 +156,7 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
 <h3>Shared</h3>
 <p>States that look the same in every option, drawn once.</p>
 <div class="grid2">
-  <figure><a href="shots/shared-ROW.png"><img src="shots/shared-ROW.png" alt="Shared, STATE"></a><figcaption><b>STATE</b>: write what this screen shows.</figcaption></figure>
+  <figure id="thumb-6"><a class="thumb" href="#view-6"><img src="shots/shared-ROW.png" alt="Shared, STATE"></a><figcaption><b>STATE</b>: write what this screen shows.</figcaption></figure>
 </div>
 
 <h2 id="questions">6. Questions</h2>
@@ -161,5 +180,21 @@ svg text { font-family: -apple-system, system-ui, sans-serif; }
 </ul>
 
 </main>
+<!-- One slide per image, in page order (page/references/gallery.html). Renumber when images are added. -->
+<section class="view" id="view-1" aria-label="Image 1 of 6"><nav><a href="#view-6">&larr; Previous</a><span>1 / 6 &middot; SCREEN NAME · SOURCE (PR, docs media, help page or local build)</span><a href="#view-2">Next &rarr;</a><a href="#thumb-1">Close</a></nav><a class="stage" href="../current/SCREEN.png" target="_blank" title="Open the image on its own"><img src="../current/SCREEN.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-2" aria-label="Image 2 of 6"><nav><a href="#view-1">&larr; Previous</a><span>2 / 6 &middot; SCREEN NAME · SOURCE</span><a href="#view-3">Next &rarr;</a><a href="#thumb-2">Close</a></nav><a class="stage" href="../current/SCREEN-2.png" target="_blank" title="Open the image on its own"><img src="../current/SCREEN-2.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-3" aria-label="Image 3 of 6"><nav><a href="#view-2">&larr; Previous</a><span>3 / 6 &middot; How it works today · services, data stores and outside systems, and what flows between them</span><a href="#view-4">Next &rarr;</a><a href="#thumb-3">Close</a></nav><a class="stage" href="../current/today.svg" target="_blank" title="Open the image on its own"><img src="../current/today.svg" alt="" loading="lazy"></a></section>
+<section class="view" id="view-4" aria-label="Image 4 of 6"><nav><a href="#view-3">&larr; Previous</a><span>4 / 6 &middot; PRODUCT: WHAT THE IMAGE SHOWS · help article. Take: write the one thing to borrow or avoid.</span><a href="#view-5">Next &rarr;</a><a href="#thumb-4">Close</a></nav><a class="stage" href="../refs/PRODUCT.png" target="_blank" title="Open the image on its own"><img src="../refs/PRODUCT.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-5" aria-label="Image 5 of 6"><nav><a href="#view-4">&larr; Previous</a><span>5 / 6 &middot; 1 · STATE: write what this screen shows.</span><a href="#view-6">Next &rarr;</a><a href="#thumb-5">Close</a></nav><a class="stage" href="shots/option1-ROW.png" target="_blank" title="Open the image on its own"><img src="shots/option1-ROW.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-6" aria-label="Image 6 of 6"><nav><a href="#view-5">&larr; Previous</a><span>6 / 6 &middot; STATE: write what this screen shows.</span><a href="#view-1">Next &rarr;</a><a href="#thumb-6">Close</a></nav><a class="stage" href="shots/shared-ROW.png" target="_blank" title="Open the image on its own"><img src="shots/shared-ROW.png" alt="" loading="lazy"></a></section>
+<script>
+  /* Optional: arrow keys and Esc. The links above already do everything. */
+  document.addEventListener('keydown', function (e) {
+    var v = document.querySelector('.view:target'); if (!v) return;
+    var i = { ArrowLeft: 0, ArrowRight: 1, Escape: 2 }[e.key]; if (i === undefined) return;
+    var a = v.querySelectorAll('nav a')[i]; if (!a) return;
+    e.preventDefault(); location.replace(a.getAttribute('href'));
+  });
+</script>
 </body>
 </html>

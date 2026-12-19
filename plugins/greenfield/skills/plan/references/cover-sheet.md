@@ -13,7 +13,8 @@ Contents              section anchors and linked table of related bundle files
 
 In three sentences    what we are building, the approach, what the user gets
 Before / After        diagram or mock-ups. Embed the design reference here and
-                      name the screens that must match it.
+                      name the screens that must match it. Each image opens
+                      full screen (`page`'s gallery).
 
 Decisions locked      table: decision | chosen | rejected | why, in one line
                       link to the options document

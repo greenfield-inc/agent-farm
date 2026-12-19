@@ -7,6 +7,7 @@ model:
 description: Drive the running application to prove journeys, capture screenshots for visual checks, read back external effects, or reproduce a bug. Reports a verdict with evidence. Never fixes code.
 skills:
   - verify-app
+  - page
   - ios-simulators
   - android-emulators
   - machine-resources

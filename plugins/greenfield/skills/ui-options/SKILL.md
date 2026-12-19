@@ -22,7 +22,7 @@ The person reacts to real pixels, not descriptions. Show them three honest optio
 - Include a `before-*` shot of today's UI.
 - Name files so they sort: `before-current.png`, `option-a-1-<context>.png`, `option-a-2-<context>.png`, `option-b-…`.
 - Look at every screenshot yourself before showing it. Fix obvious polish issues (weights, contrast, collisions) first.
-- Save under `tmp/<pr-or-branch>-qa/<surface>-options/` (never committed) and share the folder path; run `open <folder>` when the person asks.
+- Save under `tmp/<pr-or-branch>-qa/<surface>-options/` (never committed) and share the folder path; run `open <folder>` when the person asks. When you show them on a page, every screenshot opens full screen with `page`'s [gallery](../page/references/gallery.html).
 
 ## 4. Present
 - One line per option saying what makes it different, and which one you would pick and why.

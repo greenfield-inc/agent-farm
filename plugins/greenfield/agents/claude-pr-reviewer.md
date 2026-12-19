@@ -7,6 +7,7 @@ skills:
   - principled-review
   - review
   - pr-test-automation
+  - page
   - ios-simulators
   - android-emulators
   - machine-resources

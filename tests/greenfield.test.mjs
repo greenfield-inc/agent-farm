@@ -256,7 +256,7 @@ test('simplify-and-refactor runs the refactor and principled-review skills on So
 test('reviewers share principled-review with simplify-and-refactor and leave fixes to an implementer, and both raw implementers can draw PR diagrams',()=>{
  for(const profile of ['reviewer:claude','reviewer:codex']){
   const main=resolveProfile(root,profile).nodes.main;
-  assert.deepEqual(main.skills.sort(),['android-emulators','ios-simulators','machine-resources','pr-test-automation','principled-review','review'],profile);
+  assert.deepEqual(main.skills.sort(),['android-emulators','ios-simulators','machine-resources','page','pr-test-automation','principled-review','review'],profile);
   assert.match(fs.readFileSync(main.source_file,'utf8').replace(/\s+/g,' '),/You review; an implementer fixes\. To fix them, suggest starting your `implementer` link \(its command is in your Launch links list\) with that file/,profile);
  }
  for(const profile of ['implementer:claude','implementer:codex'])assert.ok(resolveProfile(root,profile).nodes.main.skills.includes('excalidraw-pr-diagrams'),profile);
@@ -281,6 +281,7 @@ const unbundledMentions={
  'html-explainer -> excalidraw-pr-diagrams':'names editable diagrams as outside its scope',
  'refactor -> cold-read':'the parent runs the cold-read gate with its cold-reader child; a refactor child returns to it there',
  'session-trace -> prepare-pr':'names the pull request a trace attaches to; planning-and-prioritization never opens one, so it does not bundle prepare-pr',
+ 'page -> session-trace':"bundle.md has a bundle's owner build trace.html; QA, reviewer and researcher agents carry page for its standard and full-screen image gallery, and leave the trace to the planner or orchestrator that owns the bundle",
  'page -> prepare-pr':"the post-mortem reference names a PR's companion page; only an orchestrator writes post-mortems, and planning-and-prioritization never opens a PR",
  'principled-review -> review':"uses the review skill's context step where bundled, and otherwise reads the PR and issues itself",
  'research-and-product-design -> ui-mockup':'the orchestrator runs several features through it; the feature agents it launches draw the UI rounds with ui-mockup',
@@ -462,7 +463,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.3$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.4$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.
@@ -943,4 +944,37 @@ test('greenfield 0.1.1 stacks PRs without rewriting a stacked-on branch, merges 
  for(const rule of ['Stacked PRs','`gh pr list --base <branch> --state open`','Bring main in only through the bottom branch','"Create a merge commit"','Once the next PR is retargeted, and before merging it','require the head to be up to date','`git diff origin/<base>...HEAD --numstat`'])assert.ok(prepare.includes(rule),rule);
  assert.ok(babysit.includes("as `prepare-pr`'s Stacked PRs says"));
  assert.ok(orchestrate.includes('When a stack merges bottom-up with merge commits'));
+});
+
+test('every Greenfield page template opens its images full screen with the page skill\'s scripts-off gallery, copied unchanged',()=>{
+ const gallery=fs.readFileSync(path.join(root,'skills/page/references/gallery.html'),'utf8');
+ const start=gallery.indexOf('\n<style>\n')+'\n<style>\n'.length,style=gallery.slice(start,gallery.indexOf('\n</style>',start));
+ assert.match(style,/\.view:target \{ display: flex; \}/);
+ const templates=[];
+ (function walk(dir){for(const entry of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,entry.name);if(entry.isDirectory())walk(file);else if(entry.name.endsWith('.html')&&file!==path.join(root,'skills/page/references/gallery.html'))templates.push(file);}})(path.join(root,'skills'));
+ let checked=0;
+ for(const file of templates){
+  const html=fs.readFileSync(file,'utf8'),relative=path.relative(root,file);
+  const images=[...html.matchAll(/<img\b[^>]*>/g)].filter(([tag])=>!/data:image/.test(tag));
+  const marked=html.includes('Full-screen gallery: copied unchanged');
+  if(!images.length&&!marked)continue;checked++;
+  assert.ok(html.includes(style),relative+': carries gallery.html\'s style unchanged');
+  const script=gallery.slice(gallery.indexOf('\n<script>')+1,gallery.indexOf('</script>')+9);
+  if(html.includes('/* Optional: arrow keys and Esc.'))assert.ok(html.includes(script),relative+': carries gallery.html\'s optional script unchanged');
+  const thumbs=[...html.matchAll(/<a class="thumb" href="#view-(\d+)">/g)].map(match=>Number(match[1]));
+  const views=[...html.matchAll(/<section class="view" id="view-(\d+)"/g)].map(match=>Number(match[1]));
+  assert.deepEqual(views,thumbs.map((_,index)=>index+1),relative+': one slide per image, numbered 1 to N');
+  assert.deepEqual(thumbs,views,relative+': thumbnails link to their slides in page order');
+  assert.equal(images.length,thumbs.length*2,relative+': every image is a thumbnail with a slide');
+  for(const n of views){
+   const slide=html.slice(html.indexOf('id="view-'+n+'"'));
+   const links=[...slide.slice(0,slide.indexOf('</nav>')).matchAll(/href="([^"]+)"/g)].map(match=>match[1]);
+   assert.deepEqual(links,['#view-'+(n===1?views.length:n-1),'#view-'+(n===views.length?1:n+1),'#thumb-'+n],relative+': slide '+n+' Previous, Next, Close');
+   assert.ok(html.includes('id="thumb-'+n+'"'),relative+': Close target thumb-'+n);
+  }
+ }
+ assert.ok(checked>=3,'checked the research-and-product-design templates and the PR walkthrough');
+ const page=fs.readFileSync(path.join(root,'skills/page/SKILL.md'),'utf8');
+ assert.match(page,/Every image in a page opens full screen/);
+ assert.doesNotMatch(page,/lightbox/);
 });

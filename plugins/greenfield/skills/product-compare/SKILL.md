@@ -197,7 +197,7 @@ dev platform, customizability. Tier lines separate different levels
 
 One card per product, grouped by category. Each card:
 - **Image gallery** (`.gal` class): horizontal scroll of 3-6 local
-  images, first image slightly taller. All clickable for lightbox.
+  images, first image slightly taller. Each opens full screen (below).
 - **Product name** wrapped in `<a>` linking to official product page,
   styled with `border-bottom: 1.5px solid var(--accent)`.
 - **Badge** for category-winners: mono uppercase on soft background
@@ -333,12 +333,14 @@ JS at the bottom of the page:
 7. Exclude text inside `.dot`, `.cn`, `.gal`, `#pc`, tooltips,
    `script`, `style`, and `svg` from the walk.
 
-#### Image lightbox
+#### Full-screen images
 
-A fixed overlay (`#lb`) with a single `<img>`. Gallery images have
-`data-full` attributes pointing to the same local file (or a larger
-version). Clicking shows the full image. Click or Escape closes.
-The lightbox fallback (when no `data-full`): use the `src` as-is.
+Use the `page` skill's full-screen gallery
+([gallery.html](../page/references/gallery.html)), not a script
+overlay: each card image is an `a.thumb` link to its own slide, and
+Previous and Next walk every image on the page in order. It works
+with scripts off; its optional script adds the arrow keys and Escape.
+When a larger version of an image exists, the slide shows that file.
 
 ### 7. Quality checks before pushing
 

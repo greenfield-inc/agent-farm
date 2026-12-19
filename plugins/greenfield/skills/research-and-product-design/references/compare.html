@@ -16,13 +16,32 @@ figure{margin:0} .earlier{background:var(--pick);border-radius:10px;padding:6px}
 img{display:block;width:100%;border:1px solid var(--line);border-radius:10px;background:#fff}
 figcaption{font-size:13px;color:var(--mut);margin-top:6px} a{color:inherit}
 @media (max-width:700px){header,section{grid-template-columns:1fr} header{position:static}}
+/* Full-screen gallery: copied unchanged from page/references/gallery.html */
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
 </style>
 </head>
 <body>
 <!-- One "Round N pick" column per earlier round, each with its own --cols track. Round 1 has none.
      A combined round replaces the three option columns with one "Combined" column. -->
 <header>
-  <h1>Round 2<small>Pick per row. Click an image for full size. <a href="index.html">Details</a></small></h1>
+  <h1>Round 2<small>Pick per row. Click an image to see it full screen. <a href="index.html">Details</a></small></h1>
   <div><b>Round 1 pick</b><small>What this round started from</small></div>
   <div><b>1 · Option name</b><small class="rec">Recommended · smallest build</small></div>
   <div><b>2 · Option name</b><small>+ about half a day</small></div>
@@ -30,10 +49,24 @@ figcaption{font-size:13px;color:var(--mut);margin-top:6px} a{color:inherit}
 </header>
 <section>
   <h2>Screen or state</h2>
-  <figure class="earlier"><a href="../round-1/shots/option2-screen.png"><img src="../round-1/shots/option2-screen.png" alt="Round 1 pick, option 2: Screen or state" loading="lazy"></a><figcaption>Round 1 pick · option 2</figcaption></figure>
-  <figure><a href="shots/option1-screen.png"><img src="shots/option1-screen.png" alt="Option 1: Screen or state" loading="lazy"></a><figcaption>1 · One line on what differs</figcaption></figure>
-  <figure><a href="shots/option2-screen.png"><img src="shots/option2-screen.png" alt="Option 2: Screen or state" loading="lazy"></a><figcaption>2 · One line on what differs</figcaption></figure>
-  <figure><a href="shots/option3-screen.png"><img src="shots/option3-screen.png" alt="Option 3: Screen or state" loading="lazy"></a><figcaption>3 · One line on what differs</figcaption></figure>
+  <figure class="earlier" id="thumb-1"><a class="thumb" href="#view-1"><img src="../round-1/shots/option2-screen.png" alt="Round 1 pick, option 2: Screen or state" loading="lazy"></a><figcaption>Round 1 pick · option 2</figcaption></figure>
+  <figure id="thumb-2"><a class="thumb" href="#view-2"><img src="shots/option1-screen.png" alt="Option 1: Screen or state" loading="lazy"></a><figcaption>1 · One line on what differs</figcaption></figure>
+  <figure id="thumb-3"><a class="thumb" href="#view-3"><img src="shots/option2-screen.png" alt="Option 2: Screen or state" loading="lazy"></a><figcaption>2 · One line on what differs</figcaption></figure>
+  <figure id="thumb-4"><a class="thumb" href="#view-4"><img src="shots/option3-screen.png" alt="Option 3: Screen or state" loading="lazy"></a><figcaption>3 · One line on what differs</figcaption></figure>
 </section>
+<!-- One slide per image, in page order (page/references/gallery.html). Renumber when images are added. -->
+<section class="view" id="view-1" aria-label="Image 1 of 4"><nav><a href="#view-4">&larr; Previous</a><span>1 / 4 &middot; Round 1 pick · option 2</span><a href="#view-2">Next &rarr;</a><a href="#thumb-1">Close</a></nav><a class="stage" href="../round-1/shots/option2-screen.png" target="_blank" title="Open the image on its own"><img src="../round-1/shots/option2-screen.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-2" aria-label="Image 2 of 4"><nav><a href="#view-1">&larr; Previous</a><span>2 / 4 &middot; 1 · One line on what differs</span><a href="#view-3">Next &rarr;</a><a href="#thumb-2">Close</a></nav><a class="stage" href="shots/option1-screen.png" target="_blank" title="Open the image on its own"><img src="shots/option1-screen.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-3" aria-label="Image 3 of 4"><nav><a href="#view-2">&larr; Previous</a><span>3 / 4 &middot; 2 · One line on what differs</span><a href="#view-4">Next &rarr;</a><a href="#thumb-3">Close</a></nav><a class="stage" href="shots/option2-screen.png" target="_blank" title="Open the image on its own"><img src="shots/option2-screen.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-4" aria-label="Image 4 of 4"><nav><a href="#view-3">&larr; Previous</a><span>4 / 4 &middot; 3 · One line on what differs</span><a href="#view-1">Next &rarr;</a><a href="#thumb-4">Close</a></nav><a class="stage" href="shots/option3-screen.png" target="_blank" title="Open the image on its own"><img src="shots/option3-screen.png" alt="" loading="lazy"></a></section>
+<script>
+  /* Optional: arrow keys and Esc. The links above already do everything. */
+  document.addEventListener('keydown', function (e) {
+    var v = document.querySelector('.view:target'); if (!v) return;
+    var i = { ArrowLeft: 0, ArrowRight: 1, Escape: 2 }[e.key]; if (i === undefined) return;
+    var a = v.querySelectorAll('nav a')[i]; if (!a) return;
+    e.preventDefault(); location.replace(a.getAttribute('href'));
+  });
+</script>
 </body>
 </html>

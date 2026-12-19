@@ -7,7 +7,7 @@ description: Take a feature, workstream or open question from ambiguity to an ap
 
 A person decides on a feature by looking at pages, not by answering a long interview. This skill builds those pages: a research packet with three grounded options, then design rounds until the person approves one.
 
-Start each packet page from [references/template.html](references/template.html) and each comparison grid from [references/compare.html](references/compare.html). Both show many screens, so paste `page`'s image viewer ([lightbox.html](../page/references/lightbox.html)) into each, as `page`'s Screenshots and mock-ups rule says.
+Start each packet page from [references/template.html](references/template.html) and each comparison grid from [references/compare.html](references/compare.html). Both show many screens, and every one opens full screen with `page`'s full-screen gallery ([gallery.html](../page/references/gallery.html)), as `page`'s Images open full screen rule says: both templates already carry it, so renumber the slides when you add or remove an image.
 
 ## Rules
 
@@ -50,7 +50,7 @@ Build `round-1/index.html` from the template, keeping its sections in order:
 - **System-design options.** Draw each option on today's diagram with the `architecture-diagram` skill, keeping unchanged parts as they are and marking what is new. The grid has three rows: the data flow, what happens when an outside system fails or is slow, and what each part trusts.
 - A feature with both screens and system work gets both kinds of options in one grid.
 - Each round has its own folder, `round-N/`, with its renders in `round-N/shots/` named `option{N}-{row}.png` and its reasoning in `round-N/index.html`. Round 1's `index.html` is the packet page above.
-- End every round with `round-N/compare.html`, built from the compare template: one row per screen, state or diagram, one column per option, and one column per earlier round showing the option picked there for the same row. Each cell links its image at full size and has a one-line caption that starts with the option number. The sticky header names each option, its build effort, and your recommendation.
+- End every round with `round-N/compare.html`, built from the compare template: one row per screen, state or diagram, one column per option, and one column per earlier round showing the option picked there for the same row. Each cell opens its image full screen and has a one-line caption that starts with the option number. The sticky header names each option, its build effort, and your recommendation.
 - Ask for a pick per row, such as "library 1, empty library 3". A single favourite for the whole round is also an answer.
 - After a single favourite, the next round draws three refinements of it. After per-row picks, the next round draws one combined design in a "Combined" column, fixing each place where screens from different options meet (shared navigation, transitions, copy) and listing each fix in its `index.html`. Use your recommendation for any row the person left open, and say so in its caption.
 - After a combined round, ask the person to approve it or name changes.
