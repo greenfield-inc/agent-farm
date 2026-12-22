@@ -6,13 +6,15 @@ import {confirm,isCancel} from '@clack/prompts';
 import {parseDocument} from 'yaml';
 import {configurationName} from './config.js';
 import {hash} from './runtime.js';
-import {checkPackage} from './profile-check.js';
+import {checkPackage,storable} from './profile-check.js';
 import {compareVersions,encodePackage,fingerprint,readPluginFolder,versionPattern} from './profile-package.js';
 import type {Flag,Powers} from './profile-powers.js';
 import {scanText,type Finding} from './profile-scan.js';
 
 const usage='Use: agent-farm publish SOURCE --registry URL --notes TEXT [--publisher NAME] [--version X.Y.Z] [--yes CODE], or agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL';
-const findingLines=(findings:Finding[])=>findings.map(item=>`  ${item.file}:${item.line}  ${item.kind}: ${item.text}`).join('\n');
+/** One line of a profile's own text, with anything that could move the cursor or hide text written out as its code. */
+const visible=(text:string)=>text.replace(/[\p{C}\u2028\u2029]/gu,character=>`\\u{${character.codePointAt(0)!.toString(16)}}`);
+const findingLines=(findings:Finding[])=>findings.map(item=>visible(`  ${item.file}:${item.line}  ${item.kind}: ${item.text}`)).join('\n');
 /** Text from the registry, safe to print. */
 const plain=(value:unknown)=>stripVTControlCharacters(String(value)).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,'');
 
@@ -74,7 +76,7 @@ export function powerLines(powers:Powers):string[]{
   ...powers.servers.map(server=>`Server ${server.name}: ${server.url??server.command??'named only'}${server.env?' with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' '):''}${server.reads?', reads '+server.reads.join(', '):''} (${server.file})`),
   ...powers.scripts.map(file=>`Script: ${file}`),
   ...(powers.websites.length?[`Websites named: ${powers.websites.join(', ')}`]:[]),
- ];
+ ].map(visible);
 }
 const flagLines=(flags:Flag[])=>flags.map(flag=>`  ${flag.file}:${flag.line}  ${flag.kind}`).join('\n');
 
@@ -106,7 +108,7 @@ export async function publishCommand(args:string[]){
  }
  if(positionals.length!==2||!values.notes?.trim()||values.reason!==undefined)throw new Error(usage);
  const source=path.resolve(positionals[1]!),names=localNames(),files=readPluginFolder(source),checked=checkPackage(files,names);
- const findings=[...checked.findings,...scanText('--notes',values.notes,names)];
+ const findings=[...checked.findings,...scanText('--notes',storable(values.notes),names)];
  if(findings.length)throw new Error(`Nothing was uploaded. Remove these private things first:\n${findingLines(findings)}`);
 
  const publisher=choosePublisher(values.publisher,(await registry.call('GET','me')).publishers),profile=`@${publisher}/${checked.name}`;
@@ -116,7 +118,7 @@ export async function publishCommand(args:string[]){
  const bytes=encodePackage(files),print=fingerprint(bytes),code=hash(JSON.stringify([registryUrl(values.registry),profile,version,values.notes,print])).slice(0,12);
 
  console.log([
-  `${profile} ${version}, to ${registryUrl(values.registry)}`,`Notes: ${values.notes}`,`Fingerprint: ${print}`,'',
+  `${profile} ${version}, to ${registryUrl(values.registry)}`,`Notes: ${values.notes.split('\n').map(visible).join('\n')}`,`Fingerprint: ${print}`,'',
   `These ${files.length} files leave this computer:`,...files.map(file=>`  ${file.path}  ${file.content.length} bytes`),'',
   'What it can do on a computer that installs it:',...powerLines(checked.powers).map(line=>'  '+line),
   ...(checked.flags.length?['','Whoever approves the release will be shown:',flagLines(checked.flags)]:[]),'',

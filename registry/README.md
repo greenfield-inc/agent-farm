@@ -39,13 +39,14 @@ to the folder holding `initdb` if it isn't found.
 | `FILE_STORE` | service | Profile files: a folder, or `gs://bucket` |
 | `PULLED_STORE` | service, signer | The signed list: a folder, or `gs://bucket` |
 | `GITHUB_CLIENT_ID` | service | The GitHub OAuth app, with device flow on. It needs no client secret |
-| `GITHUB_STAND_IN` | service | A stand-in GitHub on this computer, for development |
+| `GITHUB_STAND_IN` | service | A stand-in GitHub on this computer, for development; refused on Cloud Run |
 | `SIGNING_KEY` | signer | A P-256 key file, for local use only, or `projects/…/cryptoKeyVersions/N` in Google's key service |
 | `PORT` | service | Defaults to 8080 |
 
 `admin.js` also has `remove-member PUBLISHER GITHUB-ID`, which takes effect at
-once, and `add-admin GITHUB-ID LOGIN`; an admin can pull any version. People are
-added by GitHub's permanent account number, since a login can change hands.
+once, and `add-admin GITHUB-ID LOGIN` and `remove-admin GITHUB-ID`; an admin can
+pull any version. People are added by GitHub's permanent account number, since a
+login can change hands.
 
 ## Requests
 
@@ -71,9 +72,11 @@ Only the publisher's members and admins see a version that was never live.
   link or a compressed bomb. The service repeats every check the command made, in
   a thread with a time and memory limit, and never runs, builds or installs
   anything in it. Risky patterns, such as a download piped into a shell, are
-  recorded as flags for the approver. There is no malware scanner.
+  recorded as flags for the approver. A file whose hooks or commands can't be read
+  for certain is refused. There is no malware scanner.
 - **Versions.** Files are named by their fingerprint and never overwritten, and a
-  database trigger refuses changes to a stored version.
+  database trigger refuses changes to a stored version. A stored file that no
+  longer matches its fingerprint isn't served.
 - **Sign-in.** The service reads the GitHub account once and discards GitHub's
   token. GitHub says whether two-factor is on for the account, but not which
   method, or whether it was used for this sign-in.

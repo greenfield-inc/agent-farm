@@ -1,7 +1,8 @@
 import {createHash,randomBytes} from 'node:crypto';
 import type {IncomingMessage,RequestListener} from 'node:http';
 import type pg from 'pg';
-import {compareVersions} from '../../src/profile-package.js';
+import {storable} from '../../src/profile-check.js';
+import {compareVersions,fingerprint} from '../../src/profile-package.js';
 import {scanText} from '../../src/profile-scan.js';
 import {checkUpload} from './check.js';
 import type {GitHub} from './github.js';
@@ -27,11 +28,16 @@ async function readJson(request:IncomingMessage):Promise<Record<string,unknown>>
  throw new Refusal(400,'Expected a JSON object');
 }
 
+const text=(value:string)=>{try{return storable(value);}catch(error){throw new Refusal(400,(error as Error).message);}};
+
 export function createApp({db,files,pulled,github}:Services):RequestListener{
  async function transaction<T>(work:(client:pg.PoolClient)=>Promise<T>):Promise<T>{
-  const client=await db.connect();
+  const client=await db.connect();let lost:Error|undefined;
+  // The pool stops listening while a client is out, and an unheard error would end the process.
+  const onError=(error:Error)=>{lost=error;};client.on('error',onError);
   try{await client.query('BEGIN');const result=await work(client);await client.query('COMMIT');return result;}
-  catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+  catch(error){await client.query('ROLLBACK').catch((failed:Error)=>{lost=failed;});throw error;}
+  finally{client.off('error',onError);client.release(lost);}
  }
  /** Who is asking. Membership is read on every request, so removing someone takes effect at once. */
  async function person(request:IncomingMessage):Promise<Person|undefined>{
@@ -83,7 +89,7 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
   }],
   ['GET',/^me$/,async request=>{const who=await person(request);if(!who)throw new Refusal(401,'Sign in first');return {body:{login:who.login,admin:who.admin,publishers:who.publishers}};}],
   ['GET',/^search$/,async(_request,_parts,query)=>{
-   const like='%'+(query.get('q')??'').slice(0,100).replace(/[\\%_]/g,'\\$&')+'%',offset=Math.min(Number.parseInt(query.get('offset')??'0',10)||0,100_000);
+   const like='%'+text(query.get('q')??'').slice(0,100).replace(/[\\%_]/g,'\\$&')+'%',offset=Math.min(Number.parseInt(query.get('offset')??'0',10)||0,100_000);
    const {rows}=await db.query(`SELECT '@' || p.publisher || '/' || p.name AS profile, v.title, v.description, v.number AS version, p.featured, u.verified
     FROM profiles p JOIN versions v ON v.profile = p.id AND v.number = p.current_version JOIN publishers u ON u.name = p.publisher
     WHERE '@' || p.publisher || '/' || p.name ILIKE $1 OR v.title ILIKE $1 OR v.description ILIKE $1 ORDER BY p.featured DESC, p.publisher, p.name LIMIT 50 OFFSET $2`,[like,Math.max(0,offset)]);
@@ -100,7 +106,7 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
   ['GET',new RegExp(`^profiles/${namePattern}/versions/([\\d.]+)/download$`),async(request,[publisher,name,number])=>{
    const found=await version(request,publisher!,name!,number!);
    if(found.status==='pulled')throw new Refusal(410,`@${publisher}/${name} ${number} was pulled: ${found.pull_reason}`);
-   const bytes=await files.get(profileFile(found.fingerprint as string));if(!bytes)throw new Error(`Missing file for ${found.fingerprint}`);
+   const bytes=await files.get(profileFile(found.fingerprint as string));if(!bytes||fingerprint(bytes)!==found.fingerprint)throw new Error(`The stored file for ${found.fingerprint} is missing or changed`);
    return {body:bytes};
   }],
   ['POST',new RegExp(`^profiles/${namePattern}/versions$`),async(request,[publisher,name])=>{
@@ -125,7 +131,7 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
   ['POST',new RegExp(`^profiles/${namePattern}/versions/([\\d.]+)/pull$`),async(request,[publisher,name,number])=>{
    const who=await publisherOf(request,publisher!,true),{reason}=await readJson(request);
    if(typeof reason!=='string'||!reason.trim()||reason.length>500)throw new Refusal(400,'A reason is required, at most 500 characters');
-   const findings=scanText('--reason',reason);if(findings.length)throw new Refusal(422,'The reason holds private things',{findings});
+   const findings=scanText('--reason',text(reason));if(findings.length)throw new Refusal(422,'The reason holds private things',{findings});
    await transaction(async client=>{
     const {rows:[row]}=await client.query('SELECT id FROM profiles WHERE publisher = $1 AND name = $2 FOR UPDATE',[publisher,name]);
     const {rowCount}=await client.query(`UPDATE versions SET status = 'pulled', pulled_at = now(), pull_reason = $3 WHERE profile = $1 AND number = $2 AND status <> 'pulled'`,[row?.id,number,reason]);

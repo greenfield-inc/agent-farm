@@ -132,6 +132,19 @@ A release then waits for its second approval, and nobody else can see it.
 the five sections are sent: at most 2,000 files, 1 MB each and 10 MB in all,
 with no links or hidden files.
 
+So that everything a profile can run is listed, `SKILL.md`, agent files and
+Codex skill metadata must be in a plain form. Otherwise publishing stops and
+names the line to change:
+
+- UTF-8 text. A header starts with `---` as the whole first line and ends at the
+  next `---`, also a whole line.
+- Header YAML without anchors, aliases, tags or merge keys (`<<`).
+- A command a skill runs as it loads is one line, `` !`command` ``, or a block
+  between a line that is only ```` ```! ```` and one that is only ```` ``` ````,
+  with no backtick inside.
+
+A hook or tool Agent Farm doesn't recognise is listed with its whole definition.
+
 `agent-farm publish --pull @publisher/profile@1.2.0 --reason TEXT --registry URL`
 withdraws a version. This can't be undone; publish a higher version instead.
 

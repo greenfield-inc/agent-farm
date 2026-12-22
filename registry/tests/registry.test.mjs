@@ -1,6 +1,6 @@
 import {after,before,beforeEach,test} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile,execFileSync} from 'node:child_process';
+import {execFile,execFileSync,spawn} from 'node:child_process';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -21,8 +21,9 @@ import {fakeGitHub} from '../dev/fake-github.mjs';
 
 const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(execFile);
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-registry-')));
+process.env.TMPDIR=base; // So the check for leftover folders sees only this run's.
 const mira=101,otto=102,stranger=103,operator=104;
-let db,postgres,service,hub,url,env,keyFile,publicKey;
+let db,postgres,service,hub,hubUrl,url,env,keyFile,publicKey;
 
 const postgresBin=()=>{
  const found=[process.env.PG_BIN,...['/usr/lib/postgresql','/opt/homebrew/opt'].flatMap(root=>fs.existsSync(root)?fs.readdirSync(root).filter(name=>/^(postgresql@)?\d+$/.test(name)).map(name=>path.join(root,name,'bin')):[])].find(folder=>folder&&fs.existsSync(path.join(folder,'initdb')));
@@ -45,7 +46,7 @@ before(async()=>{
  env={PATH:process.env.PATH,HOME:base,DATABASE_URL:`postgres://registry@127.0.0.1:${port}/registry_dev`,PULLED_STORE:path.join(base,'pulled'),SIGNING_KEY:keyFile};
  await run('../dist/registry/src/admin.js',['setup']);
  db=new pg.Pool({connectionString:env.DATABASE_URL});db.on('error',()=>{});
- hub=fakeGitHub();const hubUrl=await listen(hub.server);
+ hub=fakeGitHub();hubUrl=await listen(hub.server);
  service=http.createServer(createApp({db,files:localStore(path.join(base,'files')),pulled:localStore(env.PULLED_STORE),github:github('client-id',hubUrl)}));url=await listen(service);
 });
 after(async()=>{service?.close();hub?.server.close();await db?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
@@ -56,8 +57,8 @@ beforeEach(async()=>{
  hub.state.person={id:mira,login:'mira-example',name:'Mira Example',two_factor_authentication:true};hub.state.answer=undefined;hub.state.requests.length=0;
 });
 
-async function call(method,route,{token,body}={}){
- const answer=await fetch(`${url}/v1/${route}`,{method,headers:token?{authorization:'Bearer '+token}:{},body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body)});
+async function call(method,route,{token,body,at=url}={}){
+ const answer=await fetch(`${at}/v1/${route}`,{method,headers:token?{authorization:'Bearer '+token}:{},body:body===undefined?undefined:typeof body==='string'?body:JSON.stringify(body)});
  const bytes=Buffer.from(await answer.arrayBuffer());return {status:answer.status,bytes,value:JSON.parse(bytes)};
 }
 async function signIn(id,login,two_factor_authentication=true){
@@ -98,6 +99,7 @@ test('someone else\'s publisher and a wrong name are refused',async()=>{
  await run('../dist/registry/src/admin.js',['add-member','day-crew',String(stranger),'stranger-example']);
  assert.equal((await publish(await token(stranger,'stranger-example'))).status,403);
  assert.equal((await publish(await token(operator,'operator-example'))).status,403,'an admin can pull, not publish');
+ await run('../dist/registry/src/admin.js',['remove-admin',String(operator)]);assert.equal((await signIn(operator,'operator-example')).status,403);
  assert.match((await call('POST','profiles/@night-owls/other/versions',{token:await token(),body:upload()})).value.error,/named night-shift/);
 });
 
@@ -116,6 +118,7 @@ test('an upload built to be slow is stopped',async()=>{
  const extra={'agents/lead.md':'---\nharness: claude\nmodel: m\nsubagents: {a: {agent: a0, mode: process}}\n---\n'};
  for(let i=0;i<24;i++)extra[`agents/a${i}.md`]=`---\nharness: claude\nmodel: m\n${i<23?`subagents: {a: {agent: a${i+1}, mode: process}, b: {agent: a${i+1}, mode: process}}\n`:''}---\n`;
  await assert.rejects(checkUpload(Buffer.from(JSON.stringify(upload({extra}))),2000),/too long|could not be checked/);
+ assert.deepEqual(fs.readdirSync(base).filter(name=>/^(registry-upload|agent-farm-package)-/.test(name)),[]);
 });
 
 test('a release waits, unseen, until it is made live; what is stored matches its fingerprint and never changes',async()=>{
@@ -128,6 +131,31 @@ test('a release waits, unseen, until it is made live; what is stored matches its
  assert.equal((await call('GET','search?q=OVERNIGHT')).value.profiles[0].profile,'@night-owls/night-shift');assert.deepEqual((await call('GET','search?q=%25')).value.profiles,[]);
  await publish(auth,{version:'1.1.0'});assert.deepEqual((await call('GET','profiles/@night-owls/night-shift')).value.versions.map(item=>item.version),['1.0.0']);
  await assert.rejects(db.query(`UPDATE versions SET fingerprint = 'x'`),/cannot change/);await assert.rejects(db.query('DELETE FROM versions'),/never deleted/);
+});
+
+test('a stored file that was changed is never served',async()=>{
+ const auth=await token(),{value}=await publish(auth),stored=path.join(base,'files','profiles',value.fingerprint.replace(':','-')+'.json'),bytes=fs.readFileSync(stored);
+ fs.writeFileSync(stored,'{}');
+ try{assert.equal((await call('GET',versionRoute('1.0.0')+'/download',{token:auth})).status,500);}finally{fs.writeFileSync(stored,bytes);}
+});
+
+test('losing the database during a publish fails that publish only',async t=>{
+ const auth=await token();await publish(auth);
+ // The real service in its own process, because what this guards against is the whole process ending.
+ const port=await freePort(),at=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[here('../dist/registry/src/server.js')],{env:{...env,PORT:String(port),FILE_STORE:path.join(base,'files'),GITHUB_CLIENT_ID:'x',GITHUB_STAND_IN:hubUrl},stdio:['ignore','pipe','ignore']});
+ t.after(()=>server.kill());await new Promise(resolve=>server.stdout.once('data',resolve));
+ const send=version=>call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body:upload({version}),at}).then(answer=>answer.status,()=>'no answer');
+ const holder=await db.connect();await holder.query('BEGIN');await holder.query('SELECT 1 FROM profiles FOR UPDATE');
+ const waiting=send('1.1.0');let ended=0;
+ for(let i=0;i<100&&!ended;i++){await new Promise(resolve=>setTimeout(resolve,50));ended=(await db.query(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE wait_event_type = 'Lock'`)).rowCount;}
+ await holder.query('ROLLBACK');holder.release();
+ assert.equal(await waiting,500);assert.equal(await send('1.1.0'),201);assert.equal(server.exitCode,null);
+});
+
+test('text the database can\'t hold gets a clear refusal',async()=>{
+ const auth=await token();await publish(auth);
+ const notes=await call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body:{...upload({version:'1.1.0'}),notes:'a\0b'}});assert.equal(notes.status,422);assert.match(notes.value.error,/NUL/);
+ for(const answer of [await call('POST',versionRoute('1.0.0')+'/pull',{token:auth,body:{reason:'a\0b'}}),await call('GET','search?q=%00')]){assert.equal(answer.status,400);assert.match(answer.value.error,/NUL/);}
 });
 
 test('two people publishing the same version at once: one wins, the other is told',async()=>{
@@ -167,6 +195,7 @@ test('nothing for development works once deployed',async()=>{
  for(const address of ['postgres://registry@db.example.com/registry_dev','postgres://registry@127.0.0.1/registry_dev?host=db.example.com','postgres://registry@127.0.0.1/registry'])await assert.rejects(run('../dev/make-live.mjs',['@night-owls/night-shift','1.0.0'],{DATABASE_URL:address}),/on this computer/);
  await assert.rejects(run('../dist/registry/src/signer.js',['--first'],{CLOUD_RUN_JOB:'signer'}),/deployed job/);
  assert.throws(()=>github('client-id','https://github.example.com'),/on this computer/);
+ process.env.K_SERVICE='registry';try{assert.throws(()=>github('client-id','http://127.0.0.1:1'),/development only/);}finally{delete process.env.K_SERVICE;}
 });
 
 test('Cloud Storage and Google\'s key service are called as documented',async()=>{

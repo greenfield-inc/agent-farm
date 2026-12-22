@@ -1,3 +1,5 @@
+import {deployed} from './google.js';
+
 export interface GitHubPerson{id:number;login:string;name:string|null;two_factor:boolean}
 export interface GitHub{
  begin():Promise<{device_code:string;user_code:string;verification_uri:string;expires_in:number;interval:number}>;
@@ -7,6 +9,7 @@ export interface GitHub{
 /** GitHub's device flow. The service asks for the token itself, reads the account once and forgets the token, so it
  *  never reaches the publisher's computer, and a token some other app obtained can't be used to sign in here. */
 export function github(clientId:string,standIn?:string):GitHub{
+ if(standIn&&deployed())throw new Error('GITHUB_STAND_IN is for development only');
  if(standIn&&!['127.0.0.1','localhost','[::1]'].includes(new URL(standIn).hostname))throw new Error('GITHUB_STAND_IN must be on this computer');
  const site=standIn??'https://github.com',api=standIn??'https://api.github.com';
  const post=async(route:string,body:Record<string,string>)=>{
