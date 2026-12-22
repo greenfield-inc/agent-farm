@@ -38,6 +38,7 @@ plugins/
     profiles/ agents/ skills/ instructions/ references/
 .plugins/
   greenfield.json              Install receipt; do not edit
+registry-sign-in.json          One-hour sign-in kept by `agent-farm publish`; do not share
 ```
 
 The top-level `profiles/`, `agents/`, `skills/`, `instructions/`, and
@@ -100,6 +101,39 @@ If two plugins publish the same profile, use `plugin/profile` or set
 `default_plugin`. If globally loaded profiles select the same skill directory
 name, unload the current owner before loading the other plugin; see
 [Source files versus native output](#source-files-versus-native-output).
+
+### Publishing
+
+`agent-farm publish SOURCE --registry URL --notes TEXT` sends a plugin folder to
+a profile registry, where it is named `@publisher/<plugin name>`. There is no
+public registry yet; [registry/README.md](registry/README.md) shows how to run
+one on your computer.
+
+1. It checks the folder as `plugin validate` does, and stops while any file or
+   the notes hold a home path, an id (a UUID or a session id), a machine name,
+   an email address or a secret. It names the file and line of each. The scan
+   matches patterns, so it can't find a person's or customer's name.
+2. It signs you in with GitHub: open the address it prints and enter the code.
+   Only approved publishers whose GitHub account has two-factor on can sign in.
+   The sign-in lasts an hour, in `registry-sign-in.json` in the config root.
+3. It prints every file that would leave the computer, the version, the notes,
+   the fingerprint, and what the profile can do on a computer that installs it.
+4. It uploads only after a yes. In a terminal it asks. Elsewhere it prints a
+   code, and the same command with `--yes CODE` uploads exactly what was shown;
+   any change to the files, version or notes needs a new code.
+
+The version is `--version`, else the one in `plugin.yaml` when it is above every
+published version, else the next patch. After the upload it is written back to
+`plugin.yaml`. Name the publisher with `--publisher` when you belong to several.
+A release then waits for its second approval, and nobody else can see it.
+
+`plugin.yaml` may carry a one-line `title` (at most 80 characters) and
+`description` (at most 1000), which the registry shows. Only `plugin.yaml` and
+the five sections are sent: at most 2,000 files, 1 MB each and 10 MB in all,
+with no links or hidden files.
+
+`agent-farm publish --pull @publisher/profile@1.2.0 --reason TEXT --registry URL`
+withdraws a version. This can't be undone; publish a higher version instead.
 
 ## Profiles
 

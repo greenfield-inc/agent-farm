@@ -289,6 +289,23 @@ export const commands: Command[] = [
     ],
   },
   {
+    name: 'publish',
+    usage: 'agent-farm publish SOURCE --registry URL --notes TEXT [options]\n       agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL',
+    group: 'plugins',
+    description: 'Publish a plugin folder to a profile registry as @publisher/<plugin name>. Checks it, stops while it holds private things, shows every file that would leave this computer, and uploads only after a yes. The release then waits for its second approval. --pull withdraws a version. See CONFIGURATION.md, Publishing.',
+    flags: [
+      {name: 'registry', description: 'Address of the registry; https, or http on this computer', type: 'string'},
+      {name: 'notes', description: 'Change notes, shown with the version', type: 'string'},
+      {name: 'publisher', description: 'Publisher to publish as; needed only when you belong to several', type: 'string'},
+      {name: 'version', description: "Version to publish; defaults to plugin.yaml's when it is new, else the next patch. Written back to plugin.yaml after the upload", type: 'string'},
+      {name: 'yes', description: 'Upload without a prompt, given the code printed for exactly these files, version and notes', type: 'string'},
+      {name: 'pull', description: 'Withdraw this version instead of publishing', type: 'string'},
+      {name: 'reason', description: 'With --pull: why, shown to the people who installed it', type: 'string'},
+      {name: 'config-root', description: 'Configuration directory, which keeps the one-hour sign-in', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm publish ./night-shift --registry http://127.0.0.1:8080 --notes "First release"'],
+  },
+  {
     name: 'help',
     usage: 'agent-farm help [COMMAND]',
     group: 'start',

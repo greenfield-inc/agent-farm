@@ -1,0 +1,35 @@
+export interface GitHubPerson{id:number;login:string;name:string|null;two_factor:boolean}
+export interface GitHub{
+ begin():Promise<{device_code:string;user_code:string;verification_uri:string;expires_in:number;interval:number}>;
+ finish(deviceCode:string):Promise<{pending:number}|{refused:string}|{person:GitHubPerson}>;
+}
+
+/** GitHub's device flow. The service asks for the token itself, reads the account once and forgets the token, so it
+ *  never reaches the publisher's computer, and a token some other app obtained can't be used to sign in here. */
+export function github(clientId:string,standIn?:string):GitHub{
+ if(standIn&&!['127.0.0.1','localhost','[::1]'].includes(new URL(standIn).hostname))throw new Error('GITHUB_STAND_IN must be on this computer');
+ const site=standIn??'https://github.com',api=standIn??'https://api.github.com';
+ const post=async(route:string,body:Record<string,string>)=>{
+  const answer=await fetch(site+route,{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify(body)});
+  if(!answer.ok)throw new Error(`GitHub answered ${answer.status}`);
+  return await answer.json() as Record<string,any>;
+ };
+ return {
+  async begin(){
+   // read:user is the smallest permission that shows whether two-factor is on. It can't change anything.
+   const value=await post('/login/device/code',{client_id:clientId,scope:'read:user'});
+   if(value.error)throw new Error(`GitHub refused to start a sign-in: ${value.error}`);
+   return {device_code:value.device_code,user_code:value.user_code,verification_uri:value.verification_uri,expires_in:value.expires_in,interval:value.interval};
+  },
+  async finish(deviceCode){
+   const value=await post('/login/oauth/access_token',{client_id:clientId,device_code:deviceCode,grant_type:'urn:ietf:params:oauth:grant-type:device_code'});
+   if(value.error==='authorization_pending')return {pending:5};
+   if(value.error==='slow_down')return {pending:value.interval??10};
+   if(value.error||!value.access_token)return {refused:value.error==='access_denied'?'The sign-in was cancelled on GitHub':'The sign-in code expired or is not valid. Start again.'};
+   const answer=await fetch(api+'/user',{headers:{accept:'application/vnd.github+json',authorization:`Bearer ${value.access_token}`}});
+   if(!answer.ok)throw new Error(`GitHub answered ${answer.status}`);
+   const user=await answer.json() as Record<string,any>;
+   return {person:{id:user.id,login:user.login,name:user.name??null,two_factor:user.two_factor_authentication===true}};
+  },
+ };
+}
