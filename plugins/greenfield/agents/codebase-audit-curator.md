@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 description: Merge the polish audit's research into 25 quick wins and 25 investments, verifying every cited file.
 skills:

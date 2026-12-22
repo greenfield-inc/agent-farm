@@ -25,7 +25,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "$HOME\.config\agent-farm\pl
 
 | Profile | Model | Does |
 | --- | --- | --- |
-| `audit` | Opus 5.5 high | Runs the scan for its OS, looks closer where the script can't decide, reports Fix now / Prune / Harden habits, records exceptions you accept, and applies the fixes you approve one command at a time |
+| `audit` | Opus 5.6 high | Runs the scan for its OS, looks closer where the script can't decide, reports Fix now / Prune / Harden habits, records exceptions you accept, and applies the fixes you approve one command at a time |
 
 Agent Farm launches agents without permission prompts (see [docs/operations.md](../../docs/operations.md)). The agent's instructions are the gate instead: read-only until you approve a specific command, no sudo and no elevation (it gives you the command to run), no secret values printed, files moved to the Trash or Recycle Bin instead of deleted, and findings kept on the machine.
 

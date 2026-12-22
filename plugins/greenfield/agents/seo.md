@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 instructions_files:
   - ../instructions/standing-rules.md

@@ -51,12 +51,12 @@ function fixture(t){
  const source=path.join(base,'plugin'),root=path.join(base,'config');
  const put=(p,s)=>{const f=path.join(source,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
  put('plugin.yaml','name: team\nversion: 1.0.0\ncli_major: 0\n');
- put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-5\ndescription: Leads the work\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n  helper: {agent: helper, mode: process}\n  notes: {agent: notes, mode: native}\n  anyone: {mode: launch, any: true}\n---\nLead.\n');
+ put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\ndescription: Leads the work\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n  helper: {agent: helper, mode: process}\n  notes: {agent: notes, mode: native}\n  anyone: {mode: launch, any: true}\n---\nLead.\n');
  put('agents/lead-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nLead on Codex.\n');
- put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\ndescription: Reviews a PR\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nR.\n');
+ put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-6\ndescription: Reviews a PR\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nR.\n');
  put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nR.\n');
  put('agents/reviewer.yaml','variants:\n  claude: {agent: reviewer-claude}\n  codex: {agent: reviewer-codex}\ndefault: claude\n');
- put('agents/implementer.md','---\nharness: claude\nmodel: claude-opus-5-5\ndescription: Builds it\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nI.\n');
+ put('agents/implementer.md','---\nharness: claude\nmodel: claude-opus-5-6\ndescription: Builds it\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nI.\n');
  put('agents/helper.md','---\nharness: codex\nmodel: gpt-6.2-sol\n---\nH.\n');
  put('agents/notes.md','---\nharness: claude\nmodel: claude-sonnet-5\n---\nN.\n');
  put('profiles/lead.yaml','title: Lead\ndescription: Software work, start to finish.\nphoto: lead.svg\nvariants:\n  claude: {agent: lead}\n  codex: {agent: lead-codex}\ndefault: claude\n');
@@ -99,7 +99,7 @@ test('profiles list --json gives display fields, variants and a tree that stops 
  const result=spawnSync(process.execPath,[cli,'profiles','list','--json','--config-root',f.root],{encoding:'utf8'});
  assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).profiles.length,2);
  const text=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{encoding:'utf8'});
- assert.match(text.stdout,/^team\/lead \(claude: claude-opus-5-5 · codex: gpt-6\.2-sol\) -> lead \| plugin team 1\.0\.0/m);
+ assert.match(text.stdout,/^team\/lead \(claude: claude-opus-5-6 · codex: gpt-6\.2-sol\) -> lead \| plugin team 1\.0\.0/m);
 });
 
 test('profiles set writes a display override for a plugin profile that survives a reinstall',t=>{

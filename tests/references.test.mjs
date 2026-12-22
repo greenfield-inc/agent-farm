@@ -17,8 +17,8 @@ function fixture(t) {
  put('references/shared/zones.md','ZONES');put('references/shared/rubrics/backend.md','RUBRIC');
  put('agents/lead.yaml','harness: claude\nmodel: sonnet\nskills: [proof]\nreferences: shared\nsubagents:\n  helper: {agent: helper, mode: native}\n  worker: {agent: worker, mode: process}\n  plain: {agent: plain, mode: process}\n');
  put('agents/helper.yaml','harness: claude\nmodel: sonnet\nreferences: shared\n');
- put('agents/worker.yaml','harness: codex\nmodel: gpt-6-astra\nskills: [proof]\nreferences: shared\n');
- put('agents/plain.yaml','harness: codex\nmodel: gpt-6-astra\n');
+ put('agents/worker.yaml','harness: codex\nmodel: gpt-6.3-astra\nskills: [proof]\nreferences: shared\n');
+ put('agents/plain.yaml','harness: codex\nmodel: gpt-6.3-astra\n');
  return {base,root,target,put,build:()=>build(root,'lead',target)};
 }
 const note=dir=>`Bundled references: ${dir}.`,escaped=text=>JSON.stringify(text).slice(1,-1);
@@ -51,17 +51,17 @@ test('reference edits produce a new bundle and tampering fails integrity',t=>{
 
 test('references must name one existing, nonempty folder',t=>{
  const f=fixture(t);
- f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6-astra\nreferences: missing\n');assert.throws(()=>f.build(),/Missing references missing/);
- f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6-astra\nreferences: [shared]\n');assert.throws(()=>f.build(),/references must be one/);
+ f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6.3-astra\nreferences: missing\n');assert.throws(()=>f.build(),/Missing references missing/);
+ f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6.3-astra\nreferences: [shared]\n');assert.throws(()=>f.build(),/references must be one/);
  fs.mkdirSync(path.join(f.root,'references/empty'));
- f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6-astra\nreferences: empty\n');assert.throws(()=>f.build(),/Empty references empty/);
+ f.put('agents/plain.yaml','harness: codex\nmodel: gpt-6.3-astra\nreferences: empty\n');assert.throws(()=>f.build(),/Empty references empty/);
 });
 
 test('plugins package, install, and inspect their references',t=>{
  const f=fixture(t),source=path.join(f.base,'plugin');
  const put=(p,s)=>{const file=path.join(source,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,s);};
  put('plugin.yaml','name: refs\nversion: 1.0.0\ncli_major: 0\n');put('profiles/lead.yaml','agent: lead\n');
- put('agents/lead.md','---\nharness: codex\nmodel: gpt-6-astra\nreferences: shared\n---\nLead.\n');put('references/shared/zones.md','PLUGIN ZONES');
+ put('agents/lead.md','---\nharness: codex\nmodel: gpt-6.3-astra\nreferences: shared\n---\nLead.\n');put('references/shared/zones.md','PLUGIN ZONES');
  assert.ok(Object.keys(validatePlugin(source).checksums).includes('references/shared/zones.md'));
  const host=path.join(f.base,'host');installPlugin(source,host);
  assert.equal(fs.readFileSync(path.join(host,'plugins/refs/references/shared/zones.md'),'utf8'),'PLUGIN ZONES');
@@ -74,8 +74,8 @@ test('plugins package, install, and inspect their references',t=>{
 test('cross-plugin references reach native Codex children and are recorded as dependencies',t=>{
  const f=fixture(t),host=path.join(f.base,'host');
  const plugin=(name,entries)=>{const source=path.join(f.base,name);for(const [p,text] of Object.entries({'plugin.yaml':`name: ${name}\nversion: 1.0.0\ncli_major: 0\n`,...entries})){const file=path.join(source,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);}installPlugin(source,host);};
- plugin('lib',{'references/orch/zones.md':'LIB ZONES','profiles/unused.yaml':'agent: unused\n','agents/unused.md':'---\nharness: codex\nmodel: gpt-6-astra\n---\nUnused.\n'});
- plugin('app',{'profiles/lead.yaml':'agent: lead\n','agents/lead.md':'---\nharness: codex\nmodel: gpt-6-astra\nreferences: lib/orch\nsubagents:\n  helper: {agent: helper, mode: native}\n---\nLead.\n','agents/helper.md':'---\nharness: codex\nmodel: gpt-6-astra\nreferences: lib/orch\n---\nHelper.\n'});
+ plugin('lib',{'references/orch/zones.md':'LIB ZONES','profiles/unused.yaml':'agent: unused\n','agents/unused.md':'---\nharness: codex\nmodel: gpt-6.3-astra\n---\nUnused.\n'});
+ plugin('app',{'profiles/lead.yaml':'agent: lead\n','agents/lead.md':'---\nharness: codex\nmodel: gpt-6.3-astra\nreferences: lib/orch\nsubagents:\n  helper: {agent: helper, mode: native}\n---\nLead.\n','agents/helper.md':'---\nharness: codex\nmodel: gpt-6.3-astra\nreferences: lib/orch\n---\nHelper.\n'});
  const b=build(host,'app/lead',f.target),m=JSON.parse(fs.readFileSync(path.join(b,'manifest.json'),'utf8'));
  assert.deepEqual(m.cross_plugin_dependencies,[{plugin:'lib',version:'1.0.0',references:['reference:lib/orch']}]);
  assert.equal(fs.readFileSync(path.join(b,'main/children/helper/references/zones.md'),'utf8'),'LIB ZONES');
@@ -84,7 +84,7 @@ test('cross-plugin references reach native Codex children and are recorded as de
 
 test('launch-specific bundles carry references and name their own copy',t=>{
  const f=fixture(t),b=f.build(),dispatch=path.join(b,'main/dispatch/worker'),home=path.join(f.base,'home'),codex=path.join(home,'.codex');fs.mkdirSync(codex,{recursive:true});
- const result=spawnSync(process.execPath,[dispatch,'--model','gpt-6-astra-override','--print-launch'],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:codex,AGENT_FARM_NATIVE_CODEX_HOME:codex,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_CONFIG_ROOT:f.root}});
+ const result=spawnSync(process.execPath,[dispatch,'--model','gpt-6.3-astra-override','--print-launch'],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:codex,AGENT_FARM_NATIVE_CODEX_HOME:codex,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_CONFIG_ROOT:f.root}});
  assert.equal(result.status,0,result.stderr);
  const launch=JSON.parse(result.stdout);assert.notEqual(launch.bundle,b);
  assert.equal(fs.readFileSync(path.join(launch.bundle,'main/children/worker/references/zones.md'),'utf8'),'ZONES');

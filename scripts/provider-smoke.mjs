@@ -53,7 +53,7 @@ fs.writeFileSync(path.join(root,'settings.json'),JSON.stringify({provider:{name:
 assert.equal(JSON.parse(fs.readFileSync(path.join(root,'settings.json'),'utf8')).provider.base_url,endpoint);
 const env={HOME:home,PATH:process.env.PATH,CODEX_HOME:path.join(home,'.codex'),AGENT_FARM_NATIVE_CODEX_HOME:path.join(home,'.codex'),CLAUDE_CONFIG_DIR:path.join(home,'.claude'),CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC:'1',DISABLE_AUTOUPDATER:'1',LANG:'en_US.UTF-8'};
 try {
- for(const [profile,harness,model] of [['implementer','codex','gpt-6-astra'],['planner','claude','claude-fable-5-1']]){
+ for(const [profile,harness,model] of [['implementer','codex','gpt-6.3-astra'],['planner','claude','claude-fable-5-1']]){
   fs.writeFileSync(path.join(root,'agents',profile+'.yaml'),`harness: ${harness}\nmodel: ${model}\nskills: []\n`);
   const prepared=spawnSync(process.execPath,[cli,'run',profile,'--config-root',root,'--directory',repo,'--print-launch','--message','Say PROVIDER_OK','--',...(harness==='codex'?['exec','--skip-git-repo-check','--json']:['-p','--output-format','json'])],{env,encoding:'utf8'});
   assert.equal(prepared.status,0,prepared.stderr);const launch=JSON.parse(prepared.stdout);

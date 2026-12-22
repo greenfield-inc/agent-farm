@@ -1,6 +1,6 @@
 # greenfield
 
-Greenfield ships three profiles, Orchestrator, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.5 by default, or GPT-6.2 Sol on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
+Greenfield ships three profiles, Orchestrator, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.2 Sol on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
 
 `greenfield` is the default plugin: `agent-farm init` and a bare `agent-farm plugin install` install it.
 
@@ -14,9 +14,9 @@ A profile is what you start a Session with. Greenfield has three, each with a ti
 
 | Profile | Title | Entry model | What it does |
 | --- | --- | --- | --- |
-| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` | Orchestrator | Opus 5.5 medium / Sol 6.2 medium ultrafast | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
-| `business` (`business:claude`) / `business:codex` | Business | Opus 5.5 high / Sol 6.2 medium ultrafast | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
-| `seo` | SEO | Opus 5.5 medium | Runs the SEO loop for a product or URL through the five SEO roles: checks access, takes due read-backs first, and hands back a reviewed ranked page, draft PRs and the next due date. Claude only. See [SEO loop](#seo-loop) |
+| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` | Orchestrator | Opus 5.6 medium / Sol 6.2 medium ultrafast | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
+| `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Sol 6.2 medium ultrafast | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
+| `seo` | SEO | Opus 5.6 medium | Runs the SEO loop for a product or URL through the five SEO roles: checks access, takes due read-backs first, and hands back a reviewed ranked page, draft PRs and the next due date. Claude only. See [SEO loop](#seo-loop) |
 
 Every other role is an agent that a profile links to. A profile's agent starts a linked agent with the command Agent Farm lists for that link in its instructions, which carries `--parent`; Agent Farm refuses a name the parent has no link for (see [Launch links](../../CONFIGURATION.md#launch-links)). `agent-farm profiles list --json` prints each profile's tree. The links:
 
@@ -35,25 +35,25 @@ Each agent below also runs on its own, with no parent: `agent-farm run greenfiel
 
 | Agent | Entry model | Role |
 | --- | --- | --- |
-| `planner` (`planner:claude`) / `planner:codex` | Opus 5.5 high / Sol 6.2 medium ultrafast | Discussion, brief/options when needed, then the approved cover sheet |
-| `implementer` (`implementer:claude`) / `implementer:codex` | Opus 5.5 medium / Sol 6.2 medium ultrafast | Builds a plan or a clear task with its skills, opens a draft PR, and watches it until checks are green. Under `:codex` its opt-in second opinion runs on Claude (cross-vendor) |
-| `reviewer` (`reviewer:claude`) / `reviewer:codex` | Opus 5.5 high / Sol 6.2 low ultrafast | Reviews a pull request from many angles and ranks what to fix |
-| `simplify-and-refactor` (`simplify-and-refactor:codex`) / `simplify-and-refactor:claude` | Sol 6.2 medium ultrafast / Opus 5.5 medium | Asks whether an open pull request could be simpler, plans the cleanup, and applies only what you approve |
-| `qa-and-fix` (`qa-and-fix:claude`) / `qa-and-fix:codex` | Opus 5.5 medium / Sol 6.2 medium ultrafast | Tests a finished pull request and fixes small safe problems |
-| `product-researcher` (`product-researcher:codex`) / `product-researcher:claude` | Sol 6.2 medium ultrafast / Opus 5.5 high | Sourced research write-ups |
-| `audits` (`audits:claude`) / `audits:codex` | Opus 5.5 high / Sol 6.2 medium ultrafast | Stale issues, pull requests and docs |
-| `bug-reporter` (`bug-reporter:claude`) / `bug-reporter:codex` | Opus 5.5 high / Sol 6.2 medium ultrafast | Reproduce and write a report without fixing code |
+| `planner` (`planner:claude`) / `planner:codex` | Opus 5.6 high / Sol 6.2 medium ultrafast | Discussion, brief/options when needed, then the approved cover sheet |
+| `implementer` (`implementer:claude`) / `implementer:codex` | Opus 5.6 medium / Sol 6.2 medium ultrafast | Builds a plan or a clear task with its skills, opens a draft PR, and watches it until checks are green. Under `:codex` its opt-in second opinion runs on Claude (cross-vendor) |
+| `reviewer` (`reviewer:claude`) / `reviewer:codex` | Opus 5.6 high / Sol 6.2 low ultrafast | Reviews a pull request from many angles and ranks what to fix |
+| `simplify-and-refactor` (`simplify-and-refactor:codex`) / `simplify-and-refactor:claude` | Sol 6.2 medium ultrafast / Opus 5.6 medium | Asks whether an open pull request could be simpler, plans the cleanup, and applies only what you approve |
+| `qa-and-fix` (`qa-and-fix:claude`) / `qa-and-fix:codex` | Opus 5.6 medium / Sol 6.2 medium ultrafast | Tests a finished pull request and fixes small safe problems |
+| `product-researcher` (`product-researcher:codex`) / `product-researcher:claude` | Sol 6.2 medium ultrafast / Opus 5.6 high | Sourced research write-ups |
+| `audits` (`audits:claude`) / `audits:codex` | Opus 5.6 high / Sol 6.2 medium ultrafast | Stale issues, pull requests and docs |
+| `bug-reporter` (`bug-reporter:claude`) / `bug-reporter:codex` | Opus 5.6 high / Sol 6.2 medium ultrafast | Reproduce and write a report without fixing code |
 | `code-smell-fixes` | Sonnet 5.5 low | Hunts the whole codebase for confusing code with a Claude and a Codex finder swarm, writes a ranked report, and, unattended, opens fix PRs and files issues |
 | `codebase-audit` | Fable 5.2 medium | Audits a whole codebase for polish and publishes one visual map: architecture, size and attention per part, polish scores, a timeline, your priorities checked against the code, and 25 verified quick wins plus 25 bigger investments. Changes nothing in the audited repository. See [Codebase audit](#codebase-audit) |
-| `ui-polish` | Opus 5.5 medium | Explores a running app (web, Electron or native) like a picky designer, measures hover, focus, hit-area and motion defects with an in-page probe where it can, fixes them, and opens a draft PR with before and after screenshots |
-| `ui-motion` | Opus 5.5 medium | Makes an app's motion and feel better on the real product (native, foldable, web or Electron) and proves it: drives it with real-finger gestures, records every moment before and after with slow-motion versions and measured latency, verifies frame by frame, offers concepts for launch and brand moments, and opens a draft PR with the clips |
-| `planning-and-prioritization` | Opus 5.5 high | Sweeps every reachable source on a topic read-only, reconciles it against ground truth, ranks the open items by a key you choose, and ends with your decisions and a planner command per chosen item |
-| `customer-insights-loop` | Opus 5.5 medium | Researches a product's own usage data, ranks directions with mockups and competitor context, settles your picks in one sitting, then coordinates a build per pick and hands back every PR with a merge order. Claude only. See [Customer insights loop](#customer-insights-loop) |
-| `seo-strategist` | Opus 5.5 high | The SEO planner: foundations, the ranked page of 25 to 50 quick wins and 10 to 15 workstreams, page briefs with a fact ledger, cover sheets for site-code work |
-| `seo-writer` | Opus 5.5 medium | Builds one picked brief into a draft PR with the page, its links, the indexing steps and the experiment record |
-| `seo-reviewer` | Opus 5.5 high | Re-checks every claim on an SEO page or PR live, applies the corrections list, runs a cold read, and writes greenfield's findings |
-| `seo-measurer` | Opus 5.5 high | Reads every shipped change against Search Console at 21 and 42 days with a control, writes the deep dive, and checks agent discovery and the answer panel |
-| `seo-investigator` | Opus 5.5 high | Finds why one number dropped, read-only, with ranked hypotheses and the measurement that would settle it |
+| `ui-polish` | Opus 5.6 medium | Explores a running app (web, Electron or native) like a picky designer, measures hover, focus, hit-area and motion defects with an in-page probe where it can, fixes them, and opens a draft PR with before and after screenshots |
+| `ui-motion` | Opus 5.6 medium | Makes an app's motion and feel better on the real product (native, foldable, web or Electron) and proves it: drives it with real-finger gestures, records every moment before and after with slow-motion versions and measured latency, verifies frame by frame, offers concepts for launch and brand moments, and opens a draft PR with the clips |
+| `planning-and-prioritization` | Opus 5.6 high | Sweeps every reachable source on a topic read-only, reconciles it against ground truth, ranks the open items by a key you choose, and ends with your decisions and a planner command per chosen item |
+| `customer-insights-loop` | Opus 5.6 medium | Researches a product's own usage data, ranks directions with mockups and competitor context, settles your picks in one sitting, then coordinates a build per pick and hands back every PR with a merge order. Claude only. See [Customer insights loop](#customer-insights-loop) |
+| `seo-strategist` | Opus 5.6 high | The SEO planner: foundations, the ranked page of 25 to 50 quick wins and 10 to 15 workstreams, page briefs with a fact ledger, cover sheets for site-code work |
+| `seo-writer` | Opus 5.6 medium | Builds one picked brief into a draft PR with the page, its links, the indexing steps and the experiment record |
+| `seo-reviewer` | Opus 5.6 high | Re-checks every claim on an SEO page or PR live, applies the corrections list, runs a cold read, and writes greenfield's findings |
+| `seo-measurer` | Opus 5.6 high | Reads every shipped change against Search Console at 21 and 42 days with a control, writes the deep dive, and checks agent discovery and the answer panel |
+| `seo-investigator` | Opus 5.6 high | Finds why one number dropped, read-only, with ranked hypotheses and the measurement that would settle it |
 
 ```sh
 agent-farm plugin install
@@ -96,7 +96,7 @@ Review runs separately, through `greenfield/reviewer`, launched by you or by an 
 
 ## Codebase audit
 
-`greenfield/codebase-audit` audits a whole codebase and publishes one self-contained HTML map of it: an architecture map, size and recent attention per part, a 1 to 5 polish score per part, a timeline from the first commit to today, the priorities you name checked against the code, and 25 quick wins plus 25 bigger investments, each checked against the cited files. It reads a fresh scratch clone and changes nothing in the audited repository. Before starting it settles what feels unpolished to you, how many researchers to run (10 to 15 by default) and where to publish; it asks for whatever your starting message leaves out, so it needs you at the start. By default the map is a local HTML file opened beside you, or it goes to the document destination you or the workspace name. Fable 5.2 runs the audit, Sonnet 5.5 researchers read one slice each in parallel, and one Opus 5.5 curator picks and verifies the 50. One run starts 10 to 15 researchers and takes hours of agent time, so expect a large token bill. It needs `git` and `python3`; the page review step also needs `ffmpeg` and Google Chrome (set `CHROME` to its binary outside macOS).
+`greenfield/codebase-audit` audits a whole codebase and publishes one self-contained HTML map of it: an architecture map, size and recent attention per part, a 1 to 5 polish score per part, a timeline from the first commit to today, the priorities you name checked against the code, and 25 quick wins plus 25 bigger investments, each checked against the cited files. It reads a fresh scratch clone and changes nothing in the audited repository. Before starting it settles what feels unpolished to you, how many researchers to run (10 to 15 by default) and where to publish; it asks for whatever your starting message leaves out, so it needs you at the start. By default the map is a local HTML file opened beside you, or it goes to the document destination you or the workspace name. Fable 5.2 runs the audit, Sonnet 5.5 researchers read one slice each in parallel, and one Opus 5.6 curator picks and verifies the 50. One run starts 10 to 15 researchers and takes hours of agent time, so expect a large token bill. It needs `git` and `python3`; the page review step also needs `ffmpeg` and Google Chrome (set `CHROME` to its binary outside macOS).
 
 ```sh
 agent-farm run greenfield/codebase-audit --directory /path/to/project \
@@ -109,17 +109,17 @@ agent-farm run greenfield/codebase-audit --directory /path/to/project \
 | --- | --- | --- |
 | `explorer`, `cold-reader` | implementer | Sonnet 5 medium, native (Sol 6.2 medium ultrafast under `:codex`); codebase facts and a fresh read of prose |
 | `qa-and-verify` (agent `pr-qa`) | implementer | Sol 6.2 medium ultrafast on both variants: process under `:claude`, native under `:codex`; a full QA pass on a finished pull request |
-| `refactor`, `cold-reader` | simplify-and-refactor | Sol 6.2 medium ultrafast under `:codex`; Opus 5.5 medium for `refactor` and Sonnet 5 medium for `cold-reader` under `:claude`; native. A fresh `refactor` runs each analysis, lens and adversarial pass |
-| `second-opinion` (agent `pr-reviewer`) | implementer | Sol 6.2 low ultrafast under `:claude`, Opus 5.5 medium under `:codex`, process; an opt-in quick review with `review` |
+| `refactor`, `cold-reader` | simplify-and-refactor | Sol 6.2 medium ultrafast under `:codex`; Opus 5.6 medium for `refactor` and Sonnet 5 medium for `cold-reader` under `:claude`; native. A fresh `refactor` runs each analysis, lens and adversarial pass |
+| `second-opinion` (agent `pr-reviewer`) | implementer | Sol 6.2 low ultrafast under `:claude`, Opus 5.6 medium under `:codex`, process; an opt-in quick review with `review` |
 | `finder`, `codex-finder` (agent `smell-finder`) | code-smell-fixes | Sonnet 5.5 low, native, one per lens; Sol 6.2 medium ultrafast, process, one per pair of lenses. Read-only |
-| `researcher` (agent `codebase-audit-researcher`), `curator` (agent `codebase-audit-curator`), `cold-reader` | codebase-audit | Sonnet 5.5 medium, native, one per research slice; Opus 5.5 medium, native, merges and verifies the 50 opportunities; Sonnet 5.5 medium, native, cold-reads the page. Read-only |
+| `researcher` (agent `codebase-audit-researcher`), `curator` (agent `codebase-audit-curator`), `cold-reader` | codebase-audit | Sonnet 5.5 medium, native, one per research slice; Opus 5.6 medium, native, merges and verifies the 50 opportunities; Sonnet 5.5 medium, native, cold-reads the page. Read-only |
 | `codebase-explorer` | reviewer, qa-and-fix, seo-reviewer | Targeted repository questions; a process child under `reviewer:claude` |
 | business reviewers, `cold-reader` | business | Context, research adversary, spec and artifact reviewers (Sol 6.2 low ultrafast for the spec and artifact reviewers under `:codex`) |
 | `cold-reader` | seo-strategist, seo-writer, seo-reviewer, seo-measurer, seo-investigator | Sonnet 5 medium, native; a stranger's read of every page before the person sees it |
-| `socrates` | planner | Opus 5.5 high (Sol 6.2 medium ultrafast under Codex planner); challenge unnecessary scope |
-| `investigator`, `researcher` | planner, customer-insights-loop, seo-strategist, seo-investigator; `investigator` also under bug-reporter and seo-measurer, where the SEO roles call it `evidence-gatherer` | Opus 5.5 high (Sol 6.2 medium ultrafast under Codex planner and Codex bug-reporter); bounded evidence questions |
-| `qa` | bug-reporter | Opus 5.5 medium (Sol 6.2 medium ultrafast under `:codex`); reproduce a bug in the app |
-| `lane`, `reconciler` (agent `lane-researcher`) | planning-and-prioritization | Opus 5.5 medium and Opus 5.5 high, native; one read-only source per lane, then one pass that verifies and reconciles the lanes |
+| `socrates` | planner | Opus 5.6 high (Sol 6.2 medium ultrafast under Codex planner); challenge unnecessary scope |
+| `investigator`, `researcher` | planner, customer-insights-loop, seo-strategist, seo-investigator; `investigator` also under bug-reporter and seo-measurer, where the SEO roles call it `evidence-gatherer` | Opus 5.6 high (Sol 6.2 medium ultrafast under Codex planner and Codex bug-reporter); bounded evidence questions |
+| `qa` | bug-reporter | Opus 5.6 medium (Sol 6.2 medium ultrafast under `:codex`); reproduce a bug in the app |
+| `lane`, `reconciler` (agent `lane-researcher`) | planning-and-prioritization | Opus 5.6 medium and Opus 5.6 high, native; one read-only source per lane, then one pass that verifies and reconciles the lanes |
 | `advisor` | orchestrator, customer-insights-loop, seo | Sol 6.2 medium ultrafast, process; advice about session coordination |
 
 Planners do not launch the implementer. When a cover sheet is approved, the planner gives the person the `agent-farm run greenfield/implementer` command; Agent Farm runs the default variant unless the command names another.
@@ -163,7 +163,7 @@ Compare runs using the same approved feature, current-code validation, reviewer 
 
 ## Orchestration
 
-Launch the Codex coordinator with `agent-farm run greenfield/orchestrator:codex --directory /absolute/coordination`. It starts its links as `:codex` by default: `planner:codex`, `implementer:codex`, `bug-reporter:codex`, `qa-and-fix:codex` and `simplify-and-refactor:codex`, each on Sol 6.2 medium ultrafast, and `reviewer:codex` on Sol 6.2 low ultrafast. Its advisor runs Sol 6.2 medium ultrafast too. Explicit user model or variant overrides take precedence. `implementer:codex` keeps its cross-vendor second opinion (Opus 5.5). Codex bug intake uses Sol 6.2 medium ultrafast for investigation and QA. Shared skills are reused. `greenfield/orchestrator` still defaults to Claude.
+Launch the Codex coordinator with `agent-farm run greenfield/orchestrator:codex --directory /absolute/coordination`. It starts its links as `:codex` by default: `planner:codex`, `implementer:codex`, `bug-reporter:codex`, `qa-and-fix:codex` and `simplify-and-refactor:codex`, each on Sol 6.2 medium ultrafast, and `reviewer:codex` on Sol 6.2 low ultrafast. Its advisor runs Sol 6.2 medium ultrafast too. Explicit user model or variant overrides take precedence. `implementer:codex` keeps its cross-vendor second opinion (Opus 5.6). Codex bug intake uses Sol 6.2 medium ultrafast for investigation and QA. Shared skills are reused. `greenfield/orchestrator` still defaults to Claude.
 
 `greenfield/orchestrator` routes all work the same way: 1 feature = 1 branch = 1 workspace (one worktree); reviews, audits, fixes and QA for it run as fresh agents in that workspace, never in a new one. The host creates the feature's workspace once, with its first worker, and opens every later role in it, each started with its launch link's command (which carries `--parent`):
 

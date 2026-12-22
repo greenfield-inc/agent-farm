@@ -15,7 +15,7 @@ test('the SEO profile and its five roles resolve on Claude with the model and ef
  const target=tempDir(t,'greenfield-seo-');
  for(const [role,effort] of [['seo','medium'],['seo-strategist','high'],['seo-writer','medium'],['seo-reviewer','high'],['seo-measurer','high'],['seo-investigator','high']]){
   const main=resolveProfile(root,role).nodes.main;
-  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-5',effort],role);
+  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6',effort],role);
   assert.ok(main.skills.includes('seo-evidence'),`${role} bundles the evidence base`);
   const dir=path.join(target,role);fs.mkdirSync(dir);verify(build(root,role==='seo'?'seo:claude':role,dir));
  }

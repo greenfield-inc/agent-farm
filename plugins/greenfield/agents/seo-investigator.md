@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
@@ -30,14 +30,14 @@ subagents:
     agent: investigator
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: high
     mode: native
   researcher:
     agent: researcher
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: high
     mode: native
   cold-reader:

@@ -31,13 +31,13 @@ test('the implementer is the former dcouple raw profile on Opus, Astra or Sol, w
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-profile-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  validatePlugin(root);
- assert.equal(resolveProfile(root,'implementer').nodes.main.model,'claude-opus-5-5');
- for(const [profile,harness,model] of [['implementer:claude','claude','claude-opus-5-5'],['implementer:codex','codex','gpt-6.2-sol']]){
+ assert.equal(resolveProfile(root,'implementer').nodes.main.model,'claude-opus-5-6');
+ for(const [profile,harness,model] of [['implementer:claude','claude','claude-opus-5-6'],['implementer:codex','codex','gpt-6.2-sol']]){
   const resolved=resolveProfile(root,profile),main=resolved.nodes.main;
   assert.deepEqual([main.harness,main.model,main.reasoning_effort],[harness,model,'medium']);
   assert.deepEqual(Object.keys(main.children).sort(),['cold-reader','explorer','qa-and-verify','second-opinion']);
   const second=resolved.nodes[main.children['second-opinion']];
-  assert.deepEqual([second.name,second.mode,second.harness,second.model],['pr-reviewer','process',...(harness==='claude'?['codex','gpt-6.2-sol']:['claude','claude-opus-5-5'])],profile);
+  assert.deepEqual([second.name,second.mode,second.harness,second.model],['pr-reviewer','process',...(harness==='claude'?['codex','gpt-6.2-sol']:['claude','claude-opus-5-6'])],profile);
   assert.ok(second.skills.includes('review'),profile);
   const prompt=fs.readFileSync(main.source_file,'utf8').replace(/\s+/g,' ');
   for(const rule of ['Use it only when you run standalone (no orchestrator) or when the person asks','Under an orchestrator, review stays with the `reviewer` agent'])assert.ok(prompt.includes(rule),`${profile}: ${rule}`);
@@ -53,7 +53,7 @@ test('the implementer is the former dcouple raw profile on Opus, Astra or Sol, w
 
 test('the reviewer is the former dcouple reviewer, with its Codex variant on Sol 6.2 low ultrafast and one reconciled COMMENT review under an orchestrator',()=>{
  const claude=resolveProfile(root,'reviewer').nodes.main,codex=resolveProfile(root,'reviewer:codex').nodes.main;
- assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-5','high']);
+ assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','high']);
  assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.2-sol','low']);assert.equal(codex.speed,'ultrafast');
  for(const agent of ['claude-pr-reviewer','codex-pr-reviewer']){
   const text=fs.readFileSync(path.join(root,'agents',agent+'.md'),'utf8');
@@ -117,12 +117,12 @@ test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agen
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });
 
-test('bug-reporter, orchestrator and the Claude planner\'s Socrates run Opus 5.5',()=>{
+test('bug-reporter, orchestrator and the Claude planner\'s Socrates run Opus 5.6',()=>{
  const bug=resolveProfile(root,'bug-reporter'),main=bug.nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-5','high']);
- for(const [name,effort] of [['investigator','high'],['qa','medium']]){const node=bug.nodes[main.children[name]];assert.deepEqual([node.mode,node.harness,node.model,node.reasoning_effort],['native','claude','claude-opus-5-5',effort]);}
- const orchestrator=resolveProfile(root,'orchestrator').nodes.main;assert.deepEqual([orchestrator.harness,orchestrator.model],['claude','claude-opus-5-5']);
- const planner=resolveProfile(root,'planner');assert.equal(planner.nodes[planner.nodes.main.children.socrates].model,'claude-opus-5-5');
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','high']);
+ for(const [name,effort] of [['investigator','high'],['qa','medium']]){const node=bug.nodes[main.children[name]];assert.deepEqual([node.mode,node.harness,node.model,node.reasoning_effort],['native','claude','claude-opus-5-6',effort]);}
+ const orchestrator=resolveProfile(root,'orchestrator').nodes.main;assert.deepEqual([orchestrator.harness,orchestrator.model],['claude','claude-opus-5-6']);
+ const planner=resolveProfile(root,'planner');assert.equal(planner.nodes[planner.nodes.main.children.socrates].model,'claude-opus-5-6');
  const codexPlanner=resolveProfile(root,'planner:codex');assert.equal(codexPlanner.nodes[codexPlanner.nodes.main.children.socrates].model,'gpt-6.2-sol');
 });
 
@@ -231,7 +231,7 @@ test('simplify-and-refactor runs the refactor and principled-review skills on So
  const variants=Object.keys(parse(fs.readFileSync(path.join(root,'agents/simplify-and-refactor.yaml'),'utf8')).variants);
  assert.deepEqual(variants.sort(),['claude','codex']);
  assert.equal(resolveProfile(root,'simplify-and-refactor').nodes.main.model,'gpt-6.2-sol');
- for(const [profile,agent,harness,model,effort] of [['simplify-and-refactor:codex','simplify-and-refactor-codex','codex','gpt-6.2-sol','medium'],['simplify-and-refactor:claude','simplify-and-refactor-claude','claude','claude-opus-5-5','medium']]){
+ for(const [profile,agent,harness,model,effort] of [['simplify-and-refactor:codex','simplify-and-refactor-codex','codex','gpt-6.2-sol','medium'],['simplify-and-refactor:claude','simplify-and-refactor-claude','claude','claude-opus-5-6','medium']]){
   const resolved=resolveProfile(root,profile),main=resolved.nodes.main;
   assert.deepEqual([main.name,main.harness,main.model,main.reasoning_effort],[agent,harness,model,effort],profile);
   assert.deepEqual([...main.skills].sort(),['excalidraw-pr-diagrams','page','prepare-pr','principled-review','refactor','session-trace'],profile);
@@ -316,13 +316,13 @@ test('planning-and-prioritization runs read-only Opus lanes and a reconciler fro
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-sweep-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  const resolved=resolveProfile(root,'planning-and-prioritization'),main=resolved.nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-5','high']);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','high']);
  assert.deepEqual(main.skills,['research-reconcile','swarm','interview','page','session-trace']);
  assert.ok(main.instructions.includes('# Standing rules'));
  assert.ok(!main.skills.includes('prepare-pr'));
  assert.deepEqual(Object.keys(main.argument_definitions).sort(),['docs','parent','rank_by','source','topic','window']);
  const children=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.name,n.mode,n.harness,n.model,n.reasoning_effort]];}));
- assert.deepEqual(children,{lane:['lane-researcher','native','claude','claude-opus-5-5','medium'],reconciler:['lane-researcher','native','claude','claude-opus-5-5','high']});
+ assert.deepEqual(children,{lane:['lane-researcher','native','claude','claude-opus-5-6','medium'],reconciler:['lane-researcher','native','claude','claude-opus-5-6','high']});
  const lane=fs.readFileSync(path.join(root,'agents/lane-researcher.md'),'utf8').replace(/\s+/g,' ');
  for(const rule of ['Write only the path your prompt names','record that source as `unavailable` with the exact error','create, update, comment on'])assert.ok(lane.toLowerCase().includes(rule.toLowerCase()),rule);
  const skill=fs.readFileSync(path.join(root,'skills/research-reconcile/SKILL.md'),'utf8').replace(/\s+/g,' ');
@@ -371,7 +371,7 @@ test('codebase-audit runs on Fable with native Sonnet researchers and an Opus cu
  const resolved=resolveProfile(root,'codebase-audit'),main=resolved.nodes.main;
  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-fable-5-2','medium']);
  const children=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.mode,n.model,n.reasoning_effort]];}));
- assert.deepEqual(children,{researcher:['native','claude-sonnet-5-5','medium'],curator:['native','claude-opus-5-5','medium'],'cold-reader':['native','claude-sonnet-5-5','medium']});
+ assert.deepEqual(children,{researcher:['native','claude-sonnet-5-5','medium'],curator:['native','claude-opus-5-6','medium'],'cold-reader':['native','claude-sonnet-5-5','medium']});
  const bundle=build(root,'codebase-audit',target);verify(bundle);
  for(const script of ['metrics.py','build.py','shoot.sh']){
   const file=fs.readdirSync(bundle,{recursive:true}).find(f=>String(f).endsWith(path.join('codebase-audit','scripts',script)));
@@ -415,12 +415,12 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
  assert.match(skill,/Use the orchestrator agent's worker routing defaults/);
 });
 
-test('customer-insights-loop runs Opus 5.5 medium on Claude only, coordinates with the orchestrator\'s shared rules, and names no product or host (people are checked by greenfield-names.test.mjs)',t=>{
+test('customer-insights-loop runs Opus 5.6 medium on Claude only, coordinates with the orchestrator\'s shared rules, and names no product or host (people are checked by greenfield-names.test.mjs)',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-insights-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  assert.equal(fs.existsSync(path.join(root,'agents/customer-insights-loop.yaml')),false,'a single Claude agent, not a variant set');
  const main=resolveProfile(root,'customer-insights-loop').nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-5','medium']);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','medium']);
  for(const skill of ['customer-insights-loop','orchestrate-sessions','interview','swarm','ui-mockup','page'])assert.ok(main.skills.includes(skill),skill);
  assert.deepEqual(Object.keys(main.children).sort(),['advisor','investigator','researcher']);
  for(const profile of ['customer-insights-loop','orchestrator:claude','orchestrator:codex'])assert.ok(resolveProfile(root,profile).nodes.main.instructions.includes('# Coordination'),profile);
@@ -462,7 +462,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.3$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.4$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.

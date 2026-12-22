@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 description: Research stakeholder objections and category reality before a business discussion or specification.
 ---

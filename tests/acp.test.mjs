@@ -18,7 +18,7 @@ function fixture(t,harness) {
  for(const directory of [target,bin,path.join(root,'agents'),path.join(home,'.codex'),path.join(root,'skills/proof')])fs.mkdirSync(directory,{recursive:true});
  const reasoning=harness==='claude'?'high':'medium';
  fs.writeFileSync(path.join(root,'agents/worker.yaml'),[
-  `harness: ${harness}`,`model: {name: ${harness==='claude'?'claude-opus-5-5':'gpt-6-astra'}, reasoning: ${reasoning}${harness==='codex'?', speed: fast':''}}`,
+  `harness: ${harness}`,`model: {name: ${harness==='claude'?'claude-opus-5-6':'gpt-6.3-astra'}, reasoning: ${reasoning}${harness==='codex'?', speed: fast':''}}`,
   'instructions: Profile instructions.','skills: [proof]',
   'args:','  review: {values: [none, final], default: final}','  parent: {type: path}',
   'connections:',
@@ -52,13 +52,13 @@ test('print-acp gives a Claude profile to claude-agent-acp: model, effort, instr
  assert.equal(acp.cwd,f.target);
  samePath(acp.env.CLAUDE_CODE_EXECUTABLE,path.join(f.bin,process.platform==='win32'?'claude.cmd':'claude'));
  assert.equal(acp.launch.headless,false);assert.deepEqual(acp.launch.arguments,{review:'none',parent:'../status.json'});
- assert.equal(acp.model,'claude-opus-5-5');assert.equal(acp.effort,'high');assert.equal(acp.mode,'bypassPermissions');
+ assert.equal(acp.model,'claude-opus-5-6');assert.equal(acp.effort,'high');assert.equal(acp.mode,'bypassPermissions');
  const session=acp.session,main=path.join(acp.bundle,'main');
  assert.equal(session.cwd,f.target);assert.deepEqual(session.mcpServers,[]);
  assert.ok(session._meta.systemPrompt.append.startsWith('Profile instructions.'));
  assert.ok(session._meta.systemPrompt.append.endsWith(context));
  const options=session._meta.claudeCode.options;
- assert.equal(options.model,'claude-opus-5-5');assert.equal(options.effort,'high');
+ assert.equal(options.model,'claude-opus-5-6');assert.equal(options.effort,'high');
  assert.deepEqual(options.plugins,[{type:'local',path:main}]);
  assert.ok(fs.existsSync(path.join(main,'skills/proof/SKILL.md')));
  assert.deepEqual(Object.keys(options.agents),['helper']);
@@ -68,7 +68,7 @@ test('print-acp gives a Claude profile to claude-agent-acp: model, effort, instr
   orchestra_linear:{type:'http',url:'https://linear.example/mcp',headers:{Authorization:'Bearer ${LINEAR_API_KEY}'}},
   orchestra_local:{type:'stdio',command:'node',args:['server.js'],env:{LOCAL_TOKEN:'${LOCAL_TOKEN}'}}
  });
- assert.equal(acp.env.ANTHROPIC_MODEL,'claude-opus-5-5');
+ assert.equal(acp.env.ANTHROPIC_MODEL,'claude-opus-5-6');
  assert.equal(options.settings,undefined,'the adapter takes the initial mode from session/set_mode, not settings');
  const inherit=f.invoke(['--print-acp','--inherit-mcp']);assert.equal(inherit.status,0,inherit.stderr);
  assert.equal(JSON.parse(inherit.stdout).session._meta.claudeCode.options.strictMcpConfig,false);
@@ -81,14 +81,14 @@ test('print-acp gives a Codex profile to codex-acp: CODEX_CONFIG with instructio
  assert.equal(acp.harness,'codex');
  assert.deepEqual(acp.adapter,{package:'@agentclientprotocol/codex-acp',version:'2.5.0'});
  assert.deepEqual(acp.argv,['codex-acp']);
- assert.equal(acp.model,'gpt-6-astra');assert.equal(acp.effort,'medium');assert.equal(acp.mode,'agent-full-access');
+ assert.equal(acp.model,'gpt-6.3-astra');assert.equal(acp.effort,'medium');assert.equal(acp.mode,'agent-full-access');
  assert.deepEqual(acp.session,{cwd:f.target,mcpServers:[]});
  samePath(acp.env.CODEX_PATH,path.join(f.bin,process.platform==='win32'?'codex.cmd':'codex'));
  assert.equal(acp.env.INITIAL_AGENT_MODE,'agent-full-access');
  assert.equal(fs.readFileSync(path.join(acp.env.CODEX_HOME,'skills/proof/SKILL.md'),'utf8'),'Proof skill');
  assert.equal(acp.env.AGENT_FARM_NATIVE_CODEX_HOME,path.join(f.home,'.codex'));
  const config=JSON.parse(acp.env.CODEX_CONFIG);
- assert.equal(config.model,'gpt-6-astra');assert.equal(config.model_reasoning_effort,'medium');assert.equal(config.service_tier,'fast');
+ assert.equal(config.model,'gpt-6.3-astra');assert.equal(config.model_reasoning_effort,'medium');assert.equal(config.service_tier,'fast');
  assert.ok(config.developer_instructions.startsWith('Profile instructions.'));assert.ok(config.developer_instructions.endsWith(context));
  assert.deepEqual(config.agents,{helper:{description:'Helps.',config_file:path.join(main,'native-agents/helper.toml')}});
  assert.ok(fs.existsSync(config.agents.helper.config_file));

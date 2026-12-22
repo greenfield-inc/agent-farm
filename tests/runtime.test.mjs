@@ -65,12 +65,12 @@ function launchIdentity(launch,harness) {
 
 test('entry model flags override only the entry model and report ad hoc sources',t=>{
  const f=fixture(t);fs.appendFileSync(path.join(f.root,'agents/planner.yaml'),'subagents: {worker: {agent: implementer, mode: native}}\n');
- const result=f.invoke(['--explain','--model','gpt-6-astra','--reasoning','medium','--speed','fast']);
+ const result=f.invoke(['--explain','--model','gpt-6.3-astra','--reasoning','medium','--speed','fast']);
  assert.equal(result.status,0,result.stderr);const launch=JSON.parse(result.stdout);
  assert.equal(launch.launch.override,'ad hoc');assert.deepEqual(launch.launch.model.sources,{name:'flag',reasoning:'flag',speed:'flag'});
- assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6-astra');assert.ok(launch.argv.includes('model_reasoning_effort="medium"'));assert.ok(launch.argv.includes('service_tier="fast"'));
+ assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(launch.argv.includes('model_reasoning_effort="medium"'));assert.ok(launch.argv.includes('service_tier="fast"'));
  const manifest=JSON.parse(fs.readFileSync(path.join(launch.bundle,'manifest.json')));
- assert.equal(manifest.nodes.main.model,'gpt-6-astra');assert.equal(manifest.nodes['main/children/worker'].model,'test');
+ assert.equal(manifest.nodes.main.model,'gpt-6.3-astra');assert.equal(manifest.nodes['main/children/worker'].model,'test');
  assert.deepEqual(JSON.parse(fs.readFileSync(path.join(launch.bundle,'main/agent.json'))).launch,launch.launch);verify(launch.bundle);
 });
 
@@ -259,7 +259,7 @@ test('provider match rejects unsupported values at load and print without leakin
 
 for(const harness of ['codex','claude'])for(const match of [undefined,'all','slash-models'])for(const slash of [false,true]) {
  test(`${harness} provider match ${match ?? '(absent)'} ${slash ? 'routes slash model' : 'selects native model routing'}`,t=>{
-  const f=fixture(t,harness),model=slash ? 'deepseek/deepseek-v4.1-flash' : harness==='codex' ? 'gpt-6-astra' : 'claude-fable-5-1';
+  const f=fixture(t,harness),model=slash ? 'deepseek/deepseek-v4.1-flash' : harness==='codex' ? 'gpt-6.3-astra' : 'claude-fable-5-1';
   configureProvider(f,{...provider,...(match===undefined ? {} : {match})});
   fs.writeFileSync(path.join(f.root,'agents/planner.yaml'),`harness: ${harness}\nmodel: ${model}\nskills: [proof]\n`);
   const result=f.invoke(['--print-launch']);assert.equal(result.status,0,result.stderr);
@@ -285,7 +285,7 @@ for(const harness of ['codex','claude'])for(const match of [undefined,'all','sla
 for(const parentSlash of [false,true])for(const childSlash of [false,true]) {
  test(`slash-models process child uses host settings with ${parentSlash ? 'slash' : 'native'} parent and ${childSlash ? 'slash' : 'native'} child`,t=>{
   const f=fixture(t);configureProvider(f,{...provider,match:'slash-models'});
-  const model=slash=>slash ? 'deepseek/deepseek-v4.1-flash' : 'gpt-6-astra';
+  const model=slash=>slash ? 'deepseek/deepseek-v4.1-flash' : 'gpt-6.3-astra';
   fs.writeFileSync(path.join(f.root,'agents/planner.yaml'),`harness: codex\nmodel: ${model(parentSlash)}\nskills: [proof]\nsubagents: {worker: {agent: implementer, mode: process}}\n`);
   fs.writeFileSync(path.join(f.root,'agents/implementer.yaml'),`harness: codex\nmodel: ${model(childSlash)}\nskills: [proof]\n`);
   const result=f.invoke(['--print-launch']);assert.equal(result.status,0,result.stderr);
@@ -498,16 +498,16 @@ test('process dispatch accepts and forwards explicit model overrides and argumen
  fs.appendFileSync(path.join(f.root,'agents/planner.yaml'),'args: {parent: {type: string}}\nsubagents: {worker: {agent: implementer, mode: process}}\n');
  fs.appendFileSync(path.join(f.root,'agents/implementer.yaml'),'args: {review: {values: [final, full], default: final}}\n');
  const parentResult=f.invoke(['--print-launch','--arg','parent=parent-only']);assert.equal(parentResult.status,0,parentResult.stderr);const parent=JSON.parse(parentResult.stdout);
- const child=spawnSync(process.execPath,[path.join(parent.bundle,'main/dispatch/worker'),'--print-launch','--model','gpt-6-astra','--reasoning','medium','--speed','fast','--arg','review=full'],{env:{...f.env,...parent.env},encoding:'utf8'});
+ const child=spawnSync(process.execPath,[path.join(parent.bundle,'main/dispatch/worker'),'--print-launch','--model','gpt-6.3-astra','--reasoning','medium','--speed','fast','--arg','review=full'],{env:{...f.env,...parent.env},encoding:'utf8'});
  assert.equal(child.status,0,child.stderr);const launch=JSON.parse(child.stdout);
- assert.equal(launch.launch.model.name,'gpt-6-astra');assert.equal(launch.launch.override,'ad hoc');assert.deepEqual(launch.launch.arguments,{review:'full'});assert.equal(launchIdentity(launch,'codex').includes('parent-only'),false);verify(launch.bundle);
+ assert.equal(launch.launch.model.name,'gpt-6.3-astra');assert.equal(launch.launch.override,'ad hoc');assert.deepEqual(launch.launch.arguments,{review:'full'});assert.equal(launchIdentity(launch,'codex').includes('parent-only'),false);verify(launch.bundle);
 });
 
 test('profile presets match equivalent flags and flags take precedence',t=>{
  const f=fixture(t);fs.mkdirSync(path.join(f.root,'profiles'));
  fs.appendFileSync(path.join(f.root,'agents/implementer.yaml'),'args: {mode: {values: [standard, fast], default: standard}}\n');
- fs.writeFileSync(path.join(f.root,'profiles/implementer-fast.yaml'),'agent: implementer\nmodel: {name: gpt-6-astra, reasoning: medium, speed: fast}\nargs: {mode: fast}\n');
- const preset=f.invoke(['--explain'],'implementer-fast'),flags=f.invoke(['--explain','--model','gpt-6-astra','--reasoning','medium','--speed','fast','--arg','mode=fast'],'implementer');
+ fs.writeFileSync(path.join(f.root,'profiles/implementer-fast.yaml'),'agent: implementer\nmodel: {name: gpt-6.3-astra, reasoning: medium, speed: fast}\nargs: {mode: fast}\n');
+ const preset=f.invoke(['--explain'],'implementer-fast'),flags=f.invoke(['--explain','--model','gpt-6.3-astra','--reasoning','medium','--speed','fast','--arg','mode=fast'],'implementer');
  assert.equal(preset.status,0,preset.stderr);assert.equal(flags.status,0,flags.stderr);const a=JSON.parse(preset.stdout),b=JSON.parse(flags.stdout);
  assert.deepEqual({...a.launch,model:{...a.launch.model,sources:undefined},preset:undefined,override:undefined},{...b.launch,model:{...b.launch.model,sources:undefined},preset:undefined,override:undefined});
  assert.equal(a.launch.preset,'implementer-fast');assert.equal(a.launch.override,'preset');assert.equal(b.launch.override,'ad hoc');

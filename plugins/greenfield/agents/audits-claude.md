@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 description: "Find outdated issues, pull requests, and docs, and suggest what to close or update. Changes nothing until you approve."
 skills:

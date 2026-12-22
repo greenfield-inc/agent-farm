@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 description: "Create a business document, such as a proposal, plan, or memo, from research and discussion through to a reviewed final draft."
 skills:
