@@ -8,3 +8,4 @@
 !registry/tsconfig.json
 !registry/schema.sql
 !registry/src
+!registry/public

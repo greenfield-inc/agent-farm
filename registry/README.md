@@ -1,7 +1,8 @@
 # Profile registry
 
 The service behind `agent-farm publish`: Postgres for data, a file store for the
-profiles, and a separate signer for the list of pulled versions. Nothing is
+profiles, the pages where a release is approved with a passkey, and a separate
+signer for the list of pulled versions. Nothing is
 deployed yet. [Publishing](../CONFIGURATION.md#publishing) covers the command.
 
 ## Run it on your computer
@@ -14,19 +15,19 @@ cd registry
 createdb registry_dev
 export DATABASE_URL=postgres://127.0.0.1/registry_dev
 export FILE_STORE=../tmp/registry/files PULLED_STORE=../tmp/registry/pulled
-export GITHUB_CLIENT_ID=stand-in GITHUB_STAND_IN=http://127.0.0.1:8081
+export GITHUB_CLIENT_ID=stand-in GITHUB_CLIENT_SECRET=stand-in GITHUB_STAND_IN=http://127.0.0.1:8081
+export PUBLIC_URL=http://localhost:8080
 
 node dist/registry/src/admin.js setup
 node dist/registry/src/admin.js add-member night-owls 101 mira-example
 node dev/fake-github.mjs &              # signs everyone in as account 101
-node dist/registry/src/server.js        # http://127.0.0.1:8080
+node dist/registry/src/server.js        # http://localhost:8080
 ```
 
-A checked release stays `waiting`. The passkey approval that makes one live comes
-next; until then only `node dev/make-live.mjs @night-owls/night-shift 1.0.0` can.
-It is left out of the container image, and refuses a Cloud Run environment, a
-database on another computer, and one whose name doesn't end in `_dev`. The
-service itself has no request or setting that makes a version live.
+Publish with `--registry http://localhost:8080`. A checked release stays `waiting`
+until you open the page the command prints and approve it with a passkey. Use
+`localhost`, not `127.0.0.1`: a passkey can't belong to a number. The tests use a
+passkey in software (`tests/passkey.mjs`).
 
 `pnpm --filter ./registry test` starts its own temporary Postgres. Set `PG_BIN`
 to the folder holding `initdb` if it isn't found.
@@ -38,14 +39,18 @@ to the folder holding `initdb` if it isn't found.
 | `DATABASE_URL` | all | Postgres address |
 | `FILE_STORE` | service | Profile files: a folder, or `gs://bucket` |
 | `PULLED_STORE` | service, signer | The signed list: a folder, or `gs://bucket` |
-| `GITHUB_CLIENT_ID` | service | The GitHub OAuth app, with device flow on. It needs no client secret |
+| `GITHUB_CLIENT_ID` | service | The GitHub OAuth app, with device flow on and `PUBLIC_URL/signed-in` as its callback address |
+| `GITHUB_CLIENT_SECRET` | service | That app's secret. GitHub asks for it when a browser signs in |
+| `PUBLIC_URL` | service | The one address people open, such as `https://gallery.example.com`. Passkeys belong to its host name, so changing that means everyone sets theirs up again |
 | `GITHUB_STAND_IN` | service | A stand-in GitHub on this computer, for development; refused on Cloud Run |
 | `SIGNING_KEY` | signer | A P-256 key file, for local use only, or `projects/…/cryptoKeyVersions/N` in Google's key service |
 | `PORT` | service | Defaults to 8080 |
 
 `admin.js` also has `remove-member PUBLISHER GITHUB-ID`, which takes effect at
 once, and `add-admin GITHUB-ID LOGIN` and `remove-admin GITHUB-ID`; an admin can
-pull any version. People are added by GitHub's permanent account number, since a
+pull any version. `reset-passkeys GITHUB-ID` is for a member who lost every
+passkey: it deletes them and ends that person's sign-ins, so they set up a first
+one again. The website can't do this. People are added by GitHub's permanent account number, since a
 login can change hands.
 
 ## Requests
@@ -66,6 +71,23 @@ All under `/v1`. Send `Authorization: Bearer TOKEN` where a sign-in is needed.
 
 Only the publisher's members and admins see a version that was never live.
 
+## Approving a release
+
+These pages are for a browser and are not under `/v1`:
+
+| Page | What it does |
+| --- | --- |
+| `/approve/@publisher/name/1.2.0` | Shows a release to the publisher's members, with every power and flag and what is new since the live version. Approve it with a passkey, or refuse it |
+| `/passkeys` | Set up a passkey, add a spare, or remove one |
+
+- Any member may approve, including the one who published. An admin who isn't a
+  member can't.
+- The first passkey needs only a GitHub sign-in. Adding or removing one after that
+  needs a passkey you already have, and the last one can't be removed.
+- Refusing needs no passkey and can't be undone. A refused version has the status
+  `pulled`, with "Refused before release" as its reason. Publish a higher version.
+- Pulling a live version is `agent-farm publish --pull`, which never needs a passkey.
+
 ## What protects it
 
 - **Uploads.** A package is a JSON list of paths and contents, so it can't hold a
@@ -77,9 +99,23 @@ Only the publisher's members and admins see a version that was never live.
 - **Versions.** Files are named by their fingerprint and never overwritten, and a
   database trigger refuses changes to a stored version. A stored file that no
   longer matches its fingerprint isn't served.
-- **Sign-in.** The service reads the GitHub account once and discards GitHub's
-  token. GitHub says whether two-factor is on for the account, but not which
-  method, or whether it was used for this sign-in.
+- **Approval.** Only a passkey's answer makes a version live. What an answer does is
+  stored with the question: one sign-in, one version and its fingerprint. A question
+  lasts five minutes and is deleted by the first answer, right or wrong. The passkey
+  must have been used at `PUBLIC_URL`, by a person their device recognised.
+  Membership is read again as the version goes live. Passkeys are checked with
+  Node's own crypto (`src/passkeys.ts`).
+- **The pages.** A profile's text is shown only as text, with hidden characters
+  written out. The pages load nothing from other sites, can't be framed, and accept
+  changes only from their own address.
+- **History.** Publishing, approving, refusing, pulling, and adding, removing or
+  resetting a passkey are each recorded with the person and time.
+- **Sign-in.** The command holds a token and the browser a cookie that scripts
+  can't read; each lasts an hour and neither works in place of the other, so a
+  stolen token can't open the pages or set up a passkey. The service reads the
+  GitHub account once and discards GitHub's token. GitHub says whether
+  two-factor is on for the account, but not which method, or whether it was used
+  for this sign-in.
 - **The pulled list.** `node dist/registry/src/signer.js` (add `--first` the very
   first time) signs the list with a key the service never has. A version it has
   signed stays on the list whatever the database says later. This holds only if,

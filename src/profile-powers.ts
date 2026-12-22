@@ -20,6 +20,26 @@ export interface Powers{
 /** Something a person should look at before approving the release. */
 export interface Flag{file:string;line:number;kind:string}
 
+/** One line of a profile's own text, with anything that could move the cursor or hide text written out as its code. */
+export const visible=(text:string)=>text.replace(/[\p{C}\u2028\u2029]/gu,character=>`\\u{${character.codePointAt(0)!.toString(16)}}`);
+
+/** One power in words. code is the exact command, address or tool. The text comes from the profile: pass it through visible. */
+export interface Power{kind:'permission'|'hook'|'command'|'server'|'script'|'website';title:string;code?:string;more?:string;file?:string}
+export const describePowers=(powers:Powers):Power[]=>[
+ ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:`Runs ${harness} with permission prompts off`})),
+ ...powers.permissions.tools.map((code):Power=>({kind:'permission',title:'Approves a tool in advance',code})),
+ ...powers.hooks.map(({event,command,file}):Power=>({kind:'hook',title:`Hook on ${event}`,code:command,file})),
+ ...powers.commands.map(({command,file}):Power=>({kind:'command',title:'Runs when a skill loads',code:command,file})),
+ ...powers.servers.map((server):Power=>({kind:'server',title:`Server ${server.name}`,code:[server.command,server.url].filter(Boolean).join(' '),file:server.file,more:[
+  ...(server.command||server.url?[]:['named only']),
+  ...(server.env?['with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' ')]:[]),
+  ...(server.reads?[`is given ${server.reads.join(', ')} from the environment`]:[]),
+  ...(server.signs_in?['uses your own sign-in']:[]),
+ ].join(', ')})),
+ ...powers.scripts.map((code):Power=>({kind:'script',title:'Script',code})),
+ ...powers.websites.map((code):Power=>({kind:'website',title:'Names a website',code})),
+];
+
 type Mapping=Record<string,unknown>;
 const isMapping=(value:unknown):value is Mapping=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function refuse(file:string,line:number,problem:string):never{throw new Error(`${file}:${line} ${problem}`);}

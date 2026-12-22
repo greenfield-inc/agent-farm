@@ -15,6 +15,7 @@ ENV NODE_ENV=production
 COPY --from=build /out/node_modules node_modules
 COPY --from=build /app/registry/dist dist
 COPY registry/package.json registry/schema.sql ./
+COPY registry/public public
 USER node
 # The signer is the same image run as its own job, under its own identity: node dist/registry/src/signer.js
 CMD ["node", "dist/registry/src/server.js"]

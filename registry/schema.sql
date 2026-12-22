@@ -17,8 +17,18 @@ CREATE TABLE members (
 CREATE TABLE sign_ins (
   token_hash text PRIMARY KEY,
   person bigint NOT NULL REFERENCES people,
+  -- A token the command holds never opens the approval pages, and a browser's cookie never works as a token.
+  used_by text NOT NULL CHECK (used_by IN ('command', 'browser')),
   created_at timestamptz NOT NULL DEFAULT now(),
   expires_at timestamptz NOT NULL
+);
+CREATE TABLE passkeys (
+  id text PRIMARY KEY,
+  person bigint NOT NULL REFERENCES people,
+  public_key bytea NOT NULL,
+  counter bigint NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  used_at timestamptz
 );
 CREATE TABLE profiles (
   id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -60,9 +70,22 @@ CREATE TABLE history (
   at timestamptz NOT NULL DEFAULT now(),
   person bigint REFERENCES people,
   action text NOT NULL,
-  profile bigint NOT NULL REFERENCES profiles,
-  version text NOT NULL,
+  -- Empty for what concerns a person's passkeys.
+  profile bigint REFERENCES profiles,
+  version text,
   detail text
+);
+-- What a passkey was asked to sign. A row is deleted by the first answer to it, right or wrong.
+CREATE TABLE challenges (
+  hash text PRIMARY KEY,
+  sign_in text NOT NULL REFERENCES sign_ins ON DELETE CASCADE,
+  purpose text NOT NULL CHECK (purpose IN ('approve', 'add', 'remove', 'first passkey', 'spare passkey')),
+  profile bigint,
+  version text,
+  fingerprint text,
+  passkey text,
+  expires_at timestamptz NOT NULL,
+  FOREIGN KEY (profile, version) REFERENCES versions
 );
 
 -- What is stored in a version never changes; only its status moves, and a pulled version stays pulled.

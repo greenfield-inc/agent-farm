@@ -1,51 +1,31 @@
-import {createHash,randomBytes} from 'node:crypto';
 import type {IncomingMessage,RequestListener} from 'node:http';
 import type pg from 'pg';
 import {storable} from '../../src/profile-check.js';
-import {compareVersions,fingerprint} from '../../src/profile-package.js';
+import {compareVersions} from '../../src/profile-package.js';
 import {scanText} from '../../src/profile-scan.js';
 import {checkUpload} from './check.js';
 import type {GitHub} from './github.js';
 import {listFile} from './pulled.js';
+import {inTransaction,readBody,readJson,Refusal,signedIn,startSignIn,storedProfile,updateCurrent,type Person} from './shared.js';
+import {createSite} from './site.js';
 import {profileFile,type FileStore} from './store.js';
 
-export interface Services{db:pg.Pool;files:FileStore;pulled:FileStore;github:GitHub}
-interface Person{id:string;login:string;admin:boolean;publishers:string[]}
+export interface Services{db:pg.Pool;files:FileStore;pulled:FileStore;github:GitHub;publicUrl:string}
 interface VersionRow{number:string;status:'waiting'|'live'|'pulled';live_at:Date|null;[column:string]:unknown}
-class Refusal extends Error{constructor(readonly status:number,message:string,readonly more:Record<string,unknown>={}){super(message);}}
 
-const tokenHours=1,uploadLimit=15*1024*1024;
-const tokenHash=(token:string)=>createHash('sha256').update(token).digest('hex');
+const uploadLimit=15*1024*1024;
 const namePattern='@([a-z][a-z0-9_-]{0,63})/([a-z][a-z0-9_-]{0,63})';
-
-async function readBody(request:IncomingMessage,limit=64*1024):Promise<Buffer>{
- const parts:Buffer[]=[];let size=0;
- for await(const part of request){size+=part.length;if(size>limit)throw new Refusal(413,'The upload is too large');parts.push(part);}
- return Buffer.concat(parts);
-}
-async function readJson(request:IncomingMessage):Promise<Record<string,unknown>>{
- try{const value:unknown=JSON.parse((await readBody(request)).toString('utf8'));if(value&&typeof value==='object')return value as Record<string,unknown>;}catch(error){if(error instanceof Refusal)throw error;}
- throw new Refusal(400,'Expected a JSON object');
-}
 
 const text=(value:string)=>{try{return storable(value);}catch(error){throw new Refusal(400,(error as Error).message);}};
 
-export function createApp({db,files,pulled,github}:Services):RequestListener{
- async function transaction<T>(work:(client:pg.PoolClient)=>Promise<T>):Promise<T>{
-  const client=await db.connect();let lost:Error|undefined;
-  // The pool stops listening while a client is out, and an unheard error would end the process.
-  const onError=(error:Error)=>{lost=error;};client.on('error',onError);
-  try{await client.query('BEGIN');const result=await work(client);await client.query('COMMIT');return result;}
-  catch(error){await client.query('ROLLBACK').catch((failed:Error)=>{lost=failed;});throw error;}
-  finally{client.off('error',onError);client.release(lost);}
- }
- /** Who is asking. Membership is read on every request, so removing someone takes effect at once. */
+export function createApp({db,files,pulled,github,publicUrl}:Services):RequestListener{
+ const site=createSite({db,files,github,publicUrl});
+ /** Who is asking. A browser's sign-in is not accepted here, nor the command's on the pages. */
  async function person(request:IncomingMessage):Promise<Person|undefined>{
   const header=request.headers.authorization;if(header===undefined)return undefined;
-  const {rows}=await db.query(`SELECT p.github_id AS id, p.login, p.admin, ARRAY(SELECT publisher FROM members WHERE person = p.github_id ORDER BY 1) AS publishers
-   FROM sign_ins s JOIN people p ON p.github_id = s.person WHERE s.token_hash = $1 AND s.expires_at > now()`,[tokenHash(header.replace(/^Bearer /,''))]);
-  if(!rows[0])throw new Refusal(401,'Your sign-in has expired. Sign in again.');
-  return rows[0];
+  const who=await signedIn(db,header.replace(/^Bearer /,''),'command');
+  if(!who)throw new Refusal(401,'Your sign-in has expired. Sign in again.');
+  return who;
  }
  async function publisherOf(request:IncomingMessage,publisher:string,adminToo:boolean):Promise<Person>{
   const who=await person(request);if(!who)throw new Refusal(401,'Sign in first');
@@ -75,17 +55,8 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
    const result=await github.finish(device_code);
    if('pending' in result)return {status:202,body:{interval:result.pending}};
    if('refused' in result)throw new Refusal(400,result.refused);
-   const who=result.person;
-   const {rowCount}=await db.query('SELECT 1 FROM people WHERE github_id = $1 AND (admin OR EXISTS (SELECT 1 FROM members WHERE person = $1))',[who.id]);
-   if(!rowCount)throw new Refusal(403,`${who.login} is not an approved publisher`);
-   if(!who.two_factor)throw new Refusal(403,'Turn on two-factor authentication for your GitHub account, then sign in again');
-   const token='afr_'+randomBytes(32).toString('base64url'),expires=new Date(Date.now()+tokenHours*3_600_000);
-   await transaction(async client=>{
-    await client.query('UPDATE people SET login = $2, name = $3 WHERE github_id = $1',[who.id,who.login,who.name]);
-    await client.query('DELETE FROM sign_ins WHERE expires_at < now()');
-    await client.query('INSERT INTO sign_ins (token_hash, person, expires_at) VALUES ($1, $2, $3)',[tokenHash(token),who.id,expires]);
-   });
-   return {body:{token,expires_at:expires,login:who.login}};
+   const {token,expires}=await startSignIn(db,result.person,'command');
+   return {body:{token,expires_at:expires,login:result.person.login}};
   }],
   ['GET',/^me$/,async request=>{const who=await person(request);if(!who)throw new Refusal(401,'Sign in first');return {body:{login:who.login,admin:who.admin,publishers:who.publishers}};}],
   ['GET',/^search$/,async(_request,_parts,query)=>{
@@ -106,8 +77,7 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
   ['GET',new RegExp(`^profiles/${namePattern}/versions/([\\d.]+)/download$`),async(request,[publisher,name,number])=>{
    const found=await version(request,publisher!,name!,number!);
    if(found.status==='pulled')throw new Refusal(410,`@${publisher}/${name} ${number} was pulled: ${found.pull_reason}`);
-   const bytes=await files.get(profileFile(found.fingerprint as string));if(!bytes||fingerprint(bytes)!==found.fingerprint)throw new Error(`The stored file for ${found.fingerprint} is missing or changed`);
-   return {body:bytes};
+   return {body:await storedProfile(files,found.fingerprint as string)};
   }],
   ['POST',new RegExp(`^profiles/${namePattern}/versions$`),async(request,[publisher,name])=>{
    const who=await publisherOf(request,publisher!,false),body=await readBody(request,uploadLimit);
@@ -116,7 +86,7 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
    if(findings.length)throw new Refusal(422,'The profile holds private things',{findings});
    if(checked.name!==name)throw new Refusal(422,`plugin.yaml is named ${checked.name}, not ${name}`);
    await files.put(profileFile(checked.fingerprint),Buffer.from(checked.bytes));
-   await transaction(async client=>{
+   await inTransaction(db,async client=>{
     await client.query('INSERT INTO profiles (publisher, name) VALUES ($1, $2) ON CONFLICT DO NOTHING',[publisher,name]);
     // The lock makes two people publishing at once take turns, so the second sees the first one's version.
     const {rows:[row]}=await client.query('SELECT id FROM profiles WHERE publisher = $1 AND name = $2 FOR UPDATE',[publisher,name]);
@@ -132,12 +102,11 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
    const who=await publisherOf(request,publisher!,true),{reason}=await readJson(request);
    if(typeof reason!=='string'||!reason.trim()||reason.length>500)throw new Refusal(400,'A reason is required, at most 500 characters');
    const findings=scanText('--reason',text(reason));if(findings.length)throw new Refusal(422,'The reason holds private things',{findings});
-   await transaction(async client=>{
+   await inTransaction(db,async client=>{
     const {rows:[row]}=await client.query('SELECT id FROM profiles WHERE publisher = $1 AND name = $2 FOR UPDATE',[publisher,name]);
     const {rowCount}=await client.query(`UPDATE versions SET status = 'pulled', pulled_at = now(), pull_reason = $3 WHERE profile = $1 AND number = $2 AND status <> 'pulled'`,[row?.id,number,reason]);
     if(!rowCount)throw new Refusal(404,`@${publisher}/${name} has no version ${number} to pull`);
-    const {rows}=await client.query(`SELECT number FROM versions WHERE profile = $1 AND status = 'live'`,[row.id]);
-    await client.query('UPDATE profiles SET current_version = $2 WHERE id = $1',[row.id,rows.map(item=>item.number as string).sort(compareVersions).at(-1)??null]);
+    await updateCurrent(client,row.id);
     await client.query(`INSERT INTO history (person, action, profile, version, detail) VALUES ($1, 'pulled', $2, $3, $4)`,[who.id,row.id,number,reason]);
    });
    return {body:{profile:`@${publisher}/${name}`,version:number,status:'pulled'}};
@@ -146,10 +115,11 @@ export function createApp({db,files,pulled,github}:Services):RequestListener{
  ];
 
  return async(request,response)=>{
+  if(!request.url?.startsWith('/v1/'))return site(request,response);
   let status=200,body:unknown;
   try{
    const url=new URL(request.url??'/','http://registry'),route=url.pathname.replace(/^\/v1\//,'');
-   const match=url.pathname.startsWith('/v1/')?routes.flatMap(([method,pattern,handler])=>{const parts=method===request.method?pattern.exec(route):null;return parts?[{parts:parts.slice(1),handler}]:[];})[0]:undefined;
+   const match=routes.flatMap(([method,pattern,handler])=>{const parts=method===request.method?pattern.exec(route):null;return parts?[{parts:parts.slice(1),handler}]:[];})[0];
    if(!match)throw new Refusal(404,'Not found');
    ({status=200,body}=await match.handler(request,match.parts,url.searchParams));
   }catch(error){
