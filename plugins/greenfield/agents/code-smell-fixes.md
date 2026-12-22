@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-sonnet-5-5
+  name: claude-sonnet-5-6
   reasoning: low
 description: "Hunt the whole codebase for confusing code with two finder swarms, rank what they find, and open small fix PRs and issues."
 instructions_files:
@@ -34,7 +34,7 @@ subagents:
     agent: smell-finder
     harness: claude
     model:
-      name: claude-sonnet-5-5
+      name: claude-sonnet-5-6
       reasoning: low
     mode: native
   codex-finder:

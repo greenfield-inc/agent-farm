@@ -124,9 +124,9 @@ test('a dispatched child given --message starts even when its stdin stays open',
 });
 test('profile model settings reach both native harnesses and override legacy entrypoints',t=>{
  const f=fixture(t);
- f.put('agents/planner.yaml','harness: claude\nmodel: {name: claude-fable-5-1, reasoning: high}\nskills: [proof]\n');
+ f.put('agents/planner.yaml','harness: claude\nmodel: {name: claude-fable-5-2, reasoning: high}\nskills: [proof]\n');
  let b=f.build(),r=command(b,'main',{prepare:false});
- assert.equal(r.argv[r.argv.indexOf('--model')+1],'claude-fable-5-1');
+ assert.equal(r.argv[r.argv.indexOf('--model')+1],'claude-fable-5-2');
  assert.equal(r.argv[r.argv.indexOf('--effort')+1],'high');
  f.put('agents/planner.yaml','harness: codex\nmodel: {name: gpt-6.3-astra, reasoning: medium, speed: fast}\nskills: [proof]\n');
  b=f.build();r=command(b,'main',{prepare:false});
@@ -184,10 +184,10 @@ test('native Codex roles retain child model and skill paths and inherit parent c
 });
 test('native Claude definitions use configured model effort and child prompt',t=>{
  const f=fixture(t);
- f.put('agents/planner.yaml','harness: claude\nmodel: test\nsubagents:\n  worker:\n    agent: worker\n    mode: native\n    harness: claude\n    model: {name: claude-fable-5-1, reasoning: high}\n');
+ f.put('agents/planner.yaml','harness: claude\nmodel: test\nsubagents:\n  worker:\n    agent: worker\n    mode: native\n    harness: claude\n    model: {name: claude-fable-5-2, reasoning: high}\n');
  const b=f.build(),r=command(b,'main',{prepare:false});
  const roles=JSON.parse(r.argv[r.argv.indexOf('--agents')+1]);
- assert.equal(roles.worker.model,'claude-fable-5-1');assert.equal(roles.worker.effort,'high');
+ assert.equal(roles.worker.model,'claude-fable-5-2');assert.equal(roles.worker.effort,'high');
  assert.ok(roles.worker.prompt.includes(path.join('skills','proof','SKILL.md')));
 });
 test('unsupported native delegation cannot silently become a process',t=>{

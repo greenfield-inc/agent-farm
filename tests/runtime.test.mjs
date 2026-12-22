@@ -259,7 +259,7 @@ test('provider match rejects unsupported values at load and print without leakin
 
 for(const harness of ['codex','claude'])for(const match of [undefined,'all','slash-models'])for(const slash of [false,true]) {
  test(`${harness} provider match ${match ?? '(absent)'} ${slash ? 'routes slash model' : 'selects native model routing'}`,t=>{
-  const f=fixture(t,harness),model=slash ? 'deepseek/deepseek-v4.1-flash' : harness==='codex' ? 'gpt-6.3-astra' : 'claude-fable-5-1';
+  const f=fixture(t,harness),model=slash ? 'deepseek/deepseek-v4.1-flash' : harness==='codex' ? 'gpt-6.3-astra' : 'claude-fable-5-2';
   configureProvider(f,{...provider,...(match===undefined ? {} : {match})});
   fs.writeFileSync(path.join(f.root,'agents/planner.yaml'),`harness: ${harness}\nmodel: ${model}\nskills: [proof]\n`);
   const result=f.invoke(['--print-launch']);assert.equal(result.status,0,result.stderr);

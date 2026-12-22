@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-sonnet-5-5
+  name: claude-sonnet-5-6
   reasoning: low
 description: Hunt the codebase for one or two code-smell lenses and return findings with file:line, read-only.
 skills:

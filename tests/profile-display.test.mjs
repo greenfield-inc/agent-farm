@@ -58,7 +58,7 @@ function fixture(t){
  put('agents/reviewer.yaml','variants:\n  claude: {agent: reviewer-claude}\n  codex: {agent: reviewer-codex}\ndefault: claude\n');
  put('agents/implementer.md','---\nharness: claude\nmodel: claude-opus-5-6\ndescription: Builds it\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nI.\n');
  put('agents/helper.md','---\nharness: codex\nmodel: gpt-6.2-sol\n---\nH.\n');
- put('agents/notes.md','---\nharness: claude\nmodel: claude-sonnet-5\n---\nN.\n');
+ put('agents/notes.md','---\nharness: claude\nmodel: claude-sonnet-5-6\n---\nN.\n');
  put('profiles/lead.yaml','title: Lead\ndescription: Software work, start to finish.\nphoto: lead.svg\nvariants:\n  claude: {agent: lead}\n  codex: {agent: lead-codex}\ndefault: claude\n');
  put('profiles/lead.svg',svg());
  put('profiles/plain.yaml','agent: helper\n');
@@ -137,7 +137,7 @@ test('profiles set edits a local profile file in place',t=>{
 
 test('the tree lists launch links under native nodes, and its commands open the agent even past a same-name profile',t=>{
  const f=fixture(t);
- f.put('agents/notes.md','---\nharness: claude\nmodel: claude-sonnet-5\nsubagents:\n  writer: {agent: helper, mode: launch}\n---\nN.\n');
+ f.put('agents/notes.md','---\nharness: claude\nmodel: claude-sonnet-5-6\nsubagents:\n  writer: {agent: helper, mode: launch}\n---\nN.\n');
  f.put('profiles/reviewer.yaml','agent: helper\n');installPlugin(f.source,f.root);
  const lead=profilesJson(f.root).profiles.find(p=>p.ref==='team/lead'),notes=lead.tree.find(n=>n.alias==='notes');
  assert.deepEqual([notes.command,notes.children.map(c=>[c.alias,c.mode,c.agent])],[undefined,[['writer','launch','team/helper']]]);

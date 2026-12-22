@@ -27,7 +27,7 @@ function fixture(t){
  put('agents/implementer-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\nreasoning_effort: medium\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nCodex implementer.\n');
  put('agents/implementer.yaml','variants:\n  claude: {agent: implementer-claude}\n  codex: {agent: implementer-codex}\ndefault: claude\n');
  put('agents/helper.md','---\nharness: codex\nmodel: gpt-6.2-sol\nreasoning_effort: low\n---\nHelper.\n');
- put('agents/note-taker.md','---\nharness: claude\nmodel: claude-sonnet-5\n---\nNotes.\n');
+ put('agents/note-taker.md','---\nharness: claude\nmodel: claude-sonnet-5-6\n---\nNotes.\n');
  put('agents/writer.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nWriter.\n');
  put('agents/scout.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  anyone: {mode: launch, any: true}\n---\nScout.\n');
  put('profiles/lead.yaml','agent: lead\n');

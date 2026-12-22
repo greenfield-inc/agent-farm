@@ -14,7 +14,7 @@ subagents:
     agent: codebase-audit-researcher
     harness: claude
     model:
-      name: claude-sonnet-5-5
+      name: claude-sonnet-5-6
       reasoning: medium
     mode: native
   curator:
@@ -28,7 +28,7 @@ subagents:
     agent: cold-reader
     harness: claude
     model:
-      name: claude-sonnet-5-5
+      name: claude-sonnet-5-6
       reasoning: medium
     mode: native
 ---

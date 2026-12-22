@@ -26,7 +26,7 @@ subagents:
     agent: codebase-explorer
     harness: claude
     model:
-      name: claude-sonnet-5
+      name: claude-sonnet-5-6
       reasoning: medium
     mode: native
 ---
