@@ -9,7 +9,7 @@ import {openInBrowser} from './open.js';
 import {hash} from './runtime.js';
 import {checkPackage,storable} from './profile-check.js';
 import {compareVersions,encodePackage,fingerprint,readPluginFolder,versionPattern} from './profile-package.js';
-import {describePowers,visible,type Flag,type Powers} from './profile-powers.js';
+import {describePowers,visible,type Flag,type Powers,type Words} from './profile-powers.js';
 import {scanText,type Finding} from './profile-scan.js';
 
 const usage='Use: agent-farm publish SOURCE --registry URL --notes TEXT [--publisher NAME] [--version X.Y.Z] [--yes CODE], or agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL';
@@ -66,7 +66,8 @@ class Registry{
  }
 }
 
-export const powerLines=(powers:Powers)=>describePowers(powers).map(({title,code,more,file})=>visible(`${title}${code?`: ${code}`:''}${more?`, ${more}`:''}${file?` (${file})`:''}`));
+const plainWords=(words:Words)=>words.map(word=>typeof word==='string'?word:word.theirs).join('');
+export const powerLines=(powers:Powers)=>describePowers(powers).map(({title,code,more,file})=>visible(`${plainWords(title)}${code?`: ${code}`:''}${more?`, ${plainWords(more)}`:''}${file?` (${file})`:''}`));
 const flagLines=(flags:Flag[])=>flags.map(flag=>`  ${flag.file}:${flag.line}  ${flag.kind}`).join('\n');
 
 /** The next version to publish: the one asked for, else plugin.yaml's when it is new, else a patch above the latest. */
@@ -122,5 +123,5 @@ export async function publishCommand(args:string[]){
  // Built here, not taken from the registry's answer, so an answer can't send the person elsewhere.
  const page=`${registryUrl(values.registry)}/approve/${profile}/${version}`;
  console.log(`Uploaded ${profile} ${version}. It passed the registry's checks. Nobody can install it until you approve it with your passkey:\n${page}`);
- if(process.stdin.isTTY&&process.stdout.isTTY&&await confirm({message:'Open that page now?'})===true)openInBrowser(page);
+ if(values.yes===undefined&&await confirm({message:'Open that page now?'})===true)openInBrowser(page);
 }

@@ -1,3 +1,4 @@
+import {domainToUnicode} from 'node:url';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
 import {agentSettings} from './compiler.js';
 import {connections} from './connections.js';
@@ -20,24 +21,38 @@ export interface Powers{
 /** Something a person should look at before approving the release. */
 export interface Flag{file:string;line:number;kind:string}
 
-/** One line of a profile's own text, with anything that could move the cursor or hide text written out as its code. */
-export const visible=(text:string)=>text.replace(/[\p{C}\u2028\u2029]/gu,character=>`\\u{${character.codePointAt(0)!.toString(16)}}`);
+/** One line of a profile's own text, with everything a person couldn't tell from the page written out as its code:
+ *  what moves the cursor, what shows as nothing or as a gap, and a lookalike letter inside a word in Latin letters. */
+export const visible=(text:string)=>text
+ .replace(/(?! )[\p{C}\p{Z}\p{Default_Ignorable_Code_Point}\u2800\u{1d159}]/gu,written)
+ .replace(/[\p{L}\p{M}\p{N}]+/gu,word=>/\p{Script=Latin}/u.test(word)?word.replace(/[\p{Script=Cyrillic}\p{Script=Greek}\p{Script=Armenian}\p{Script=Cherokee}\p{Script=Coptic}\p{Script=Lisu}]/gu,written):word);
+const written=(character:string)=>`\\u{${character.codePointAt(0)!.toString(16)}}`;
 
-/** One power in words. code is the exact command, address or tool. The text comes from the profile: pass it through visible. */
-export interface Power{kind:'permission'|'hook'|'command'|'server'|'script'|'website';title:string;code?:string;more?:string;file?:string}
+/** Agent Farm's words, with the profile's own marked, so whoever shows them can keep the two apart. */
+export type Words=Array<string|{theirs:string}>;
+/** One power in words. code is the exact command, address or tool, and the profile's own, like file. Pass it all through visible. */
+export interface Power{kind:'permission'|'hook'|'command'|'server'|'script'|'website';title:Words;code?:string;more?:Words;file?:string}
+function websitePower(code:string):Power{
+ const shown=domainToUnicode(code),mixed=/\p{Script=Latin}/u.test(shown)&&/(?!\p{Script=Latin})\p{L}/u.test(shown);
+ return {kind:'website',title:['Names a website'],code,...(mixed?{more:['mixes alphabets, so it may imitate another address: ',{theirs:shown}]}:{})};
+}
+function serverPower({name,command,url,file,env,reads,signs_in}:Powers['servers'][number]):Power{
+ const more:Words[]=[
+  ...(command||url?[]:[['named only']]),
+  ...(env?[['with ',{theirs:Object.entries(env).map(([key,value])=>`${key}=${value}`).join(' ')}]]:[]),
+  ...(reads?[['is given ',{theirs:reads.join(', ')},' from the environment']]:[]),
+  ...(signs_in?[['uses your own sign-in']]:[]),
+ ];
+ return {kind:'server',title:['Server ',{theirs:name}],code:[command,url].filter(Boolean).join(' '),file,...(more.length?{more:more.flatMap((words,index)=>index?[', ',...words]:words)}:{})};
+}
 export const describePowers=(powers:Powers):Power[]=>[
- ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:`Runs ${harness} with permission prompts off`})),
- ...powers.permissions.tools.map((code):Power=>({kind:'permission',title:'Approves a tool in advance',code})),
- ...powers.hooks.map(({event,command,file}):Power=>({kind:'hook',title:`Hook on ${event}`,code:command,file})),
- ...powers.commands.map(({command,file}):Power=>({kind:'command',title:'Runs when a skill loads',code:command,file})),
- ...powers.servers.map((server):Power=>({kind:'server',title:`Server ${server.name}`,code:[server.command,server.url].filter(Boolean).join(' '),file:server.file,more:[
-  ...(server.command||server.url?[]:['named only']),
-  ...(server.env?['with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' ')]:[]),
-  ...(server.reads?[`is given ${server.reads.join(', ')} from the environment`]:[]),
-  ...(server.signs_in?['uses your own sign-in']:[]),
- ].join(', ')})),
- ...powers.scripts.map((code):Power=>({kind:'script',title:'Script',code})),
- ...powers.websites.map((code):Power=>({kind:'website',title:'Names a website',code})),
+ ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:[`Runs ${harness} with permission prompts off`]})),
+ ...powers.permissions.tools.map((code):Power=>({kind:'permission',title:['Approves a tool in advance'],code})),
+ ...powers.hooks.map(({event,command,file}):Power=>({kind:'hook',title:['Hook on ',{theirs:event}],code:command,file})),
+ ...powers.commands.map(({command,file}):Power=>({kind:'command',title:['Runs when a skill loads'],code:command,file})),
+ ...powers.servers.map(serverPower),
+ ...powers.scripts.map((code):Power=>({kind:'script',title:['Script'],code})),
+ ...powers.websites.map(websitePower),
 ];
 
 type Mapping=Record<string,unknown>;

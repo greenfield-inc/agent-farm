@@ -1,5 +1,5 @@
 // Runs the passkey steps. It never writes HTML: what the service says is shown as text.
-const status=document.querySelector('#status'),buttons=document.querySelectorAll('main button');
+const status=document.querySelector('#status'),buttons=document.querySelectorAll('button');
 const bytes=text=>Uint8Array.from(atob(text.replace(/-/g,'+').replace(/_/g,'/')),character=>character.charCodeAt(0));
 const text=buffer=>btoa(String.fromCharCode(...new Uint8Array(buffer))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const ids=list=>list.map(item=>({...item,id:bytes(item.id)}));
@@ -19,7 +19,8 @@ async function usePasskey({use,create}){
  return {id,clientDataJSON:text(response.clientDataJSON),authenticatorData:text(response.authenticatorData),signature:text(response.signature)};
 }
 async function run(button){
- if(button.dataset.refuse){
+ if('leave' in button.dataset)await post('/sign-out',{});
+ else if(button.dataset.refuse){
   if(!confirm('Refuse this release? This version can\'t be approved later.'))return;
   const {message}=await post(button.dataset.refuse,{sign_out:'signOut' in button.dataset});
   if(message){status.textContent=message;return 'finished';}

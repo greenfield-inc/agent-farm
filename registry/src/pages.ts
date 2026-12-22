@@ -1,4 +1,5 @@
-import {describePowers,visible,type Flag,type Power,type Powers} from '../../src/profile-powers.js';
+import {compareVersions} from '../../src/profile-package.js';
+import {describePowers,visible,type Flag,type Power,type Powers,type Words} from '../../src/profile-powers.js';
 
 /** HTML that is safe to send. Every value put into html`…` is shown as text, with hidden characters written out;
  *  only another Html passes as it is. A profile's own text comes from strangers. */
@@ -34,7 +35,7 @@ const count=(number:number,thing:string)=>`${number} ${thing}${number===1?'':'s'
 
 const page=(title:string,body:Html,login?:string)=>html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>${title} · Agent Farm</title><link rel="stylesheet" href="/page.css"><script type="module" src="/page.js"></script></head>
-<body><header><span class="mark">AGENT<br>FARM</span><span class="place">Releases</span>${login&&html`<a class="person" href="/passkeys">${icon('key')}${login}</a>`}</header><main>${body}<p id="status" role="status"></p></main></body></html>
+<body><header><span class="mark">AGENT<br>FARM</span><span class="place">Releases</span>${login&&html`<a class="person" href="/passkeys">${icon('key')}${login}</a><button data-leave>Sign out</button>`}</header><main>${body}<p id="status" role="status"></p></main></body></html>
 `;
 
 /** A button that asks for the passkey. The browser sends back exactly what is in ask. */
@@ -50,10 +51,18 @@ ${passkeys.length>0&&html`<section class="card"><h2>${count(passkeys.length,'pas
 <div class="actions">${passkeyButton(passkeys.length?passkeys.length===1?'Add a spare passkey':'Add another passkey':'Set up a passkey',{for:'add'},'main')}</div>`,login);
 }
 
-const powerList=(powers:Power[])=>html`<ul>${powers.map(({kind,title,code,more,file})=>html`<li>${powerIcon(kind)}<div><strong>${title}</strong>${code&&html`<code>${code}</code>`}${(more||file)&&html`<p>${[more,file&&`in ${file}`].filter(Boolean).join(', ')}</p>`}</div></li>`)}</ul>`;
+// The profile's own words always sit in a box, so they can't pass for the page's.
+const words=(list:Words)=>list.map(word=>typeof word==='string'?word:html`<code>${word.theirs}</code>`);
+const powerList=(powers:Power[])=>html`<ul>${powers.map(({kind,title,code,more,file})=>html`<li>${powerIcon(kind)}<div><strong>${words(title)}</strong>${code&&html`<code>${code}</code>`}${(more||file)&&html`<p>${more&&words(more)}${more&&file&&', '}${file&&html`in <code>${file}</code>`}</p>`}</div></li>`)}</ul>`;
+const lines=(text:string)=>text.split('\n').map((line,index)=>html`${index>0&&html`<br>`}${line}`);
+/** Change notes, with all but the start folded away when they are long. */
+function notesOf(text:string):Html{
+ const start=Array.from(text.split('\n').slice(0,8).join('\n')).slice(0,600).join(''),rest=text.slice(start.length);
+ return html`<div class="theirs">${lines(start)}</div>${rest&&html`<details><summary>Show the other ${count(Array.from(rest).length,'character')}</summary><div class="theirs">${lines(rest)}</div></details>`}`;
+}
 
 export function approvePage(login:string,release:Release,hasPasskey:boolean):Html{
- const {publisher,name,version,live}=release,waiting=release.status==='waiting',profile=`@${publisher}/${name}`;
+ const {publisher,name,version,live}=release,waiting=release.status==='waiting',older=live&&compareVersions(live.version,version)>0,profile=`@${publisher}/${name}`;
  const changed=[...new Set([...release.files.keys(),...live?.files.keys()??[]])].sort().flatMap(file=>{
   const now=release.files.get(file),before=live?.files.get(file);
   return now===before?[]:[{file,mark:before===undefined?'A':now===undefined?'D':'M'}];
@@ -62,19 +71,21 @@ export function approvePage(login:string,release:Release,hasPasskey:boolean):Htm
  for(const power of describePowers(release.powers)){
   // A script keeps its name when what it does changes, so a changed one counts as new.
   const edited=power.kind==='script'&&changed.some(item=>item.file===power.code&&item.mark==='M');
-  if(!known.has(JSON.stringify(power)))fresh.push(power);else if(edited)fresh.push({...power,title:'Changed script'});else kept.push(power);
+  if(!known.has(JSON.stringify(power)))fresh.push(power);else if(edited)fresh.push({...power,title:['Changed script']});else kept.push(power);
  }
  const state=waiting?`${release.uploadedBy} uploaded this with agent-farm publish on ${when(release.uploadedAt)}. Nobody can install it until you approve it here.`
-  :release.status==='live'?'This release is live. To withdraw it, use agent-farm publish --pull.':release.wasLive?'This release was live and has been pulled.':'This release was refused. Nobody can install it.';
+  :release.status==='live'?`This release is live${older?`, but people get ${live.version}, which is newer`:''}. To withdraw it, use agent-farm publish --pull.`:release.wasLive?'This release was live and has been pulled.':'This release was refused. Nobody can install it.';
  const id={publisher,name,version};
  return page(`${name} ${version}`,html`<p class="eyebrow">${icon('key')}${waiting?'Second key · release waiting for you':release.status==='live'?'Live':release.wasLive?'Pulled':'Refused'}</p>
 <h1>${waiting?`Release ${name} ${version}?`:`${name} ${version}`}</h1>
 <p>${state}</p>
 ${waiting&&html`<div class="keys"><div class="done">${icon('done')}<div><strong>Key 1 · uploaded</strong><p>by ${release.uploadedBy}, checks passed</p></div></div><div class="next">${icon('passkey')}<div><strong>Key 2 · you, with your passkey</strong><p>proves it's you, not a stolen token</p></div></div></div>`}
-<section class="card"><h2>What it is</h2><dl><dt>Publisher</dt><dd>@${publisher}</dd><dt>Profile</dt><dd>${profile}</dd><dt>Version</dt><dd>${version}${live?`, after ${live.version}`:waiting?'. Nothing is live now':''}</dd><dt>Title</dt><dd>${release.title}</dd>${release.description&&html`<dt>Description</dt><dd>${release.description}</dd>`}<dt>Change notes</dt><dd>${release.notes.split('\n').map((line,index)=>html`${index>0&&html`<br>`}${line}`)}</dd><dt>Fingerprint</dt><dd><code>${release.fingerprint}</code></dd></dl></section>
+${waiting&&older&&html`<p class="notice">${icon('warning')}<span>${live.version} is already live and is newer. If you approve ${version}, people still get ${live.version}.</span></p>`}
 ${release.flags.length>0&&html`<section class="card flags"><h2>Look at these first · ${count(release.flags.length,'flag')}</h2><ul>${release.flags.map(flag=>html`<li>${icon('warning')}<div><strong>${flag.kind}</strong><code>${flag.file}:${String(flag.line)}</code></div></li>`)}</ul></section>`}
-<section class="card"><h2>${live?`New powers since ${live.version}`:'What it can do'} · ${String(fresh.length)}</h2>${fresh.length?powerList(fresh):html`<p>${live?`Nothing new. It can do what ${live.version} can.`:'It adds no powers.'}</p>`}</section>
-${kept.length>0&&html`<section class="card"><h2>Powers it already had · ${String(kept.length)}</h2>${powerList(kept)}</section>`}
+<section class="card"><h2>What it is</h2><dl><dt>Publisher</dt><dd>@${publisher}</dd><dt>Profile</dt><dd>${profile}</dd><dt>Version</dt><dd>${version}${live?older?`, older than ${live.version}, which is live`:`, after ${live.version}`:waiting?'. Nothing is live now':''}</dd><dt>Fingerprint</dt><dd><code>${release.fingerprint}</code></dd></dl></section>
+<section class="card"><h2>In the publisher's words</h2><dl><dt>Title</dt><dd class="theirs">${release.title}</dd>${release.description&&html`<dt>Description</dt><dd class="theirs">${release.description}</dd>`}<dt>Change notes</dt><dd>${notesOf(release.notes)}</dd></dl></section>
+<section class="card"><h2>${live?older?`Powers ${live.version} doesn't have`:`New powers since ${live.version}`:'What it can do'} · ${String(fresh.length)}</h2>${fresh.length?powerList(fresh):html`<p>${live?`Nothing new. It can do what ${live.version} can.`:'It adds no powers.'}</p>`}</section>
+${kept.length>0&&html`<section class="card"><h2>${older?`Powers ${live.version} has too`:'Powers it already had'} · ${String(kept.length)}</h2>${powerList(kept)}</section>`}
 <section class="card"><h2>What goes out · ${count(release.files.size,'file')}${live&&`, ${changed.length} changed`}</h2>${changed.length>0&&html`<ol class="files">${changed.map(({file,mark})=>html`<li class="${mark}">${live&&html`<span>${mark}</span> `}${file}</li>`)}</ol>`}<p>${live?'A is new, M is changed, D is gone. ':''}The checks found no secrets or private things. There is no malware scan yet.</p></section>
 ${waiting&&html`${!hasPasskey&&html`<p>You have no passkey yet. Set one up on this device, then approve.</p>`}<div class="actions">${hasPasskey?passkeyButton('Approve with passkey',{for:'approve',...id,fingerprint:release.fingerprint},'main'):passkeyButton('Set up a passkey',{for:'add'},'main')}<button data-refuse="/refuse/${profile}/${version}">Refuse</button><span>Didn't ask for this? <button class="link" data-refuse="/refuse/${profile}/${version}" data-sign-out>Refuse it and sign out every token</button></span></div>`}`,login);
 }

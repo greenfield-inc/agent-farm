@@ -95,7 +95,8 @@ export function createSite({db,files,github,publicUrl}:SiteServices){
   // Deleted on its own, before anything is checked, so a challenge can never be tried twice.
   const {rows:[asked]}=await db.query('DELETE FROM challenges WHERE hash = $1 AND sign_in = $2 AND expires_at > now() RETURNING *',[secretHash(challengeOf(given)),hash]);
   if(!asked)throw new Refusal(400,'This request expired or was already used. Start again.');
-  const lockPerson=(client:pg.PoolClient)=>client.query('SELECT 1 FROM people WHERE github_id = $1 FOR UPDATE',[who.id]);
+  // Not FOR UPDATE: that would block the history row a pull writes about this person, while this waits for the pull.
+  const lockPerson=(client:pg.PoolClient)=>client.query('SELECT 1 FROM people WHERE github_id = $1 FOR NO KEY UPDATE',[who.id]);
   const record=(client:pg.PoolClient,action:string,detail:string)=>client.query('INSERT INTO history (person, action, profile, version, detail) VALUES ($1, $2, $3, $4, $5)',[who.id,action,asked.profile,asked.version,detail]);
 
   if(asked.purpose==='first passkey'||asked.purpose==='spare passkey'){
@@ -152,9 +153,10 @@ export function createSite({db,files,github,publicUrl}:SiteServices){
   // Browsers always say which site a request comes from, and a page can't change it.
   if(request.headers.origin!==publicUrl||request.headers['content-type']!=='application/json')throw new Refusal(403,'This request did not come from the approval page');
   const refused=new RegExp('^/refuse'+releasePath).exec(path);
-  if(!refused&&path!=='/passkey/ask'&&path!=='/passkey/answer')throw new Refusal(404,'Not found');
+  if(!refused&&path!=='/passkey/ask'&&path!=='/passkey/answer'&&path!=='/sign-out')throw new Refusal(404,'Not found');
   const current=await signIn(request);if(!current)throw new Refusal(401,'Your sign-in has ended. Reload the page to sign in again.');
   const body=await readJson(request);
+  if(path==='/sign-out'){await db.query('DELETE FROM sign_ins WHERE token_hash = $1',[current.hash]);return {};}
   return refused?refuse(current.who,refused.slice(1),body):path==='/passkey/ask'?ask(current.who,current.hash,body):answer(current.who,current.hash,body);
  }
 

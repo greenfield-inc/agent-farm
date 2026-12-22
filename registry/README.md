@@ -84,6 +84,8 @@ These pages are for a browser and are not under `/v1`:
   member can't.
 - The first passkey needs only a GitHub sign-in. Adding or removing one after that
   needs a passkey you already have, and the last one can't be removed.
+- The highest live version is what people get. Approving one below it doesn't change
+  that, and the page says so.
 - Refusing needs no passkey and can't be undone. A refused version has the status
   `pulled`, with "Refused before release" as its reason. Publish a higher version.
 - Pulling a live version is `agent-farm publish --pull`, which never needs a passkey.
@@ -105,8 +107,10 @@ These pages are for a browser and are not under `/v1`:
   must have been used at `PUBLIC_URL`, by a person their device recognised.
   Membership is read again as the version goes live. Passkeys are checked with
   Node's own crypto (`src/passkeys.ts`).
-- **The pages.** A profile's text is shown only as text, with hidden characters
-  written out. The pages load nothing from other sites, can't be framed, and accept
+- **The pages.** A profile's text is shown only as text and always in a box, apart from the
+  page's own words. Hidden characters, and lookalike letters inside a word in Latin
+  letters, are written out as their codes, and a website that mixes alphabets is
+  marked. The pages load nothing from other sites, can't be framed, and accept
   changes only from their own address.
 - **History.** Publishing, approving, refusing, pulling, and adding, removing or
   resetting a passkey are each recorded with the person and time.

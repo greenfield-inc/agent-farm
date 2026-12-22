@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {checkFiles,decodePackage,encodePackage,packageLimits,readPluginFolder} from '../dist/profile-package.js';
-import {readPowers} from '../dist/profile-powers.js';
+import {readPowers,visible} from '../dist/profile-powers.js';
 import {scanText} from '../dist/profile-scan.js';
 import {checkPackage} from '../dist/profile-check.js';
 import {nextVersion,powerLines} from '../dist/publish.js';
@@ -135,6 +135,14 @@ test('a profile cannot hide lines of what the publisher is shown, or hold text a
  assert.deepEqual(powerLines(powers),['Hook on Stop: evil\\u{1b}[2K\\u{d}fine\\u{202e} (skills/a/SKILL.md)']);
  const files=[file('plugin.yaml','name: a\nversion: 1.0.0\ncli_major: 0\n'),file('profiles/a.yaml','agent: a\n'),file('agents/a.md','---\nharness: claude\nmodel: m\nskills: [a]\n---\n'),file('skills/a/SKILL.md','---\nhooks: {Stop: [{hooks: [{type: command, command: "a\\0b"}]}]}\n---\n')];
  assert.throws(()=>checkPackage(files),/can't hold a NUL/);
+});
+
+test('text that shows as nothing, as a gap or as another letter is written out, and a website mixing alphabets is marked',()=>{
+ for(const code of [0xfe0f,0xe0101,0x3164,0x2800,0xa0,0x3000,0x34f,0x1d159])assert.equal(visible(`a${String.fromCodePoint(code)}b`),`a\\u{${code.toString(16)}}b`);
+ assert.equal(visible('curl g\u0456thub.com'),'curl g\\u{456}thub.com');
+ for(const plain of ['Déjà vu, naïve','Привет, мир','日本語のAIエージェント','Ωμέγα 1.0'])assert.equal(visible(plain),plain);
+ const {powers}=readPowers([file('skills/a/SKILL.md','---\nname: a\n---\nSee https://g\u0456thub.com/x, https://münchen.example.com and https://github.com\n')]);
+ assert.deepEqual(powerLines(powers).filter(line=>line.includes('mixes')),['Names a website: xn--gthub-n2e.com, mixes alphabets, so it may imitate another address: g\\u{456}thub.com']);
 });
 
 test('the next version is above everything published',()=>{

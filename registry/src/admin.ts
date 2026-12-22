@@ -20,7 +20,7 @@ try{
  else if(command==='remove-admin'&&args.length===1)await db.query('UPDATE people SET admin = false WHERE github_id = $1',[githubId(args[0])]);
  // For a member who lost every passkey. Ending their sign-ins makes the next first passkey need a fresh GitHub sign-in.
  else if(command==='reset-passkeys'&&args.length===1)await inTransaction(db,async client=>{
-  const {rowCount}=await client.query('SELECT 1 FROM people WHERE github_id = $1 FOR UPDATE',[githubId(args[0])]);if(!rowCount)throw new Error(`Nobody has the GitHub id ${args[0]}`);
+  const {rowCount}=await client.query('SELECT 1 FROM people WHERE github_id = $1 FOR NO KEY UPDATE',[githubId(args[0])]);if(!rowCount)throw new Error(`Nobody has the GitHub id ${args[0]}`);
   await client.query('DELETE FROM passkeys WHERE person = $1',[args[0]]);await client.query('DELETE FROM sign_ins WHERE person = $1',[args[0]]);
   await client.query(`INSERT INTO history (person, action, detail) VALUES ($1, 'passkeys reset', 'by an operator')`,[args[0]]);
  });
