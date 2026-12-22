@@ -116,7 +116,7 @@ Your priorities, ranked by consequence:
 
 Use the bundled principled-review skill to spawn parallel review agents for
 the principles the diff touches.
-Each sub-agent MUST use claude-sonnet-5-5 with reasoning: medium — never the
+Each sub-agent MUST use claude-sonnet-5-6 with reasoning: medium — never the
 orchestrator's own model.
 Each agent checks one dimension of the diff independently.
 

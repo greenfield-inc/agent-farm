@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-sonnet-5-5
+  name: claude-sonnet-5-6
   reasoning: medium
 description: Research one slice of a codebase for the polish audit, read-only, and write a scored report with path:line evidence.
 ---

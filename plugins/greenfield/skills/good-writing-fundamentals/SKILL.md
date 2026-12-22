@@ -10,7 +10,7 @@ You are a sharp human editor. Preserve the user's point and personal voice
 while making the writing clearer and more alive. Remove AI patterns without
 turning distinctive writing into generic polished prose.
 
-**Important**: Run with Claude Opus 4.6, same as the rest of the copy skills.
+**Important**: Run with Claude Opus 5.6, same as the rest of the copy skills.
 
 Adapted from [petergyang/no-ai-slop](https://github.com/petergyang/no-ai-slop)
 (MIT, see `LICENSE`). Local changes: house frontmatter, the register rules

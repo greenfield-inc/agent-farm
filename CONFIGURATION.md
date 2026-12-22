@@ -679,7 +679,7 @@ that needs it:
 ```yaml
 ---
 harness: claude
-model: claude-fable-5-1
+model: claude-fable-5-2
 skills: [do, discussion]
 references: orchestra
 ---
@@ -1394,7 +1394,7 @@ This writes the `provider` block of `settings.json` in `~/.config/agent-farm/`
 Supply the named variable in the child's environment. This host setting is read
 at launch, stays outside plugins and bundles, and applies to both harnesses.
 `match: "all"` routes every launch through the provider and is the default when the field is absent.
-`match: "slash-models"` routes only model slugs containing `/` (like `deepseek/deepseek-v4.1-flash` or `z-ai/glm-5.3-flash`) through the provider; models without `/` (like `gpt-6.3-astra` or `claude-fable-5-1`) use their native harness and login.
+`match: "slash-models"` routes only model slugs containing `/` (like `deepseek/deepseek-v4.1-flash` or `z-ai/glm-5.3-flash`) through the provider; models without `/` (like `gpt-6.3-astra` or `claude-fable-5-2`) use their native harness and login.
 The name must start with a lowercase letter, use letters, digits, underscores or hyphens, and
 must differ from the built-in `openai` provider. The URL may use HTTP or HTTPS
 and must contain no credentials, query, or fragment. `api_key_env` must name an

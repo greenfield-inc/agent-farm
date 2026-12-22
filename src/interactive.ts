@@ -146,12 +146,12 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
     codex: [
       {value: 'gpt-6.2-sol', label: 'gpt-6.2-sol', hint: 'Greenfield default'},
       {value: 'gpt-6.3-astra', label: 'gpt-6.3-astra', hint: 'flagship'},
-      {value: 'gpt-6.1-sol', label: 'gpt-6.1-sol', hint: 'balanced'},
+      {value: 'gpt-6-luna', label: 'gpt-6-luna', hint: 'fast'},
     ],
     claude: [
-      {value: 'claude-sonnet-5', label: 'claude-sonnet-5', hint: 'fast'},
-      {value: 'claude-opus-4-6', label: 'claude-opus-4-6', hint: 'strongest'},
-      {value: 'claude-fable-5-1', label: 'claude-fable-5-1', hint: 'reasoning'},
+      {value: 'claude-sonnet-5-6', label: 'claude-sonnet-5-6', hint: 'fast'},
+      {value: 'claude-opus-5-6', label: 'claude-opus-5-6', hint: 'strongest'},
+      {value: 'claude-fable-5-2', label: 'claude-fable-5-2', hint: 'reasoning'},
     ],
   };
   const model = await p.select({

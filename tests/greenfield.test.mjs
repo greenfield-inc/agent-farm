@@ -352,14 +352,14 @@ test('every agent whose own text or skills point to the standing rules loads the
  assert.deepEqual([...missing],[]);
 });
 
-test('code-smell-fixes runs on Sonnet 5.5 low with a native Claude finder and a Sol process finder sharing its lenses',t=>{
+test('code-smell-fixes runs on Sonnet 5.6 low with a native Claude finder and a Sol process finder sharing its lenses',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-smell-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  const resolved=resolveProfile(root,'code-smell-fixes'),main=resolved.nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-sonnet-5-5','low']);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-sonnet-5-6','low']);
  assert.deepEqual(main.launch.arguments,{lenses:'all',area:'all',mode:'prs'});
  const finders=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.name,n.mode,n.harness,n.model,n.reasoning_effort,n.skills.includes('smell-finder')]];}));
- assert.deepEqual(finders,{finder:['smell-finder','native','claude','claude-sonnet-5-5','low',true],'codex-finder':['smell-finder','process','codex','gpt-6.2-sol','medium',true]});
+ assert.deepEqual(finders,{finder:['smell-finder','native','claude','claude-sonnet-5-6','low',true],'codex-finder':['smell-finder','process','codex','gpt-6.2-sol','medium',true]});
  const bundle=build(root,'code-smell-fixes',target);verify(bundle);
  assert.ok(fs.existsSync(path.join(bundle,'main','dispatch','codex-finder')));
  assert.ok(fs.existsSync(path.join(bundle,'main','native-agents','finder.json')));
@@ -371,7 +371,7 @@ test('codebase-audit runs on Fable with native Sonnet researchers and an Opus cu
  const resolved=resolveProfile(root,'codebase-audit'),main=resolved.nodes.main;
  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-fable-5-2','medium']);
  const children=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.mode,n.model,n.reasoning_effort]];}));
- assert.deepEqual(children,{researcher:['native','claude-sonnet-5-5','medium'],curator:['native','claude-opus-5-6','medium'],'cold-reader':['native','claude-sonnet-5-5','medium']});
+ assert.deepEqual(children,{researcher:['native','claude-sonnet-5-6','medium'],curator:['native','claude-opus-5-6','medium'],'cold-reader':['native','claude-sonnet-5-6','medium']});
  const bundle=build(root,'codebase-audit',target);verify(bundle);
  for(const script of ['metrics.py','build.py','shoot.sh']){
   const file=fs.readdirSync(bundle,{recursive:true}).find(f=>String(f).endsWith(path.join('codebase-audit','scripts',script)));
@@ -462,7 +462,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.4$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.5$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.

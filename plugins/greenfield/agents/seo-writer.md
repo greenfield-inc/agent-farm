@@ -41,14 +41,14 @@ subagents:
     agent: codebase-explorer
     harness: claude
     model:
-      name: claude-sonnet-5
+      name: claude-sonnet-5-6
       reasoning: medium
     mode: native
   cold-reader:
     agent: cold-reader
     harness: claude
     model:
-      name: claude-sonnet-5
+      name: claude-sonnet-5-6
       reasoning: medium
     mode: native
   qa-and-verify:
