@@ -1,8 +1,8 @@
 # Profile registry
 
 The service behind `agent-farm publish`: Postgres for data, a file store for the
-profiles, the pages where a release is approved with a passkey, and a separate
-signer for the list of pulled versions. Nothing is
+profiles, the website where people browse profiles and publishers approve releases with a
+passkey, and a separate signer for the list of pulled versions. Nothing is
 deployed yet. [Publishing](../CONFIGURATION.md#publishing) covers the command.
 
 ## Run it on your computer
@@ -50,7 +50,10 @@ to the folder holding `initdb` if it isn't found.
 once, and `add-admin GITHUB-ID LOGIN` and `remove-admin GITHUB-ID`; an admin can
 pull any version. `reset-passkeys GITHUB-ID` is for a member who lost every
 passkey: it deletes them and ends that person's sign-ins, so they set up a first
-one again. The website can't do this. People are added by GitHub's permanent account number, since a
+one again. The website can't do this. `feature @PUBLISHER/NAME` and `verify PUBLISHER`
+set the Featured and Verified labels, and `unfeature` and `unverify` take them
+away. Verified tells people that the Agent Farm team reads every release of that
+publisher before it goes out; nothing enforces that. People are added by GitHub's permanent account number, since a
 login can change hands.
 
 ## Requests
@@ -70,6 +73,26 @@ All under `/v1`. Send `Authorization: Bearer TOKEN` where a sign-in is needed.
 | `GET pulled` | The signed list of pulled versions |
 
 Only the publisher's members and admins see a version that was never live.
+
+## The gallery
+
+Anyone can read these pages, without signing in and without JavaScript:
+
+| Page | What it shows |
+| --- | --- |
+| `/` | Featured, popular and new profiles |
+| `/profiles?q=&show=&page=` | All profiles, or a search of names and descriptions. `show` is `featured`, `popular` or `new` |
+| `/@publisher/name` | What a profile is and can do, its versions and change notes, and the commands to install it |
+| `/@publisher` | A publisher's profiles |
+
+- Only versions that have been live are shown. A pulled one stays listed, marked,
+  with its reason.
+- Install counts come from the `installs` table, rounded down. Under 25 the count is
+  hidden and the profile isn't listed as popular. Nothing fills that table yet, so
+  for now no counts or popular profiles appear.
+- The pages set no cookies and the service stores nothing about visitors. Cloud Run
+  logs every request's address and IP by default, searches included, so turn that
+  off when deploying.
 
 ## Approving a release
 
@@ -107,7 +130,7 @@ These pages are for a browser and are not under `/v1`:
   must have been used at `PUBLIC_URL`, by a person their device recognised.
   Membership is read again as the version goes live. Passkeys are checked with
   Node's own crypto (`src/passkeys.ts`).
-- **The pages.** A profile's text is shown only as text and always in a box, apart from the
+- **The pages.** A profile's text is shown only as text and always in a box or cover, apart from the
   page's own words. Hidden characters, and lookalike letters inside a word in Latin
   letters, are written out as their codes, and a website that mixes alphabets is
   marked. The pages load nothing from other sites, can't be framed, and accept

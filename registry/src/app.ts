@@ -1,12 +1,12 @@
 import type {IncomingMessage,RequestListener} from 'node:http';
 import type pg from 'pg';
-import {storable} from '../../src/profile-check.js';
 import {compareVersions} from '../../src/profile-package.js';
 import {scanText} from '../../src/profile-scan.js';
 import {checkUpload} from '../../src/profile-upload.js';
+import {listProfiles} from './gallery.js';
 import type {GitHub} from './github.js';
 import {listFile} from '../../src/profile-pulled.js';
-import {inTransaction,readBody,readJson,Refusal,signedIn,startSignIn,storedProfile,updateCurrent,type Person} from './shared.js';
+import {inTransaction,readBody,readJson,Refusal,signedIn,startSignIn,storedProfile,text,updateCurrent,type Person} from './shared.js';
 import {createSite} from './site.js';
 import {profileFile,type FileStore} from './store.js';
 
@@ -15,8 +15,6 @@ interface VersionRow{number:string;status:'waiting'|'live'|'pulled';live_at:Date
 
 const uploadLimit=15*1024*1024;
 const namePattern='@([a-z][a-z0-9_-]{0,63})/([a-z][a-z0-9_-]{0,63})';
-
-const text=(value:string)=>{try{return storable(value);}catch(error){throw new Refusal(400,(error as Error).message);}};
 
 export function createApp({db,files,pulled,github,publicUrl}:Services):RequestListener{
  const site=createSite({db,files,github,publicUrl});
@@ -60,10 +58,8 @@ export function createApp({db,files,pulled,github,publicUrl}:Services):RequestLi
   }],
   ['GET',/^me$/,async request=>{const who=await person(request);if(!who)throw new Refusal(401,'Sign in first');return {body:{login:who.login,admin:who.admin,publishers:who.publishers}};}],
   ['GET',/^search$/,async(_request,_parts,query)=>{
-   const like='%'+text(query.get('q')??'').slice(0,100).replace(/[\\%_]/g,'\\$&')+'%',offset=Math.min(Number.parseInt(query.get('offset')??'0',10)||0,100_000);
-   const {rows}=await db.query(`SELECT '@' || p.publisher || '/' || p.name AS profile, v.title, v.description, v.number AS version, p.featured, u.verified
-    FROM profiles p JOIN versions v ON v.profile = p.id AND v.number = p.current_version JOIN publishers u ON u.name = p.publisher
-    WHERE '@' || p.publisher || '/' || p.name ILIKE $1 OR v.title ILIKE $1 OR v.description ILIKE $1 ORDER BY p.featured DESC, p.publisher, p.name LIMIT 50 OFFSET $2`,[like,Math.max(0,offset)]);
+   const offset=Math.min(Number.parseInt(query.get('offset')??'0',10)||0,100_000);
+   const rows=(await listProfiles(db,{search:query.get('q')??'',limit:50,offset:Math.max(0,offset)})).map(({publisher,name,title,description,version,featured,verified})=>({profile:`@${publisher}/${name}`,title,description,version,featured,verified}));
    return {body:{profiles:rows}};
   }],
   ['GET',new RegExp(`^profiles/${namePattern}$`),async(request,[publisher,name])=>{

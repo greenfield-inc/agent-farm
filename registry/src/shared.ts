@@ -1,12 +1,16 @@
 import {createHash,randomBytes} from 'node:crypto';
 import type {IncomingMessage} from 'node:http';
 import type pg from 'pg';
+import {storable} from '../../src/profile-check.js';
 import {compareVersions,fingerprint} from '../../src/profile-package.js';
 import type {GitHubPerson} from './github.js';
 import {profileFile,type FileStore} from './store.js';
 
 export interface Person{id:string;login:string;admin:boolean;publishers:string[]}
 export class Refusal extends Error{constructor(readonly status:number,message:string,readonly more:Record<string,unknown>={}){super(message);}}
+
+/** Text from outside that the database can hold, or a refusal. */
+export const text=(value:string)=>{try{return storable(value);}catch(error){throw new Refusal(400,(error as Error).message);}};
 
 const signInHours=1;
 export const secretHash=(secret:string)=>createHash('sha256').update(secret).digest('hex');

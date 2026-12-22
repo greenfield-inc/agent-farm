@@ -17,6 +17,7 @@ import {googleKey,localTestKey} from '../dist/registry/src/keys.js';
 import {readList} from '../dist/src/profile-pulled.js';
 import {cloudStore,localStore} from '../dist/registry/src/store.js';
 import {fingerprint} from '../dist/src/profile-package.js';
+import {roundedInstalls} from '../dist/registry/src/gallery.js';
 import {createSite} from '../dist/registry/src/site.js';
 import {fakeGitHub} from '../dev/fake-github.mjs';
 import {virtualPasskey} from './passkey.mjs';
@@ -300,6 +301,81 @@ test('the browser\'s sign-in is tied to the browser that began it and leads only
  const deployed=http.createServer(createSite({db,github:github('client-id','client-secret',hubUrl),publicUrl:'https://gallery.example.com'})),at=await listen(deployed);
  const secure=await new Promise(resolve=>http.get(at+'/sign-in',{headers:{host:'gallery.example.com'}},response=>{response.resume();resolve(response.headers['set-cookie'][0]);}));deployed.close();
  assert.match(secure,/^__Host-sign-in=.*; Path=\/; HttpOnly; SameSite=Lax; .*Secure$/);
+});
+
+/** Any gallery page, as someone who isn't signed in. */
+const visit=async route=>{const answer=await fetch(url+route,{redirect:'manual'});return {status:answer.status,headers:answer.headers,text:await answer.text()};};
+const admin=(...args)=>run('../dist/registry/src/admin.js',args);
+/** Live profiles, straight into the database: name, then what differs. */
+async function plant(profiles){
+ for(const [name,{publisher='night-owls',title=name,description='',installs=0}] of Object.entries(profiles)){
+  await db.query('INSERT INTO publishers (name) VALUES ($1) ON CONFLICT DO NOTHING',[publisher]);
+  const {rows:[{id}]}=await db.query('INSERT INTO profiles (publisher, name) VALUES ($1, $2) RETURNING id',[publisher,name]);
+  await db.query(`INSERT INTO versions (profile, number, fingerprint, size, files, title, description, notes, powers, checks, published_by, status, live_at) VALUES ($1, '1.0.0', 'x', 1, '[]', $2, $3, 'First', $4, '{"flags":[]}', $5, 'live', now())`,[id,title,description,JSON.stringify({hooks:[],commands:[],scripts:[],servers:[],websites:[],permissions:{skips_all:[],tools:[]}}),mira]);
+  await db.query(`UPDATE profiles SET current_version = '1.0.0' WHERE id = $1`,[id]);if(installs)await db.query('INSERT INTO installs (profile, day, count) VALUES ($1, current_date, $2), ($1, current_date - 40, 1)',[id,installs-1]);
+ }
+}
+const listed=text=>[...text.matchAll(/<h3><a href="\/@[\w-]+\/([\w-]+)"/g)].map(match=>match[1]);
+
+test('every gallery page shows hostile text as text, loads nothing from elsewhere and keeps nothing',async()=>{
+ const auth=await token(),who=await member(),body=upload({skill:'!`echo "<script>alert(1)</script>\u202e"`'});body.notes='</div><script src=//evil.example></script>\n"onload=x';
+ body.package.files[0].content=Buffer.from('name: night-shift\nversion: 1.0.0\ncli_major: 0\ntitle: "<img src=x onerror=alert(1)>"\ndescription: "a\u200bb </p><style>*{display:none}</style>"\n').toString('base64');
+ assert.equal((await call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body})).status,201);await approve(who,'1.0.0');await admin('feature','@night-owls/night-shift');
+ await publish(auth,{version:'1.1.0'});await approve(who,'1.1.0');await call('POST',versionRoute('1.1.0')+'/pull',{token:auth,body:{reason:'<b onclick=x>bad</b>'}});
+ const state=async()=>JSON.stringify(await Promise.all(['sign_ins','history','installs','challenges'].map(async table=>(await db.query(`SELECT count(*) FROM ${table}`)).rows))),before=await state();
+ for(const route of ['/','/profiles','/profiles?q=onerror','/@night-owls','/@night-owls/night-shift','/profiles?q=%22%3E%3Cimg%20src=x%3E&page=2%22%3E%3Cimg%3E','/%3Cimg%20src=x%3E']){
+  const {text,headers}=await visit(route),tags=text.match(/<(script|img|style|b onclick)[^>]*>/gi).filter(tag=>!tag.startsWith('<img src="/farm.webp"'));
+  assert.deepEqual(tags,['<script type="module" src="/copy.js">'],route);assert.ok(!/(?:src|href|action)="(?!\/(?!\/))/.test(text),route);
+  if(!/%3C/.test(route))assert.ok(text.includes('&#60;img src=x onerror=alert(1)&#62;')&&text.includes('a\\u{200b}b'),route);
+  const policy=headers.get('content-security-policy');assert.match(policy,/^default-src 'none'; script-src 'self'; style-src 'self';/);assert.match(policy,/frame-ancestors 'none'/);assert.ok(!/unsafe|http|\*/.test(policy));assert.equal(headers.get('set-cookie'),null);
+ }
+ const {text}=await visit('/@night-owls/night-shift');for(const part of ['&#60;b onclick=x&#62;bad','\\u{202e}','&#60;/div&#62;&#60;script src=//evil.example&#62;','agent-farm subscribe @night-owls/night-shift','agent-farm install @night-owls/night-shift','No one has checked it for malware'])assert.ok(text.includes(part),part);
+ assert.equal(await state(),before);
+});
+
+test('a waiting, refused or unknown profile and an unreleased publisher look the same: not there',async()=>{
+ const auth=await token(),who=await member();await publish(auth);
+ const gone=async()=>{for(const route of ['/@night-owls/night-shift','/@night-owls/nothing','/@night-owls','/@nobody','/@night-owls/night-shift/','/@Night-Owls'])assert.equal((await visit(route)).status,404,route);assert.deepEqual(listed((await visit('/')).text),[]);};
+ await gone();await who.post('/refuse/@night-owls/night-shift/1.0.0',{});await gone();
+ await publish(auth,{version:'1.1.0'});await approve(who,'1.1.0');await publish(auth,{version:'1.2.0'});
+ const {status,text}=await visit('/@night-owls/night-shift');assert.equal(status,200);assert.ok(!text.includes('1.2.0')&&!text.includes('1.0.0')&&!text.includes('mira-example'));
+});
+
+test('a pulled version is marked with its reason, and a profile with nothing left can\'t be installed',async()=>{
+ const auth=await token(),who=await member();for(const version of ['1.9.0','1.10.0']){await publish(auth,{version});await approve(who,version);}
+ const order=text=>[...text.matchAll(/<li><div><h3>([\d.]+)<\/h3>/g)].map(match=>match[1]),page=async()=>(await visit('/@night-owls/night-shift')).text;
+ assert.deepEqual(order(await page()),['1.10.0','1.9.0']);
+ await call('POST',versionRoute('1.10.0')+'/pull',{token:auth,body:{reason:'It deletes branches'}});
+ let text=await page();assert.deepEqual(order(text),['1.9.0','1.10.0']);assert.match(text,/1\.9\.0<\/h3> <span class="badge green">Current[\s\S]*1\.10\.0<\/h3> <span class="badge red">Pulled[\s\S]*It deletes branches/);assert.match(text,/agent-farm subscribe/);
+ await call('POST',versionRoute('1.9.0')+'/pull',{token:auth,body:{reason:'This too'}});
+ text=await page();assert.match(text,/No version of this profile can be installed now/);assert.ok(!text.includes('agent-farm subscribe')&&!text.includes('Current</span>'));
+ for(const route of ['/','/profiles','/@night-owls']){const shown=await visit(route);assert.equal(shown.status,200);assert.deepEqual(listed(shown.text),[],route);}
+});
+
+test('search reads names and descriptions as plain text, a page at a time',async()=>{
+ await plant({alpha:{description:'Sorts 100% of bugs'},beta:{title:'Release_captain'},gamma:{publisher:'day-crew'}});
+ const search=async q=>listed((await visit('/profiles?q='+encodeURIComponent(q))).text);
+ assert.deepEqual(await search('BUGS'),['alpha']);assert.deepEqual(await search('captain'),['beta']);assert.deepEqual(await search('@day-crew'),['gamma']);assert.deepEqual(await search('0% of'),['alpha']);assert.deepEqual(await search('_'),['beta']);assert.deepEqual(await search('%'),['alpha']);assert.deepEqual(await search("' OR 1=1 --"),[]);
+ const refused=await visit('/profiles?q=%00');assert.equal(refused.status,400);assert.ok(!refused.text.includes('Sign in'));
+ await plant(Object.fromEntries(Array.from({length:42},(_,index)=>[`many-${String(index).padStart(2,'0')}`,{publisher:'big-farm'}])));
+ for(const base of ['/profiles?q=many&','/@big-farm?']){
+  const seen=[];for(const page of [1,2,3]){const {text}=await visit(`${base}page=${page}`);seen.push(...listed(text));assert.equal(/>Next</.test(text),page<3);assert.equal(/>Previous</.test(text),page>1);}
+  assert.equal(seen.length,42);assert.equal(new Set(seen).size,42);
+ }
+ assert.match((await visit('/profiles?q=many')).text,/href="\/profiles\?q=many&#38;page=2"/);
+ for(const page of ['-1','0','x'])assert.equal(listed((await visit('/profiles?q=many&page='+page)).text)[0],'many-00');
+ assert.match((await visit('/profiles?page=99999999999')).text,/nothing on this page/);
+});
+
+test('install counts are rounded down and hidden under 25, and only an admin command features or verifies',async()=>{
+ assert.deepEqual([0,24,25,49,50,99,100,985,1000,1999,2140,10_900,999_999,1_250_000].map(roundedInstalls),[undefined,undefined,'25+','25+','50+','50+','100','980','1k','1.9k','2.1k','10k','990k','1.2M']);
+ await plant({quiet:{installs:24},known:{installs:2140},some:{installs:30}});
+ const popular=await visit('/profiles?show=popular');assert.deepEqual(listed(popular.text),['known','some']);assert.match(popular.text,/2\.1k installs/);assert.ok(!/2,?140/.test(popular.text));
+ assert.ok(!(await visit('/@night-owls/quiet')).text.includes('installs</span>'));
+ assert.ok(!/>(Featured|Verified)<\/span>/.test((await visit('/@night-owls/quiet')).text));await admin('feature','@night-owls/quiet');await admin('verify','night-owls');
+ const shown=(await visit('/@night-owls/quiet')).text;assert.match(shown,/>Featured<\/span>/);assert.match(shown,/>Verified<\/span>/);assert.deepEqual(listed((await visit('/profiles?show=featured')).text),['quiet']);
+ await admin('unfeature','@night-owls/quiet');await admin('unverify','night-owls');assert.ok(!/>(Featured|Verified)<\/span>/.test((await visit('/@night-owls/quiet')).text));
+ await assert.rejects(admin('feature','@night-owls/nothing'),/There is no profile/);await assert.rejects(admin('verify','nobody'),/There is no publisher/);
 });
 
 test('losing the database during a publish fails that publish only',async t=>{
