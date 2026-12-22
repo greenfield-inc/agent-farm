@@ -306,7 +306,7 @@ export const commands: Command[] = [
     description: 'Install a copy of a profile from the registry in settings.json. It stays as it is until you update it. Shows what it can do and asks first. With a version, installs that one, also to go back to it. See CONFIGURATION.md, Profiles from a registry.',
     flags: [
       {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
-      {name: 'preview', description: 'Change nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
+      {name: 'preview', description: 'Install nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
       {name: 'json', description: 'Print the preview as JSON (schema 1), for programs such as Pane', type: 'boolean'},
       {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
     ],
@@ -319,7 +319,7 @@ export const commands: Command[] = [
     description: 'Install a profile from the registry and keep it up to date. An update installs itself once it has been live for a day, unless it can do more or changes what it runs; then it waits for you. Your edits are kept.',
     flags: [
       {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
-      {name: 'preview', description: 'Change nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
+      {name: 'preview', description: 'Install nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
       {name: 'json', description: 'Print the preview as JSON (schema 1), for programs such as Pane', type: 'boolean'},
       {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
     ],
@@ -333,7 +333,7 @@ export const commands: Command[] = [
     flags: [
       {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
       {name: 'merged', description: 'Finish an update whose clashing files were merged with the merge-my-profile-update skill', type: 'boolean'},
-      {name: 'preview', description: 'Change nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
+      {name: 'preview', description: 'Install nothing; print what this version can do, what is new and which of your edits clash. Needs --json', type: 'boolean'},
       {name: 'json', description: 'Print the preview as JSON (schema 1), for programs such as Pane', type: 'boolean'},
       {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
     ],

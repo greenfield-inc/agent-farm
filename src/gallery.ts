@@ -75,11 +75,11 @@ function installedFrom(root:string,name:string):Installed|undefined{
   if(!off)return undefined;
  }
 }
-function allInstalled(root:string):Installed[]{
+function receiptNames(root:string):string[]{
  const folder=path.join(root,'.plugins');if(!fs.existsSync(folder))return [];
- const names=new Set(fs.readdirSync(folder).flatMap(file=>/^([a-z][a-z0-9_-]*)\.(json|off)$/.exec(file)?.[1]??[]));
- return [...names].sort().flatMap(name=>installedFrom(root,name)??[]);
+ return [...new Set(fs.readdirSync(folder).flatMap(file=>/^([a-z][a-z0-9_-]*)\.(json|off)$/.exec(file)?.[1]??[]))].sort();
 }
+const allInstalled=(root:string):Installed[]=>receiptNames(root).flatMap(name=>installedFrom(root,name)??[]);
 
 interface Offer{version:string;fingerprint:string;live_at:number}
 async function offers(registry:Registry,profile:string,signal:AbortSignal):Promise<Offer[]>{
@@ -304,15 +304,17 @@ function setGallery(root:string,item:Installed,change:Partial<Gallery>){
  },5000);
 }
 
-/** What is installed from a registry, for a program to show. It reads only this computer. */
+/** What is installed from a registry, for a program to show. It reads only this computer, and leaves out a receipt it can't read. */
 function installedJson(root:string){
  let registry:Registry|undefined,list:PulledList|undefined;try{registry=registryOf(root);list=savedList(root,registry);}catch{/* Not set, or no list yet. */}
- return {schema:1,registry:registry?.url??null,profiles:allInstalled(root).map(item=>{
+ return {schema:1,registry:registry?.url??null,profiles:receiptNames(root).flatMap(plugin=>{try{
+  const item=installedFrom(root,plugin);if(!item)return [];
+  if([item.receipt.version,item.receipt.gallery.profile,item.receipt.gallery.fingerprint].some(value=>typeof value!=='string'))throw new Error('it is incomplete');
   const {name,version,gallery:{profile,fingerprint,follows,pinned,updated,waiting}}=item.receipt;let edited:string[]=[];
   try{edited=publishedFiles(item).filter(file=>current(item.folder,file.path)!==hash(file.content)).map(file=>visible(file.path));}catch{/* An update says what is wrong with the saved copy. */}
   const waits=waiting&&!pinned&&compareVersions(waiting.version,version)>0&&!pulledEntry(list,profile,waiting.version,waiting.fingerprint);
-  return {name,profile,version,fingerprint,follows,pinned:pinned??false,edited,...(updated?{updated}:{}),...(item.off?{off:visible((registry&&pulledInstall(list,registry,item.receipt)?.reason)??'no reason is saved')}:{}),...(waits?{waiting:{...waiting,merge:path.join(mergeFolder(root,name),'SKILL.md')}}:{})};
- })};
+  return [{name,profile,version,fingerprint,follows,pinned:pinned??false,edited,...(updated?{updated}:{}),...(item.off?{off:visible((registry&&pulledInstall(list,registry,item.receipt)?.reason)??'no reason is saved')}:{}),...(waits?{waiting:{...waiting,merge:path.join(mergeFolder(root,name),'SKILL.md')}}:{})}];
+ }catch(error){console.error(`Warning: the receipt of ${plugin} can't be read, so it is left out: ${visible((error as Error).message)}`);return [];}})};
 }
 
 export const galleryCommands=['installed','install','subscribe','update','pin','unpin','remove'];
