@@ -1,0 +1,10 @@
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.json
+!src
+!registry/package.json
+!registry/tsconfig.json
+!registry/schema.sql
+!registry/src

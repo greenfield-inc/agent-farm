@@ -27,3 +27,4 @@ Native Claude/Codex CLI launcher. Node 22.15+, pnpm 11, TypeScript. This reposit
 - [docs/development.md](docs/development.md): build, tests, scripts
 - [docs/operations.md](docs/operations.md): permissions, credentials, isolation limits
 - `plugins/<name>/README.md`: per-plugin guides
+- [registry/README.md](registry/README.md): the profile registry service

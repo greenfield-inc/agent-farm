@@ -99,6 +99,8 @@ try {
     await (await import('./telemetry-cli.js')).telemetryCommand(rawArgs);
   }else if(rawArgs[0]==='usage'){
     (await import('./usage-ledger.js')).usageCommand(rawArgs);
+  }else if(rawArgs[0]==='publish'){
+    await (await import('./publish.js')).publishCommand(rawArgs);
   }else{
   const {values,tokens}=parseArgs({args:rawArgs,allowPositionals:true,strict:true,tokens:true,options:{
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
