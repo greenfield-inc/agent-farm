@@ -5,15 +5,14 @@ import {parseArgs,stripVTControlCharacters} from 'node:util';
 import {confirm,isCancel} from '@clack/prompts';
 import {parseDocument} from 'yaml';
 import {configurationName} from './config.js';
+import {openInBrowser} from './open.js';
 import {hash} from './runtime.js';
 import {checkPackage,storable} from './profile-check.js';
 import {compareVersions,encodePackage,fingerprint,readPluginFolder,versionPattern} from './profile-package.js';
-import type {Flag,Powers} from './profile-powers.js';
+import {describePowers,visible,type Flag,type Powers,type Words} from './profile-powers.js';
 import {scanText,type Finding} from './profile-scan.js';
 
 const usage='Use: agent-farm publish SOURCE --registry URL --notes TEXT [--publisher NAME] [--version X.Y.Z] [--yes CODE], or agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL';
-/** One line of a profile's own text, with anything that could move the cursor or hide text written out as its code. */
-const visible=(text:string)=>text.replace(/[\p{C}\u2028\u2029]/gu,character=>`\\u{${character.codePointAt(0)!.toString(16)}}`);
 const findingLines=(findings:Finding[])=>findings.map(item=>visible(`  ${item.file}:${item.line}  ${item.kind}: ${item.text}`)).join('\n');
 /** Text from the registry, safe to print. */
 const plain=(value:unknown)=>stripVTControlCharacters(String(value)).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,'');
@@ -67,17 +66,8 @@ class Registry{
  }
 }
 
-export function powerLines(powers:Powers):string[]{
- return [
-  ...powers.permissions.skips_all.map(harness=>`Runs ${harness} with permission prompts off`),
-  ...(powers.permissions.tools.length?[`Approves tools in advance: ${powers.permissions.tools.join(', ')}`]:[]),
-  ...powers.hooks.map(hook=>`Hook on ${hook.event}: ${hook.command} (${hook.file})`),
-  ...powers.commands.map(item=>`Runs when a skill loads: ${item.command} (${item.file})`),
-  ...powers.servers.map(server=>`Server ${server.name}: ${server.url??server.command??'named only'}${server.env?' with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' '):''}${server.reads?', is given '+server.reads.join(', ')+' from the environment':''}${server.signs_in?', uses your own sign-in':''} (${server.file})`),
-  ...powers.scripts.map(file=>`Script: ${file}`),
-  ...(powers.websites.length?[`Websites named: ${powers.websites.join(', ')}`]:[]),
- ].map(visible);
-}
+const plainWords=(words:Words)=>words.map(word=>typeof word==='string'?word:word.theirs).join('');
+export const powerLines=(powers:Powers)=>describePowers(powers).map(({title,code,more,file})=>visible(`${plainWords(title)}${code?`: ${code}`:''}${more?`, ${plainWords(more)}`:''}${file?` (${file})`:''}`));
 const flagLines=(flags:Flag[])=>flags.map(flag=>`  ${flag.file}:${flag.line}  ${flag.kind}`).join('\n');
 
 /** The next version to publish: the one asked for, else plugin.yaml's when it is new, else a patch above the latest. */
@@ -130,5 +120,8 @@ export async function publishCommand(args:string[]){
  const result=await registry.call('POST',`profiles/${profile}/versions`,{notes:values.notes,package:JSON.parse(bytes.toString())});
  if(result.fingerprint!==print)throw new Error(`The registry stored ${plain(result.fingerprint)}, not ${print}. Pull ${profile}@${version} and report this.`);
  if(version!==checked.version)fs.writeFileSync(path.join(source,'plugin.yaml'),manifest.content);
- console.log(`Uploaded ${profile} ${version}. It passed the registry's checks and is waiting for its second approval; nobody can install it yet.`);
+ // Built here, not taken from the registry's answer, so an answer can't send the person elsewhere.
+ const page=`${registryUrl(values.registry)}/approve/${profile}/${version}`;
+ console.log(`Uploaded ${profile} ${version}. It passed the registry's checks. Nobody can install it until you approve it with your passkey:\n${page}`);
+ if(values.yes===undefined&&await confirm({message:'Open that page now?'})===true)openInBrowser(page);
 }

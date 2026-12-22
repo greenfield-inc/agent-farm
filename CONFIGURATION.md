@@ -125,7 +125,13 @@ one on your computer.
 The version is `--version`, else the one in `plugin.yaml` when it is above every
 published version, else the next patch. After the upload it is written back to
 `plugin.yaml`. Name the publisher with `--publisher` when you belong to several.
-A release then waits for its second approval, and nobody else can see it.
+
+A release then waits, and only your publisher's members and the registry's admins
+can see it. The command prints the page where you approve it, and offers to open
+it unless you gave `--yes`. There you sign in with GitHub again, read what the release can
+do and what is new, and approve it with a passkey, which makes that version live.
+The first time, the page has you set the passkey up. See
+[Approving a release](registry/README.md#approving-a-release).
 
 `plugin.yaml` may carry a one-line `title` (at most 80 characters) and
 `description` (at most 1000), which the registry shows. Only `plugin.yaml` and

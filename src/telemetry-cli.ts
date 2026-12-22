@@ -1,7 +1,7 @@
 import path from 'node:path';
 import os from 'node:os';
 import {parseArgs} from 'node:util';
-import {spawn} from 'node:child_process';
+import {openInBrowser} from './open.js';
 import {resolveWorkspace} from './workspaces.js';
 import {assertWorkspaceTrust,resolveTelemetry} from './runtime.js';
 import {serveTelemetryMcp} from './telemetry-mcp.js';
@@ -27,5 +27,5 @@ export async function telemetryCommand(args:string[]){
   const port=Number(values.port);if(!/^\d+$/.test(values.port!)||!Number.isInteger(port)||port<0||port>65535)throw new Error('Invalid port');
   const {url,server}=await startTelemetryUI(options,port,{configRoot:root,projectDirectory});console.log('Agent Farm UI: '+url+'\nPress Ctrl-C to stop.');
   process.once('SIGINT',()=>server.close());process.once('SIGTERM',()=>server.close());
-  if(!values['no-open']){const child=spawn(process.platform==='darwin'?'open':process.platform==='win32'?'explorer.exe':'xdg-open',[url],{stdio:'ignore'});child.on('error',()=>console.error('Open the URL above in your browser.'));child.unref();}
+  if(!values['no-open'])openInBrowser(url);
 }

