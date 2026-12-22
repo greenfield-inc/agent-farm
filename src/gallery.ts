@@ -247,7 +247,7 @@ async function change_(root:string,registry:Registry,list:PulledList,profile:str
  const how=gallery.pinned?'It is pinned to this version.':gallery.follows?'It updates by itself.':'It stays as it is until you update it.';
  // Only a version the person names can be older than what they have.
  if(item&&offer.version===from!.version&&offer.fingerprint!==from!.gallery.fingerprint)throw new Error(`The registry has other files for ${label} than the ones you installed, and a version never changes. Nothing was changed`);
- if(item&&(!wanted&&compareVersions(offer.version,from!.version)<0||offer.version===from!.version)){
+ if(item&&(!wanted&&compareVersions(offer.version,from!.version)<0||offer.version===from!.version)&&!(change.preview&&offer.version===from!.version)){
   if(change.preview)throw new Error(`${profile} has nothing newer than ${from!.version}`);
   if(change.automatic)return;
   if(item.off)throw new Error(`${profile} ${from!.version} is switched off and there is no newer version yet. To go back to an older one: agent-farm install ${profile}@VERSION`);

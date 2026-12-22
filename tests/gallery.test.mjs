@@ -221,6 +221,7 @@ describe('profiles from a registry',{concurrency:4},()=>{
   const {ok,run,publish,first,nothing,receipt,folder,file,read}=await setup(t),json=async(...args)=>JSON.parse((await ok(...args)).out);
   assert.deepEqual((await json('installed','--json')).profiles,[]);
   await first({'skills/triage/SKILL.md':'---\nname: triage\ndescription: Sort bugs\nhooks:\n  Stop:\n    - hooks: [{type: command, command: "echo one"}]\n---\nWork.\n'});
+  const same=await json('subscribe',id,'--preview','--json');assert.equal(same.from,same.version);assert.deepEqual([same.fresh,same.changes,same.kept.length>0],[[],[],true]);
   const next=publish('1.1.0',{'skills/triage/SKILL.md':'---\nname: triage\ndescription: Sort bugs\nhooks:\n  Stop:\n    - hooks: [{type: command, command: "echo t\u200bwo"}]\n---\nWork.\n','agents/lead.md':'---\nharness: claude\nmodel: claude-opus-5-6\nskills: [triage]\n---\nTriage it all.\n'});
   fs.appendFileSync(file('agents/lead.md'),'Mine.\n');const mine=read('agents/lead.md');
   const shown=await json('update',id,'--preview','--json');
