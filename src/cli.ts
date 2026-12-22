@@ -2,13 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {validatePlugin,packPlugin,installPlugin,listPlugins,uninstallPlugin} from './plugins.js';
+import {validatePlugin,packPlugin,installPlugin,listPlugins,settleChanges,uninstallPlugin} from './plugins.js';
+import {beforeStart,galleryCommand,galleryCommands,refusePulled,switchedOff,takeSnapshot} from './gallery.js';
 import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace} from './workspaces.js';
 import {build,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
 import {run,execute,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type LaunchContext} from './runtime.js';
-import {createSnapshot,differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
+import {differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
 import {checkParent,resumeLink} from './links.js';
 import {spawnSync} from 'node:child_process';
 import {loginCommand,loginPlan} from './mcp-auth.js';
@@ -34,7 +35,11 @@ if (rawArgs.length === 0 || (isInit && rawArgs.filter(a => a !== '--full').lengt
   const {bareCommand, initCommand} = await import('./interactive.js');
   // A first launch has no configuration yet, so it starts setup.
   if (isInit || !fs.existsSync(configRoot)) await initCommand(configRoot, process.cwd(), isInitFull);
-  else await bareCommand(configRoot, process.cwd());
+  else {
+    settleChanges(configRoot);
+    await beforeStart(configRoot, {update: true});
+    await bareCommand(configRoot, process.cwd());
+  }
   // Prompts end here rather than by draining the loop; a Windows launch already awaited its harness, so carry its status.
   process.exit(process.exitCode ?? 0);
 }
@@ -93,6 +98,8 @@ class StartFresh extends Error {}
 let launching:{root:string;requested:string;workspace:Parameters<typeof resolveProfile>[2]}|undefined;
 /** The earlier snapshot (given, recorded or inherited) names are being resolved from, so a failure can say how old it is. */
 let resolvingFrom:string|undefined;
+/** The config root of a launch that hasn't found its profile yet, so a failure can name the profiles that are switched off. */
+let launchRoot:string|undefined;
 
 try {
   if(rawArgs[0]==='ui'||rawArgs[0]==='traces'||rawArgs[0]==='telemetry'){
@@ -101,6 +108,8 @@ try {
     (await import('./usage-ledger.js')).usageCommand(rawArgs);
   }else if(rawArgs[0]==='publish'){
     await (await import('./publish.js')).publishCommand(rawArgs);
+  }else if(galleryCommands.includes(rawArgs[0]!)){
+    await galleryCommand(rawArgs);
   }else{
   const {values,tokens}=parseArgs({args:rawArgs,allowPositionals:true,strict:true,tokens:true,options:{
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
@@ -112,6 +121,7 @@ try {
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
   const nativeArgs=[...(values['native-arg'] ?? []),...rawArgs.slice(separator+1)];
   const runCommand=['run','agent'].includes(positionals[0] ?? '');
+  settleChanges(path.resolve(values['config-root']!));
   if ((values['print-launch'] || values['print-acp'] || values['acp-adapter']!==undefined || values['native-arg'] || values.resume!==undefined || values['switch-profile'] || separator<rawArgs.length) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('Prepared launches, --resume, --switch-profile and native arguments require run or agent');
   if ((values['strict-mcp'] || values['inherit-mcp']) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('--strict-mcp and --inherit-mcp require run or agent');
   if (values.parent!==undefined && !runCommand) throw new Error('--parent requires run or agent');
@@ -131,6 +141,7 @@ try {
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('Global commands do not accept launch options');
     if (positionals.length>3) throw new Error('Use set global PROFILE, unset global PROFILE, or status global');
     if(values.harness && !['claude','codex'].includes(values.harness))throw new Error('harness must be claude or codex');
+    if(operation==='set')await beforeStart(path.resolve(values['config-root']!));
     if(operation==='status') {
       if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness claude|codex]');
       for(const harness of values.harness?[values.harness]:['claude','codex']) {
@@ -179,7 +190,8 @@ try {
   } else if (snapshotCommand) {
     if (positionals.length!==2 || positionals[1]!=='create') throw new Error('Use: agent-farm snapshot create [--directory PATH] [--json]');
     if (values.harness || values.message!==undefined || values.build || values.exec || values.explain || values['no-workspace']) throw new Error('snapshot create does not accept launch options');
-    const snapshot=createSnapshot(path.resolve(values['config-root']!),path.resolve(values.directory!));
+    await beforeStart(path.resolve(values['config-root']!),{update:true});
+    const snapshot=takeSnapshot(path.resolve(values['config-root']!),path.resolve(values.directory!));
     console.log(values.json ? JSON.stringify(snapshot,null,2) : snapshot.path);
   } else if (positionals[0]==='provider') {
     const operation=positionals[1];
@@ -272,6 +284,7 @@ try {
       const entries=loadedProfiles();
       console.log(entries.length ? entries.map(p=>`${p.profile}${p.variant?':'+p.variant:''} [plugin ${p.plugin??'local'}] (${p.harness}): ${p.skills.map(s=>`${path.basename(s.destination)} [plugin ${s.plugin??p.plugin??'local'}]`).join(', ') || 'no skills'}`).join('\n') : 'No profiles loaded into user skills.');
     } else if (operation==='load') {
+      await beforeStart(path.resolve(values['config-root']!));
       const entry=loadProfile(path.resolve(values['config-root']!),positionals[1]!,{harness:values.harness});
       console.log(`Loaded ${entry.profile}: ${entry.skills.length} skills for ${entry.harness}. Skills only; start a fresh native session to verify discovery.`);
     } else {
@@ -300,15 +313,18 @@ try {
     // The snapshot this launch resolves from (D-2): --snapshot, the resumed record's, an inherited AGENT_FARM_SNAPSHOT,
     // else a new one of what is installed. --reload always takes a new one. One that can't be read is refused (D-3).
     const inherited=process.env[snapshotVariable] || undefined;
-    const snapshot:Snapshot=values.reload ? createSnapshot(realRoot,directory)
+    const earlier=!values.reload&&(values.snapshot!==undefined||!!record?.snapshot||!!inherited);
+    launchRoot=realRoot;
+    if(!earlier)await beforeStart(realRoot,{update:!values.build&&!values.explain});
+    const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,directory)
       : values.snapshot!==undefined ? openSnapshot(values.snapshot,directory)
       : record?.snapshot ? recordedSnapshot(record.snapshot,directory,record.directory)
       // An inherited snapshot wins over --config-root. Say so only when it differs from what that root has installed
       // (D-7): a Pane Session tab passes --config-root and a matching snapshot, and stays quiet; a check against
       // another plugin version is warned.
       : inherited ? (()=>{const opened=openSnapshot(inherited,directory);if(differsFromInstalled(opened.path,realRoot))console.error(`Resolving from ${snapshotVariable}=${inherited}, which differs from what is installed in ${realRoot} (set ${snapshotVariable}= to resolve from --config-root)`);return opened;})()
-      : createSnapshot(realRoot,directory);
-    if(!values.reload&&(values.snapshot!==undefined||record?.snapshot||inherited))resolvingFrom=snapshot.path;
+      : takeSnapshot(realRoot,directory);
+    if(earlier){await beforeStart(realRoot,{snapshot:snapshot.path});resolvingFrom=snapshot.path;}
     const root=snapshot.path,built={snapshot:{path:snapshot.path,digest:snapshot.digest}};
     // A resume whose recorded name no longer resolves (a removed profile, agent or variant) starts nothing: there is
     // no fallback to the old bundle, because the record does not say which one it used (T-83 D10).
@@ -335,7 +351,7 @@ try {
       // A process link by name runs the parent's compiled route, as its dispatcher would (D4).
       if (values.build) throw new Error(`${requested} is a process link of ${checked.parent}; it has no bundle of its own to build`);
       const bundle=build(root,checked.parent,directory,workspace,built);
-      resolvingFrom=undefined;
+      resolvingFrom=launchRoot=undefined;refusePulled(realRoot,root,bundle);
       const args=['--exec',...launchArguments(values,nativeArgs)];
       run(bundle,checked.route,args,undefined,realRoot,true,{context,cli});
     } else {
@@ -349,7 +365,9 @@ try {
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
     const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built});
-    resolvingFrom=undefined;
+    resolvingFrom=launchRoot=undefined;
+    // Another variant of a pulled profile is pulled too, so this failure suggests none.
+    const starting=launching;launching=undefined;refusePulled(realRoot,root,bundle);launching=starting;
     context??={entry_kind:JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')).entry_kind};
     if (launches) {
       const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
@@ -367,5 +385,6 @@ try {
   const message=error instanceof Error ? error.message : String(error),variant=!(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
   console.error('error:',variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message);
   if (resolvingFrom) console.error(`Resolved from snapshot ${resolvingFrom}, taken ${JSON.parse(fs.readFileSync(path.join(resolvingFrom,'snapshot.json'),'utf8')).created_at}.`);
+  if (launchRoot) for (const off of switchedOff(launchRoot)) console.error(off);
   process.exitCode=1;
 }

@@ -407,7 +407,7 @@ export function loadProvider(root: string): Provider | undefined {
   let settings:Record<string,unknown>;
   try{settings=JSON.parse(text);}catch{throw new Error('Host settings must be valid JSON');}
   const mapping=(v: unknown): v is Record<string,unknown>=>!!v && typeof v==='object' && !Array.isArray(v);
-  if(!mapping(settings)||Object.keys(settings).some(k=>!['provider','default_plugin','telemetry','usage','mcp'].includes(k)))throw new Error('Host settings support only provider, default_plugin, telemetry, usage, and mcp');
+  if(!mapping(settings)||Object.keys(settings).some(k=>!['provider','default_plugin','telemetry','usage','mcp','registry'].includes(k)))throw new Error('Host settings support only provider, default_plugin, telemetry, usage, mcp, and registry');
   if (settings.provider===undefined) return;
   const value=settings.provider;
   if (!mapping(value) || Object.keys(value).some(k=>!['name','base_url','api_key_env','match'].includes(k))) throw new Error('Provider supports only name, base_url, api_key_env, and match');

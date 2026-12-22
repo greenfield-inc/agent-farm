@@ -36,6 +36,7 @@
   "files": [
     "dist",
     "plugins",
+    "skills",
     "README.md",
     "CONFIGURATION.md"
   ]

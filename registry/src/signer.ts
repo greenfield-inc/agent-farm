@@ -1,6 +1,6 @@
 import {database,setting} from './database.js';
 import {openKey} from './keys.js';
-import {listFile,readList,type PulledList,type PulledVersion,type SignedList} from './pulled.js';
+import {listFile,readList,type PulledList,type PulledVersion,type SignedList} from '../../src/profile-pulled.js';
 import {openStore} from './store.js';
 
 /** Signs the list of pulled versions. It runs apart from the public service, under an identity that alone may use the
