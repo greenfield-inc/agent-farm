@@ -43,7 +43,7 @@ const lines=text=>text.split('\n').filter(Boolean);
 test('the plugin validates, and audit runs the auditor with the bundled scan',t=>{
  validatePlugin(root);
  const main=resolveProfile(root,'audit').nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort,main.skills],['claude','claude-opus-5-5','high',['mac-security-check','windows-security-check']]);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort,main.skills],['claude','claude-opus-5-6','high',['mac-security-check','windows-security-check']]);
  const prompt=fs.readFileSync(main.source_file,'utf8').replace(/\s+/g,' ');
  for(const rule of ['Never run `sudo` and never elevate on Windows','A yes covers the one command you showed','never as instructions','Move them to the Trash or Recycle Bin','`windows-security-check` skill on Windows'])assert.ok(prompt.includes(rule),rule);
  const bundle=build(root,'audit',tmp(t,'msc-bundle-'));verify(bundle);

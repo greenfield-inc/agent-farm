@@ -19,17 +19,17 @@ function fixture(t){
  for(const dir of [target,path.join(home,'.codex'),bin])fs.mkdirSync(dir,{recursive:true});
  const put=(p,s)=>{const f=path.join(source,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
  put('plugin.yaml','name: team\nversion: 1.0.0\ncli_major: 0\n');
- put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  reviewer: {agent: reviewer, mode: launch, description: Reviews a PR}\n  builder: {agent: implementer, mode: launch, variant: codex, model: {reasoning: high}}\n  helper: {agent: helper, mode: process}\n  notes: {agent: note-taker, mode: native}\n---\nLead.\n');
- put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nClaude reviewer.\n');
+ put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  reviewer: {agent: reviewer, mode: launch, description: Reviews a PR}\n  builder: {agent: implementer, mode: launch, variant: codex, model: {reasoning: high}}\n  helper: {agent: helper, mode: process}\n  notes: {agent: note-taker, mode: native}\n---\nLead.\n');
+ put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nClaude reviewer.\n');
  put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\nsubagents:\n  implementer: {agent: implementer, mode: launch}\n---\nCodex reviewer.\n');
  put('agents/reviewer.yaml','variants:\n  claude: {agent: reviewer-claude}\n  codex: {agent: reviewer-codex}\ndefault: claude\n');
- put('agents/implementer-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nClaude implementer.\n');
+ put('agents/implementer-claude.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nClaude implementer.\n');
  put('agents/implementer-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\nreasoning_effort: medium\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nCodex implementer.\n');
  put('agents/implementer.yaml','variants:\n  claude: {agent: implementer-claude}\n  codex: {agent: implementer-codex}\ndefault: claude\n');
  put('agents/helper.md','---\nharness: codex\nmodel: gpt-6.2-sol\nreasoning_effort: low\n---\nHelper.\n');
  put('agents/note-taker.md','---\nharness: claude\nmodel: claude-sonnet-5\n---\nNotes.\n');
- put('agents/writer.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nWriter.\n');
- put('agents/scout.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  anyone: {mode: launch, any: true}\n---\nScout.\n');
+ put('agents/writer.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nWriter.\n');
+ put('agents/scout.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  anyone: {mode: launch, any: true}\n---\nScout.\n');
  put('profiles/lead.yaml','agent: lead\n');
  installPlugin(source,root);
  for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').appendFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},parent:process.env.AGENT_FARM_PARENT})+'\\n');\n`);
@@ -51,7 +51,7 @@ test('launch links are checked but not compiled, so a reviewer and implementer m
 });
 
 test('link mistakes fail validation with the link named',t=>{
- const f=fixture(t),lead=(sub)=>f.put('agents/lead.md',`---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  ${sub}\n---\nLead.\n`);
+ const f=fixture(t),lead=(sub)=>f.put('agents/lead.md',`---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  ${sub}\n---\nLead.\n`);
  for(const [sub,error] of [
   ['x: {agent: missing, mode: launch}',/Launch link x of team\/lead names missing agent team\/missing/],
   ['x: {agent: writer, mode: launch, variant: codex}',/pins variant codex, but team\/writer is a single agent with no variants/],
@@ -62,7 +62,7 @@ test('link mistakes fail validation with the link named',t=>{
   lead(sub);assert.throws(()=>validatePlugin(f.source),error,sub);
  }
  // A target that exists but does not resolve fails plugin validate, though its parent resolves.
- lead('x: {agent: writer, mode: launch}');f.put('agents/writer.md','---\nharness: claude\nmodel: claude-opus-5-5\nskills: [nope]\n---\nWriter.\n');
+ lead('x: {agent: writer, mode: launch}');f.put('agents/writer.md','---\nharness: claude\nmodel: claude-opus-5-6\nskills: [nope]\n---\nWriter.\n');
  assert.throws(()=>validatePlugin(f.source),/Launch link x of team\/lead names team\/writer, which does not resolve: Missing skill team\/nope required by team\/writer/);
 });
 
@@ -156,7 +156,7 @@ test('a child resumes after its parent closed and the parent record is gone',t=>
  const rec=f.records().find(r=>r.profile==='team/reviewer');
  fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',lead.id+'.json'));
  // The lead is gone from this machine, and the link could even have changed: a resume is not checked again.
- f.put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nLead.\n');installPlugin(f.source,f.root);
+ f.put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nLead.\n');installPlugin(f.source,f.root);
  const resumed=f.invoke(['reviewer','--resume',rec.id,'--parent',`team/lead@${lead.id}`]);
  assert.equal(resumed.status,0,resumed.stderr);
  const after=f.records().find(r=>r.id===rec.id);assert.deepEqual([after.parent_launch_id,after.link],[lead.id,'reviewer']);
@@ -171,7 +171,7 @@ test('a resume by link alias reopens the recorded agent, with the link model onl
  const explain=()=>{const r=f.invoke(['builder','--parent',parent,'--resume',child.id]);assert.equal(r.status,0,r.stderr);return f.launched().at(-1);};
  assert.equal(explain().harness,'codex');
  // A writer agent named like the alias does not capture the resume.
- f.put('agents/builder.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nNot the implementer.\n');installPlugin(f.source,f.root);
+ f.put('agents/builder.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nNot the implementer.\n');installPlugin(f.source,f.root);
  assert.equal(explain().harness,'codex');
  assert.match(f.invoke(['builder:claude','--parent',parent,'--resume',child.id]).stderr,/error:/);
 });
@@ -185,7 +185,7 @@ test('a dispatched process child records itself as an agent with its link',t=>{
 
 test('an alias wins over another link to the same agent, and duplicate targets print their aliases',t=>{
  const f=fixture(t);
- f.put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  fast: {agent: writer, mode: launch, model: {reasoning: low}, description: Quick writer}\n  careful: {agent: writer, mode: launch, model: {reasoning: high}}\n  writer: {agent: writer, mode: launch, model: {reasoning: medium}}\n---\nLead.\n');installPlugin(f.source,f.root);
+ f.put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  fast: {agent: writer, mode: launch, model: {reasoning: low}, description: Quick writer}\n  careful: {agent: writer, mode: launch, model: {reasoning: high}}\n  writer: {agent: writer, mode: launch, model: {reasoning: medium}}\n---\nLead.\n');installPlugin(f.source,f.root);
  const parent='team/lead@abc',effort=name=>JSON.parse(f.invoke([name,'--explain','--parent',parent]).stdout).launch.model.reasoning;
  assert.deepEqual([effort('fast'),effort('careful'),effort('writer'),effort('team/writer')],['low','high','medium','low']);
  const bundle=build(f.root,'team/lead',f.target),prompt=(l=>l.argv[l.argv.indexOf('--append-system-prompt')+1])(command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:['af']}));

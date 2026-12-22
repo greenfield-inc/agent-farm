@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 description: "Explore a running app like a picky designer, fix the hover, focus, hit-area and layout rough edges it finds, and prove each fix with before and after screenshots."
 skills:

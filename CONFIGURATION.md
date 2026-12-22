@@ -345,7 +345,7 @@ Farm's process, so a harness that exits on its own (for example, not signed in)
 gets no hint. Only the interactive menu (bare `agent-farm`) asks which variant
 to launch. The
 menu and `profiles list` show each variant with its model and reasoning,
-default first: `greenfield/orchestrator (claude: claude-opus-5-5 medium ·
+default first: `greenfield/orchestrator (claude: claude-opus-5-6 medium ·
 codex: gpt-6.2-sol medium ultrafast)`. `run`, `inspect`, `load`, and `set
 global` all accept `NAME:VARIANT`; `unload` and `unset global` also take it,
 and remove whichever variant of that profile is loaded.
@@ -1309,7 +1309,7 @@ list, so nothing else in an event or transcript reaches them:
 
 ```json
 {"v":1,"ts":"2026-12-17T21:04:11.120Z","machine":"m_0123456789ab","machine_name":"mac-mini",
- "source":"agent-farm","provider":"anthropic","plan":"max","model":"claude-opus-5-5",
+ "source":"agent-farm","provider":"anthropic","plan":"max","model":"claude-opus-5-6",
  "harness":"claude","profile":"greenfield/implementer","launch":"…","session":"…",
  "project":"agent-farm","key":"req_…","in":1200,"out":850,"cache_read":91000,
  "cache_write_5m":0,"cache_write_1h":4100,"reasoning":null,"cost_usd":0.41}
@@ -1394,7 +1394,7 @@ This writes the `provider` block of `settings.json` in `~/.config/agent-farm/`
 Supply the named variable in the child's environment. This host setting is read
 at launch, stays outside plugins and bundles, and applies to both harnesses.
 `match: "all"` routes every launch through the provider and is the default when the field is absent.
-`match: "slash-models"` routes only model slugs containing `/` (like `deepseek/deepseek-v4.1-flash` or `z-ai/glm-5.3-flash`) through the provider; models without `/` (like `gpt-6-astra` or `claude-fable-5-1`) use their native harness and login.
+`match: "slash-models"` routes only model slugs containing `/` (like `deepseek/deepseek-v4.1-flash` or `z-ai/glm-5.3-flash`) through the provider; models without `/` (like `gpt-6.3-astra` or `claude-fable-5-1`) use their native harness and login.
 The name must start with a lowercase letter, use letters, digits, underscores or hyphens, and
 must differ from the built-in `openai` provider. The URL may use HTTP or HTTPS
 and must contain no credentials, query, or fragment. `api_key_env` must name an

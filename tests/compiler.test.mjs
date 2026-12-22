@@ -15,7 +15,7 @@ function fixture(t) {
  const root=path.join(base,'config'),target=path.join(base,'repo with spaces');fs.mkdirSync(target);
  const put=(p,s)=>{const f=path.join(root,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
  put('agents/planner.yaml','harness: claude\nmodel: sonnet\nskills: [proof]\nsubagents: {worker: {agent: worker, mode: process}}\n');
- put('agents/worker.yaml','harness: codex\nmodel: gpt-6-astra\nskills: [proof]\n');
+ put('agents/worker.yaml','harness: codex\nmodel: gpt-6.3-astra\nskills: [proof]\n');
  put('skills/proof/SKILL.md','---\nname: proof\ndescription: Test\n---\nPROOF\n');put('skills/proof/helper.txt','SUPPORT');
  put('workspace.yaml','connections:\n  docs:\n    type: mcp\n    auth: none\n    url: https://example.com/mcp\n');
  return {base,root,target,put,build:()=>build(root,'planner',target)};
@@ -128,7 +128,7 @@ test('profile model settings reach both native harnesses and override legacy ent
  let b=f.build(),r=command(b,'main',{prepare:false});
  assert.equal(r.argv[r.argv.indexOf('--model')+1],'claude-fable-5-1');
  assert.equal(r.argv[r.argv.indexOf('--effort')+1],'high');
- f.put('agents/planner.yaml','harness: codex\nmodel: {name: gpt-6-astra, reasoning: medium, speed: fast}\nskills: [proof]\n');
+ f.put('agents/planner.yaml','harness: codex\nmodel: {name: gpt-6.3-astra, reasoning: medium, speed: fast}\nskills: [proof]\n');
  b=f.build();r=command(b,'main',{prepare:false});
  assert.ok(r.argv.includes('model_reasoning_effort="medium"'));
  assert.ok(r.argv.includes('service_tier="fast"'));

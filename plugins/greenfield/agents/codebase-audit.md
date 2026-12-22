@@ -21,7 +21,7 @@ subagents:
     agent: codebase-audit-curator
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: medium
     mode: native
   cold-reader:

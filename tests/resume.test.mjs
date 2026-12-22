@@ -13,11 +13,11 @@ function fixture(t) {
  const root=path.join(base,'config'),target=path.join(base,'repo'),home=path.join(base,'home'),bin=path.join(base,'bin'),record=path.join(base,'argv.json');
  for(const dir of [target,path.join(home,'.codex'),bin])fs.mkdirSync(dir,{recursive:true});
  const put=(p,s)=>{const f=path.join(root,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
- put('agents/planner-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude planner.\n');
- put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex planner.\n');
+ put('agents/planner-claude.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nClaude planner.\n');
+ put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6.3-astra\n---\nCodex planner.\n');
  put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-claude\n  codex:\n    agent: planner-codex\ndefault: codex\n');
- put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude reviewer.\n');
- put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex reviewer.\n');
+ put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nClaude reviewer.\n');
+ put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6.3-astra\n---\nCodex reviewer.\n');
  put('profiles/reviewer.yaml','agent: reviewer-claude\n');
  put('profiles/auditor.yaml','agent: reviewer-codex\n');
  // Fake harnesses record the argv they were started with.
@@ -219,7 +219,7 @@ test('a Claude resume under --switch-profile gets the new profile\'s instruction
 
 test('a Claude --reload resume gets the instructions as they are now (T-176)',t=>{
  const f=fixture(t),id=claudeSession(f);
- fs.writeFileSync(path.join(f.root,'agents/planner-claude.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nClaude planner, edited.\n');
+ fs.writeFileSync(path.join(f.root,'agents/planner-claude.md'),'---\nharness: claude\nmodel: claude-opus-5-6\n---\nClaude planner, edited.\n');
  const r=f.invoke('planner',['--resume',id,'--reload']);
  assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv[r.launched.argv.indexOf('--resume')+1],id);
  const context=resumeHook(r.launched.argv);

@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 description: "Scan the Mac or Windows PC you're running on for security problems, explain what matters most, and fix items only after you approve each command."
 skills:

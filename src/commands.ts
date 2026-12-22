@@ -162,7 +162,7 @@ export const commands: Command[] = [
     ],
     examples: [
       'agent-farm unset global planner --harness claude',
-      'agent-farm unset global --save my-old-skills --harness codex --model gpt-6-astra',
+      'agent-farm unset global --save my-old-skills --harness codex --model gpt-6.3-astra',
     ],
   },
   {

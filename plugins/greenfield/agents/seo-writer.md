@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 description: "Build one picked page brief or approved SEO cover sheet into a draft PR: the page, its metadata and links, the indexing steps and the experiment record that measures it."
 instructions_files:
@@ -55,7 +55,7 @@ subagents:
     agent: pr-qa
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: medium
     mode: native
   second-opinion:

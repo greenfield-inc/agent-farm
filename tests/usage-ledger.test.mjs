@@ -34,7 +34,7 @@ test('usage index turns Claude and Codex telemetry into rows once, with Codex in
   const f=fixture();
   f.session('11111111-1111-4111-8111-111111111111','claude',[
     {'event.name':'user_prompt',prompt:sentinel,'event.timestamp':'2026-11-30T23:59:00.000Z'},
-    {'event.name':'api_request','event.timestamp':'2026-11-30T23:59:59.000Z',request_id:'req_A','session.id':'claude-1',model:'claude-opus-5-5','anthropic.plan':'max',input_tokens:12,output_tokens:340,cache_read_tokens:9000,cache_creation_tokens:700,cache_creation_5m_tokens:200,cache_creation_1h_tokens:500,cost_usd:'0.25','organization.id':'org-secret'}
+    {'event.name':'api_request','event.timestamp':'2026-11-30T23:59:59.000Z',request_id:'req_A','session.id':'claude-1',model:'claude-opus-5-6','anthropic.plan':'max',input_tokens:12,output_tokens:340,cache_read_tokens:9000,cache_creation_tokens:700,cache_creation_5m_tokens:200,cache_creation_1h_tokens:500,cost_usd:'0.25','organization.id':'org-secret'}
   ]);
   f.session('22222222-2222-4222-8222-222222222222','codex',[
     {'event.name':'codex.user_prompt',prompt:sentinel,'conversation.id':'codex-1','event.timestamp':'2026-12-01T00:00:00.000Z'},
@@ -47,7 +47,7 @@ test('usage index turns Claude and Codex telemetry into rows once, with Codex in
   assert.equal(first.telemetry.unfinished,1);
   const rows=f.ledger();
   const claude=rows.find(r=>r.harness==='claude'),codex=rows.find(r=>r.harness==='codex');
-  assert.deepEqual({...claude,machine:undefined,machine_name:undefined},{v:1,ts:'2026-11-30T23:59:59.000Z',machine:undefined,machine_name:undefined,source:'agent-farm',provider:'anthropic',plan:'max',model:'claude-opus-5-5',harness:'claude',profile:'team/builder',launch:'launch-claude',session:'claude-1',project:'widgets',key:'req_A',in:12,out:340,cache_read:9000,cache_write_5m:200,cache_write_1h:500,reasoning:null,cost_usd:0.25});
+  assert.deepEqual({...claude,machine:undefined,machine_name:undefined},{v:1,ts:'2026-11-30T23:59:59.000Z',machine:undefined,machine_name:undefined,source:'agent-farm',provider:'anthropic',plan:'max',model:'claude-opus-5-6',harness:'claude',profile:'team/builder',launch:'launch-claude',session:'claude-1',project:'widgets',key:'req_A',in:12,out:340,cache_read:9000,cache_write_5m:200,cache_write_1h:500,reasoning:null,cost_usd:0.25});
   assert.deepEqual([codex.in,codex.cache_read,codex.out,codex.reasoning,codex.key,codex.session,codex.plan],[48430-42112,42112,303,40,'codex-1@2026-12-01T00:00:01.000Z','codex-1','unknown']);
   // Rows land in their UTC month.
   const machine=JSON.parse(fs.readFileSync(path.join(f.home,'.local/state/agent-farm/usage/machine.json'),'utf8')).id;
@@ -62,7 +62,7 @@ test('usage index turns Claude and Codex telemetry into rows once, with Codex in
 test('usage import reads transcripts and rollouts, skips what the ledger has, and never copies text',()=>{
   const f=fixture();
   // Already indexed from telemetry: the transcript copy of req_A and every request of Codex conversation codex-af.
-  f.session('33333333-3333-4333-8333-333333333333','claude',[{'event.name':'api_request','event.timestamp':'2026-12-02T10:00:00.000Z',request_id:'req_A',model:'claude-opus-5-5','anthropic.plan':'max',input_tokens:1,output_tokens:1}]);
+  f.session('33333333-3333-4333-8333-333333333333','claude',[{'event.name':'api_request','event.timestamp':'2026-12-02T10:00:00.000Z',request_id:'req_A',model:'claude-opus-5-6','anthropic.plan':'max',input_tokens:1,output_tokens:1}]);
   f.session('44444444-4444-4444-8444-444444444444','codex',[{'event.name':'codex.sse_event','event.kind':'response.completed','event.timestamp':'2026-12-02T10:00:00.000Z','conversation.id':'codex-af',model:'gpt-6.2-sol',input_token_count:10,cached_token_count:0,output_token_count:1}]);
   f.run('index','--directory',f.store);
 
@@ -72,13 +72,13 @@ test('usage import reads transcripts and rollouts, skips what the ledger has, an
   jsonl(path.join(projects,'claude-2.jsonl'),[
     {type:'user',sessionId:'claude-2',cwd:repository,timestamp:'2026-12-02T09:00:00.000Z',message:{role:'user',content:sentinel}},
     // One response written as two lines: the last line carries the final counts.
-    {type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:repository,timestamp:'2026-12-02T09:00:01.000Z',message:{model:'claude-opus-5-5',content:[{type:'thinking',thinking:sentinel}],usage:usage(3,1,100)}},
-    {type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:repository,timestamp:'2026-12-02T09:00:02.000Z',message:{model:'claude-opus-5-5',content:[{type:'text',text:sentinel}],usage:usage(3,250,100,0,4100)}},
-    {type:'assistant',requestId:'req_A',sessionId:'claude-1',cwd:repository,timestamp:'2026-12-02T10:00:00.000Z',message:{model:'claude-opus-5-5',content:[{type:'text',text:sentinel}],usage:usage(1,1)}},
+    {type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:repository,timestamp:'2026-12-02T09:00:01.000Z',message:{model:'claude-opus-5-6',content:[{type:'thinking',thinking:sentinel}],usage:usage(3,1,100)}},
+    {type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:repository,timestamp:'2026-12-02T09:00:02.000Z',message:{model:'claude-opus-5-6',content:[{type:'text',text:sentinel}],usage:usage(3,250,100,0,4100)}},
+    {type:'assistant',requestId:'req_A',sessionId:'claude-1',cwd:repository,timestamp:'2026-12-02T10:00:00.000Z',message:{model:'claude-opus-5-6',content:[{type:'text',text:sentinel}],usage:usage(1,1)}},
     {type:'assistant',sessionId:'claude-2',timestamp:'2026-12-02T09:00:03.000Z',message:{model:'<synthetic>',content:[{type:'text',text:sentinel}],usage:usage(0,0)}}
   ]);
   // A subagent transcript repeats the parent's request: counted once.
-  jsonl(path.join(projects,'claude-2/subagents/agent-x.jsonl'),[{type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:'/gone/widgets/worktrees/feature',timestamp:'2026-12-02T09:00:02.000Z',message:{model:'claude-opus-5-5',content:[],usage:usage(3,250,100,0,4100)}}]);
+  jsonl(path.join(projects,'claude-2/subagents/agent-x.jsonl'),[{type:'assistant',requestId:'req_B',sessionId:'claude-2',cwd:'/gone/widgets/worktrees/feature',timestamp:'2026-12-02T09:00:02.000Z',message:{model:'claude-opus-5-6',content:[],usage:usage(3,250,100,0,4100)}}]);
 
   const rateLimits={plan_type:'pro'};
   const tokenCount=(ts,total,last)=>({timestamp:ts,type:'event_msg',payload:{type:'token_count',info:{total_token_usage:{total_tokens:total},last_token_usage:last},rate_limits:rateLimits}});

@@ -55,8 +55,8 @@ function launcher(t){
  for(const dir of [target,path.join(home,'.codex'),bin])fs.mkdirSync(dir,{recursive:true});
  const put=(p,s)=>{const file=path.join(source,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,s);};
  put('plugin.yaml','name: team\nversion: 1.0.0\ncli_major: 0\n');
- put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  builder: {agent: implementer, mode: launch, model: {reasoning: high}}\n  helper: {agent: implementer, mode: process}\n---\nLead.\n');
- put('agents/implementer.md','---\nharness: claude\nmodel: claude-opus-5-5\nreasoning_effort: medium\n---\nBuild.\n');
+ put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  builder: {agent: implementer, mode: launch, model: {reasoning: high}}\n  helper: {agent: implementer, mode: process}\n---\nLead.\n');
+ put('agents/implementer.md','---\nharness: claude\nmodel: claude-opus-5-6\nreasoning_effort: medium\n---\nBuild.\n');
  put('profiles/lead.yaml','agent: lead\n');
  installPlugin(source,root);
  writeHarness(bin,'claude',`require('fs').appendFileSync(${JSON.stringify(record)},JSON.stringify(process.argv.slice(2))+'\\n');\n`);

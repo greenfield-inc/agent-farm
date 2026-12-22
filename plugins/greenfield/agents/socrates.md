@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 description: Challenge a brief and its options before the person picks. Argues for doing less. Review only.
 ---

@@ -22,13 +22,13 @@ function fixture(t){
   const source=path.join(base,`plugin-${version}`),put=(p,s)=>{const f=path.join(source,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
   put('plugin.yaml',`name: team\nversion: ${version}.0.0\ncli_major: 0\n`);
   const auditor=version===2?'  auditor: {agent: auditor, mode: launch}\n':'';
-  put('agents/lead.md',`---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  builder: {agent: implementer, mode: launch}\n  helper: {agent: helper, mode: process}\n${auditor}---\nLead v${version}.\n`);
-  put('agents/implementer-claude.md',`---\nharness: claude\nmodel: claude-opus-5-5\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nImplementer v${version}.\n`);
+  put('agents/lead.md',`---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  builder: {agent: implementer, mode: launch}\n  helper: {agent: helper, mode: process}\n${auditor}---\nLead v${version}.\n`);
+  put('agents/implementer-claude.md',`---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  reviewer: {agent: reviewer, mode: launch}\n---\nImplementer v${version}.\n`);
   if(version===1){put('agents/implementer-codex.md','---\nharness: codex\nmodel: gpt-6.2-sol\n---\nCodex implementer v1.\n');put('agents/implementer.yaml','variants:\n  claude: {agent: implementer-claude}\n  codex: {agent: implementer-codex}\ndefault: claude\n');}
   else put('agents/implementer.yaml','variants:\n  claude: {agent: implementer-claude}\ndefault: claude\n');
-  put('agents/reviewer.md',`---\nharness: claude\nmodel: claude-opus-5-5\n---\nReviewer v${version}.\n`);
-  put('agents/helper.md',`---\nharness: claude\nmodel: claude-opus-5-5\n---\nHelper v${version}.\n`);
-  if(version===2)put('agents/auditor.md','---\nharness: claude\nmodel: claude-opus-5-5\n---\nAuditor.\n');
+  put('agents/reviewer.md',`---\nharness: claude\nmodel: claude-opus-5-6\n---\nReviewer v${version}.\n`);
+  put('agents/helper.md',`---\nharness: claude\nmodel: claude-opus-5-6\n---\nHelper v${version}.\n`);
+  if(version===2)put('agents/auditor.md','---\nharness: claude\nmodel: claude-opus-5-6\n---\nAuditor.\n');
   put(`profiles/${version===1?'lead':'lead2'}.yaml`,'agent: lead\n');
   installPlugin(source,root);
  };
@@ -158,7 +158,7 @@ test('a missing, damaged or too-new snapshot is refused naming Reload; it never 
  const f=fixture(t),info=createSnapshot(f.root,f.target),copy=(name)=>{const p=path.join(f.base,name);fs.cpSync(info.path,p,{recursive:true});return p;};
  const damaged=copy('damaged'),extra=copy('extra'),newer=copy('newer');
  fs.appendFileSync(path.join(damaged,'plugins/team/agents/lead.md'),'\nInjected.\n');
- fs.writeFileSync(path.join(extra,'plugins/team/agents/writer.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nNew.\n');
+ fs.writeFileSync(path.join(extra,'plugins/team/agents/writer.md'),'---\nharness: claude\nmodel: claude-opus-5-6\n---\nNew.\n');
  const meta=path.join(newer,'snapshot.json');fs.writeFileSync(meta,JSON.stringify({...JSON.parse(fs.readFileSync(meta,'utf8')),format:99}));
  for(const [folder,reason,env] of [[path.join(f.base,'deleted'),/is missing/],[damaged,/failed its checksum/],[extra,/failed its checksum/],[newer,/format 99/],[damaged,/failed its checksum/,{AGENT_FARM_SNAPSHOT:damaged}]]){
   const r=f.invoke(env?['team/lead','--exec']:['team/lead','--exec','--snapshot',folder],env);
@@ -200,7 +200,7 @@ test('a run with no parent and no snapshot resolves from what is installed and s
  for(const file of ['.plugins/team.json','plugins/team/plugin.yaml','settings.json','checksums.json'])assert.ok(fs.existsSync(path.join(folder,file)),file);
  assert.equal(f.launched()[0].snapshot,folder);
  // A config root's own agents are copied too.
- fs.mkdirSync(path.join(f.root,'agents'));fs.writeFileSync(path.join(f.root,'agents/mine.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nMine.\n');
+ fs.mkdirSync(path.join(f.root,'agents'));fs.writeFileSync(path.join(f.root,'agents/mine.md'),'---\nharness: claude\nmodel: claude-opus-5-6\n---\nMine.\n');
  const local=f.explain(['mine']);assert.ok(local.snapshot_path.startsWith(path.join(f.target,'.agent-farm/snapshots')));
  assert.equal(f.bundleOf(local).nodes.main.source_file,path.join(local.snapshot_path,'agents/mine.md'));
 });
@@ -259,7 +259,7 @@ test('symlinks in a local section are copied as their content, and virtualenvs a
 
 test('OS metadata files in a snapshot are ignored; checksum keys and records use / on every OS; no personal paths or widened modes (F-5, F-6, F-7, F-9)',t=>{
  const f=fixture(t);
- if(process.platform!=='win32'){fs.mkdirSync(path.join(f.root,'agents'));fs.writeFileSync(path.join(f.root,'agents/private.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nPrivate.\n',{mode:0o600});}
+ if(process.platform!=='win32'){fs.mkdirSync(path.join(f.root,'agents'));fs.writeFileSync(path.join(f.root,'agents/private.md'),'---\nharness: claude\nmodel: claude-opus-5-6\n---\nPrivate.\n',{mode:0o600});}
  const info=createSnapshot(f.root,f.target);
  for(const junk of ['.DS_Store','plugins/team/Thumbs.db','plugins/desktop.ini'])fs.writeFileSync(path.join(info.path,junk),'x');
  assert.equal(f.invoke(['team/lead','--exec','--snapshot',info.path]).status,0);
@@ -306,7 +306,7 @@ test('the inherited-snapshot line prints only when the snapshot differs from wha
  // A plugin installed in the root but missing from the snapshot also differs.
  const v2=createSnapshot(f.root,f.target);assert.doesNotMatch(f.invoke(['team/reviewer','--explain'],{AGENT_FARM_SNAPSHOT:v2.path}).stderr,line);
  const extra=path.join(f.base,'extra-plugin');fs.mkdirSync(path.join(extra,'agents'),{recursive:true});
- fs.writeFileSync(path.join(extra,'plugin.yaml'),'name: extra\nversion: 1.0.0\ncli_major: 0\n');fs.writeFileSync(path.join(extra,'agents/solo.md'),'---\nharness: claude\nmodel: claude-opus-5-5\n---\nSolo.\n');fs.mkdirSync(path.join(extra,'profiles'));fs.writeFileSync(path.join(extra,'profiles/solo.yaml'),'agent: solo\n');
+ fs.writeFileSync(path.join(extra,'plugin.yaml'),'name: extra\nversion: 1.0.0\ncli_major: 0\n');fs.writeFileSync(path.join(extra,'agents/solo.md'),'---\nharness: claude\nmodel: claude-opus-5-6\n---\nSolo.\n');fs.mkdirSync(path.join(extra,'profiles'));fs.writeFileSync(path.join(extra,'profiles/solo.yaml'),'agent: solo\n');
  installPlugin(extra,f.root);
  assert.match(f.invoke(['team/reviewer','--explain'],{AGENT_FARM_SNAPSHOT:v2.path}).stderr,line);
  // So does a different default_plugin.
@@ -361,7 +361,7 @@ test('a skill added in place to an installed plugin is in the next snapshot, nam
  const f=fixture(t),plugin=path.join(f.root,'plugins/team'),before=createSnapshot(f.root,f.target);
  const put=(relative,content)=>{const file=path.join(plugin,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,content);};
  const lead=fs.readFileSync(path.join(plugin,'agents/lead.md'),'utf8');
- put('agents/lead.md',lead.replace('model: claude-opus-5-5\n','model: claude-opus-5-5\nskills: [work-map]\n'));
+ put('agents/lead.md',lead.replace('model: claude-opus-5-6\n','model: claude-opus-5-6\nskills: [work-map]\n'));
  // The required skill is not there yet: a snapshot taken now fails to start, and says which snapshot and how old.
  const stale=JSON.parse(f.invoke(['snapshot','create','--json']).stdout).path,{created_at}=JSON.parse(fs.readFileSync(path.join(stale,'snapshot.json'),'utf8'));
  put('skills/work-map/SKILL.md','---\nname: work-map\ndescription: Map.\n---\nMap.\n');

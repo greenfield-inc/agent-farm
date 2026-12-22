@@ -19,7 +19,7 @@ function fixture(t) {
  const root=path.join(base,'config'),target=path.join(base,'repo');fs.mkdirSync(target);
  const put=(p,s)=>{const f=path.join(root,p);fs.mkdirSync(path.dirname(f),{recursive:true});fs.writeFileSync(f,s);};
  put('agents/planner-claude.md','---\nharness: claude\nmodel: claude-fable-5-1\n---\nClaude planner.\n');
- put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex planner.\n');
+ put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6.3-astra\n---\nCodex planner.\n');
  put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-claude\n  codex:\n    agent: planner-codex\n    model: {reasoning: high}\ndefault: codex\n');
  put('profiles/plain.yaml','agent: planner-claude\n');
  return {base,root,target,put};
@@ -62,7 +62,7 @@ test('listings show one entry per profile with its variants, default first',t=>{
  assert.deepEqual(planner.variants,['claude','codex']);assert.equal(planner.default_variant,'codex');assert.equal(planner.harness,'codex');
  const result=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{encoding:'utf8',env:{...process.env,AGENT_FARM_TELEMETRY:'off'}});
  assert.equal(result.status,0,result.stderr);
- assert.match(result.stdout,/^planner \(codex: gpt-6-astra high · claude: claude-fable-5-1\) -> planner-codex/m);
+ assert.match(result.stdout,/^planner \(codex: gpt-6.3-astra high · claude: claude-fable-5-1\) -> planner-codex/m);
  assert.match(result.stdout,/^plain -> planner-claude/m);
 });
 
@@ -79,7 +79,7 @@ function withPlugin(t,f){
  const put=(p,text)=>{const file=path.join(source,p);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
  put('plugin.yaml','name: fixture\nversion: 1.0.0\ncli_major: 0\n');
  put('agents/planner-claude.md','---\nharness: claude\nmodel: claude-fable-5-1\n---\nPlugin Claude planner.\n');
- put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nPlugin Codex planner.\n');
+ put('agents/planner-codex.md','---\nharness: codex\nmodel: gpt-6.3-astra\n---\nPlugin Codex planner.\n');
  put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-claude\n  codex:\n    agent: planner-codex\ndefault: claude\n');
  installPlugin(source,host);return host;
 }
@@ -177,7 +177,7 @@ test('no variant hint for a profile without variants, a resume, or a harness tha
 function setFixture(t){
  const f=fixture(t);
  f.put('agents/reviewer-claude.md','---\nharness: claude\nmodel: claude-fable-5-1\ndescription: Claude reviewer\n---\nClaude reviewer.\n');
- f.put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6-astra\n---\nCodex reviewer.\n');
+ f.put('agents/reviewer-codex.md','---\nharness: codex\nmodel: gpt-6.3-astra\n---\nCodex reviewer.\n');
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer-claude\n  codex:\n    agent: reviewer-codex\n    model: {reasoning: low, speed: ultrafast}\ndefault: claude\n');
  f.put('agents/lead.md','---\nharness: claude\nmodel: claude-fable-5-1\nsubagents:\n  reviewer: {agent: reviewer, mode: process}\n  fast-reviewer: {agent: reviewer, mode: process, model: {reasoning: high}}\n---\nLead.\n');
  return f;

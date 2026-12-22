@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 description: "Ask of an open pull request: can this be simpler? Plans the cleanup, then applies only what you approve."
 instructions_files:
@@ -18,7 +18,7 @@ subagents:
     agent: refactor
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: medium
     mode: native
   cold-reader:

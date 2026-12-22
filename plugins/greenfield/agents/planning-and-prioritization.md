@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
@@ -37,7 +37,7 @@ subagents:
     description: One read-only research lane. Reads one source and writes one lane file.
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: medium
     mode: native
   reconciler:
@@ -45,7 +45,7 @@ subagents:
     description: The read-only reconciler. Verifies, dedupes and states every lane item against ground truth.
     harness: claude
     model:
-      name: claude-opus-5-5
+      name: claude-opus-5-6
       reasoning: high
     mode: native
   planner:

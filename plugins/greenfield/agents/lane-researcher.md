@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-opus-5-5
+  name: claude-opus-5-6
   reasoning: medium
 description: Read one source, or reconcile the lane files, read-only, and write only the file the prompt names. Returns a short summary.
 ---
