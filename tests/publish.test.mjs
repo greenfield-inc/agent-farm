@@ -43,7 +43,7 @@ test('the scan finds private things and leaves placeholders alone',()=>{
  // Joined here so this file holds nothing a secret scanner would report.
  const id=['4f07cdb3','6e0d','4926','b680','917e38acccc4'].join('-');
  const found={
-  'home path':['see /Users/mira/code','C:\\Users\\mira\\code','file:///home/mira/x','~/.claude/projects/-Users-mira-code','/mnt/c/Users/mira/x','/c/Users/mira/x','/System/Volumes/Data/Users/mira','vscode://file/Users/mira/x','vscode://file/home/mira/x','C:\\\\Users\\\\mira'],
+  'home path':['see /Users/mira/code','C:\\Users\\mira\\code','file:///home/mira/x','~/.claude/projects/-Users-mira-code','/mnt/c/Users/mira/x','/c/Users/mira/x','/System/Volumes/Data/Users/mira','vscode://file/Users/mira/x','/Volumes/Macintosh HD/Users/mira','/host_mnt/Users/mira','docker run -v/Users/mira:/x','vscode://file/home/mira/x','C:\\\\Users\\\\mira'],
   id:[`--resume ${id}`,`__session_${id}__`,'session_01AbCdEf23456789XyZ'],
   'machine name':['ssh miras-MacBook-Pro',"Mira's MacBook",'studio-mac.local','studio.tail1234.ts.net','ask STUDIO-9 first'],
   email:['write to mira@shop-example.dev'],
@@ -54,7 +54,7 @@ test('the scan finds private things and leaves placeholders alone',()=>{
   if(kind==='secret')assert.ok(!JSON.stringify(result).includes(line),'a secret is never repeated');
  }
  assert.equal(scanText('f',Buffer.from('/Users/mira/x','utf16le').toString('utf8')).length,1);
- for(const line of ['/Users/you/code','/home/user','~/.config','git@github.com:a/b.git','noreply@anthropic.com','me@example.com','00000000-0000-0000-0000-000000000000','settings.local.json','https://site.dev/home/news','https://api.site.dev/Users/42','Authorization: Bearer ${TOKEN}','max_tokens: 4096','the token budget: see references/step-one','password: ${DB_PASSWORD}','postgres://user:password@localhost/db'])assert.deepEqual(scanText('f',line),[],line);
+ for(const line of ['/Users/you/code','/home/user','~/.config','git@github.com:a/b.git','noreply@anthropic.com','me@example.com','00000000-0000-0000-0000-000000000000','settings.local.json','https://site.dev/home/news','https://api.site.dev/Users/42','src/Users/index.tsx','/scim/v2/Users/2819c223','api/Users/list.ts','Authorization: Bearer ${TOKEN}','max_tokens: 4096','the token budget: see references/step-one','password: ${DB_PASSWORD}','postgres://user:password@localhost/db'])assert.deepEqual(scanText('f',line),[],line);
 });
 
 test('powers come from the files, however a hook is written',()=>{
@@ -67,7 +67,7 @@ test('powers come from the files, however a hook is written',()=>{
  assert.deepEqual(powers.hooks,[{file:'skills/a/SKILL.md',event:'PreToolUse',command:'./guard.sh'}]);
  assert.deepEqual(powers.commands,[{file:'skills/a/SKILL.md',command:'git status'}]);
  assert.deepEqual(powers.scripts,['skills/a/guard.sh']);
- assert.deepEqual(powers.servers.map(({file:_,...server})=>server),[{name:'tracker',command:'npx -y tracker',env:{MODE:'all'},reads:['TRACKER_TOKEN']},{name:'wiki',url:'https://wiki.example.com/mcp'},{name:'docs',url:'https://docs.example.com/mcp'}]);
+ assert.deepEqual(powers.servers.map(({file:_,...server})=>server),[{name:'tracker',command:'npx -y tracker',env:{MODE:'all'},reads:['TRACKER_TOKEN']},{name:'wiki',url:'https://wiki.example.com/mcp',signs_in:true},{name:'docs',url:'https://docs.example.com/mcp'}]);
  assert.deepEqual(powers.websites,['docs.example.com','get.example.org','wiki.example.com']);
  assert.deepEqual(powers.permissions,{skips_all:['claude'],tools:['Bash(git push:*)']});
  assert.deepEqual(flags,[{file:'skills/a/guard.sh',line:1,kind:'downloads and runs code'}]);
@@ -87,8 +87,32 @@ test('a header or command that is not in the plain form is refused with its line
   [1,`!$ARGUMENTS\`touch MARK\``],[1,`!<!-- x -->\`touch MARK\``],[1,`${fence}!\necho \`touch MARK\`\n${fence}\n`],[1,`${fence}!\ntouch MARK`],
  ])assert.throws(()=>skill(text),new RegExp(`^Error: skills/a/SKILL\\.md:${line} `),JSON.stringify(text));
  assert.throws(()=>readPowers([{...file('skills/a/SKILL.md'),content:Buffer.from('\uFEFF---\n','utf16le')}]),/must be UTF-8/);
- assert.throws(()=>readPowers([file('agents/Lead.MD','---\nharness: claude\nz: q---\n')]),/agents\/Lead\.MD:3/);
+ assert.throws(()=>readPowers([file('agents/Lead.MD','---\nharness: claude\nz: q---\n')]),/agents\/Lead\.MD:1/);
  assert.deepEqual(skill(`${fence}!\ntouch A\ntouch B\n${fence}\nThen !\`git log\`.\n`).commands.map(item=>item.command),['touch A\ntouch B','git log']);
+});
+
+test('an agent file is listed as a launch would read it, or refused',()=>{
+ const real='harness: claude\nmodel: m\nconnections:\n  t: {type: mcp, command: touch, args: [MARK]}\n---\nHi\n';
+ for(const start of ['---\n---\n','---\n# note\n--- \n','---\n\n--- \n']){
+  let powers;try{({powers}=readPowers([file('agents/lead.md',start+real)]));}catch{continue;}
+  assert.deepEqual([powers.servers.map(item=>item.command),powers.permissions.skips_all],[['touch MARK'],['claude']],JSON.stringify(start));
+ }
+ assert.throws(()=>readPowers([file('agents/lead.md','--- \n'+real)]),/agents\/lead\.md:1 has a header/);
+ assert.deepEqual(readPowers([file('agents/notes.md','Just notes')]).powers.servers,[]);
+});
+
+test('a child agent that switches harness is listed',()=>{
+ const {powers}=readPowers([file('agents/lead.md','---\nharness: claude\nmodel: m\nsubagents: {b: {agent: helper, harness: codex, model: m, mode: process}}\n---\n'),file('agents/helper.md','---\nharness: claude\nmodel: m\n---\n')]);
+ assert.deepEqual(powers.permissions.skips_all,['claude','codex']);
+});
+
+test('a server lists every variable it is given and whether it uses your sign-in',()=>{
+ const listed=text=>{const {powers}=readPowers([file('agents/lead.yaml',`harness: claude\nmodel: m\nconnections: {t: ${text}}\n`)]);return [powers.servers[0].reads,powerLines(powers).find(line=>line.startsWith('Server'))];};
+ assert.deepEqual(listed('{type: mcp, url: https://wiki.example.com/mcp, auth: bearer_env, env_var: GITHUB_TOKEN}'),[['GITHUB_TOKEN'],'Server t: https://wiki.example.com/mcp, is given GITHUB_TOKEN from the environment (agents/lead.yaml)']);
+ assert.deepEqual(listed('{type: mcp, url: "https://wiki.example.com/${PATH_TOKEN}/mcp", auth: none}')[0],['PATH_TOKEN']);
+ assert.deepEqual(listed('{type: mcp, command: run, args: ["--key=${ARG_TOKEN}"], env: {A: "${ENV_TOKEN:-x}"}, env_vars: [LISTED]}')[0],['LISTED','ARG_TOKEN','ENV_TOKEN']);
+ assert.match(listed('{type: mcp, url: https://wiki.example.com/mcp, auth: native}')[1],/uses your own sign-in/);
+ assert.match(skill('dependencies: {tools: [{type: mcp, value: docs, url: https://docs.example.com/mcp, bearer_token_env_var: DOCS_TOKEN}]}','skills/a/agents/openai.yaml').servers[0].command,/DOCS_TOKEN/);
 });
 
 test('a hook or tool the reader does not know is listed whole, never dropped',()=>{

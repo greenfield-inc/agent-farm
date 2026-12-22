@@ -15,7 +15,8 @@ const rules:Array<{kind:Finding['kind'];pattern:RegExp;allowed?:(match:RegExpMat
  {kind:'secret',pattern:/\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@'"<>${}]{1,100}:([^\s/@'"<>${}]{3,200})@/gi,allowed:match=>/^(password|pass|secret|token|x+|\*+|\.+)$/i.test(match[1]!)},
  // A name holding one of these words, given a long value with both letters and digits.
  {kind:'secret',pattern:/(?:(?:api|access|private|auth|encryption|signing)[_-]?key|secret|token|passw(?:or)?d|credential)[\w.-]{0,40}["'\]]{0,2}\s{0,5}(?:=>|[:=])\s{0,5}["'`]?([A-Za-z0-9+/_=-]{20,200})/gi,allowed:match=>!/\d/.test(match[1]!)||!/[A-Za-z]/.test(match[1]!)},
- {kind:'home path',pattern:/(?<!https?:\/\/[^\s"'`<>()]{0,200})\/Users\/([A-Za-z0-9._-]+)/g,allowed:match=>placeholder.test(match[1]!)},
+ // At the start of a path, or after a drive letter, a volume, a container's mount or a link's host; not inside a project, as in src/Users/.
+ {kind:'home path',pattern:/(?:(?<![\w.])|(?<=(?<![\w.])[A-Za-z])|(?<=\/Volumes\/[^/\n]{1,60})|(?<=\/host_mnt)|(?<=(?<!https?):\/\/[\w.-]{1,100}))\/Users\/([A-Za-z0-9._-]+)/g,allowed:match=>placeholder.test(match[1]!)},
  {kind:'home path',pattern:/(?:(?<![\w.])|(?<=:\/\/file))\/home\/([A-Za-z0-9._-]+)/g,allowed:match=>placeholder.test(match[1]!)},
  {kind:'home path',pattern:/\b[A-Za-z]:[\\/]{1,4}Users[\\/]{1,4}([^\\/\s"'<>%]+)/gi,allowed:match=>placeholder.test(match[1]!)},
  {kind:'home path',pattern:/(?<![\w])-(?:Users|home)-([A-Za-z0-9]+)-/g,allowed:match=>placeholder.test(match[1]!)},

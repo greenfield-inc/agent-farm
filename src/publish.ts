@@ -73,7 +73,7 @@ export function powerLines(powers:Powers):string[]{
   ...(powers.permissions.tools.length?[`Approves tools in advance: ${powers.permissions.tools.join(', ')}`]:[]),
   ...powers.hooks.map(hook=>`Hook on ${hook.event}: ${hook.command} (${hook.file})`),
   ...powers.commands.map(item=>`Runs when a skill loads: ${item.command} (${item.file})`),
-  ...powers.servers.map(server=>`Server ${server.name}: ${server.url??server.command??'named only'}${server.env?' with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' '):''}${server.reads?', reads '+server.reads.join(', '):''} (${server.file})`),
+  ...powers.servers.map(server=>`Server ${server.name}: ${server.url??server.command??'named only'}${server.env?' with '+Object.entries(server.env).map(([key,value])=>`${key}=${value}`).join(' '):''}${server.reads?', is given '+server.reads.join(', ')+' from the environment':''}${server.signs_in?', uses your own sign-in':''} (${server.file})`),
   ...powers.scripts.map(file=>`Script: ${file}`),
   ...(powers.websites.length?[`Websites named: ${powers.websites.join(', ')}`]:[]),
  ].map(visible);

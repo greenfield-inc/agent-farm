@@ -132,8 +132,9 @@ A release then waits for its second approval, and nobody else can see it.
 the five sections are sent: at most 2,000 files, 1 MB each and 10 MB in all,
 with no links or hidden files.
 
-So that everything a profile can run is listed, `SKILL.md`, agent files and
-Codex skill metadata must be in a plain form. Otherwise publishing stops and
+So that everything a profile can run is listed, `SKILL.md` and Codex skill
+metadata must be in a plain form. Agent files are read exactly as a launch reads
+them. Otherwise publishing stops and
 names the line to change:
 
 - UTF-8 text. A header starts with `---` as the whole first line and ends at the

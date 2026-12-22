@@ -1,5 +1,7 @@
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
+import {agentSettings} from './compiler.js';
 import {connections} from './connections.js';
+import type {Connection} from './runtime.js';
 import type {PackageFile} from './profile-package.js';
 import {lineAt} from './profile-scan.js';
 
@@ -9,7 +11,8 @@ export interface Powers{
  /** Commands a skill runs as soon as it loads. */
  commands:Array<{file:string;command:string}>;
  scripts:string[];
- servers:Array<{file:string;name:string;command?:string;env?:Record<string,string>;reads?:string[];url?:string}>;
+ /** reads: environment variables of the computer the server is given. signs_in: it uses the person's own sign-in. */
+ servers:Array<{file:string;name:string;command?:string;env?:Record<string,string>;reads?:string[];signs_in?:true;url?:string}>;
  websites:string[];
  /** skips_all: harnesses Agent Farm starts with permission prompts off. tools: what skills approve in advance. */
  permissions:{skips_all:string[];tools:string[]};
@@ -21,7 +24,7 @@ type Mapping=Record<string,unknown>;
 const isMapping=(value:unknown):value is Mapping=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function refuse(file:string,line:number,problem:string):never{throw new Error(`${file}:${line} ${problem}`);}
 
-/* A harness reads these files more loosely than any copy of its reader here would. So only the plain form of a header,
+/* A harness reads skills more loosely than any copy of its reader here would. So only the plain form of a header,
  * a hook and a command is accepted, and anything else is refused with the line to change. */
 
 function plainText(file:string,content:Buffer):string{
@@ -76,6 +79,14 @@ function commands(file:string,text:string):Powers['commands']{
  return [...found].sort(([a],[b])=>a-b).map(([,command])=>({file,command:command.trim()}));
 }
 
+/** What a connection starts or reaches, and everything it is given from the computer. */
+function server(file:string,name:string,item:Connection):Powers['servers'][number]{
+ const local='command' in item,given=local?[item.command,...item.args,...Object.values(item.env)]:[item.url];
+ // Claude Code fills in ${NAME} from the environment wherever it is written.
+ const reads=[...new Set([...(local?item.env_vars:item.auth==='bearer_env'?[item.env_var]:[]),...given.flatMap(text=>[...text.matchAll(/\$\{(\w+)/g)].map(match=>match[1]!))])];
+ return {file,name,...(local?{command:[item.command,...item.args].join(' '),...(Object.keys(item.env).length?{env:item.env}:{})}:{url:item.url,...(item.auth==='native'?{signs_in:true as const}:{})}),...(reads.length?{reads}:{})};
+}
+
 const scriptFile=/\.(sh|bash|zsh|fish|ps1|bat|cmd|py|rb|pl|php|js|cjs|mjs|ts|cts|mts|applescript|scpt)$/i;
 const flagRules:Array<[string,RegExp]>=[
  ['downloads and runs code',/\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n|]{0,500}\|\s{0,20}(?:sudo\s{1,20})?(?:\w{0,20}sh|python\d?|node|perl|ruby|iex|Invoke-Expression)\b/gi],
@@ -95,9 +106,11 @@ export function readPowers(files:PackageFile[]):{powers:Powers;flags:Flag[]}{
   for(const [kind,pattern] of flagRules){const line=lineAt(text);for(const match of text.matchAll(pattern))flags.push({file,line:line(match.index),kind});}
   // Names are matched in any letter case, as macOS and Windows open them.
   if(/^agents\/.*\.(md|yaml)$/i.test(file)){
-   const plain=plainText(file,content),data=/\.md$/i.test(file)?frontmatter(file,plain):parse(file,plain);
-   if(typeof data.harness==='string')skips.add(data.harness);
-   for(const [name,item] of Object.entries(data.connections===undefined?{}:connections(data.connections)))powers.servers.push('url' in item?{file,name,url:item.url}:{file,name,command:[item.command,...item.args].join(' '),...(Object.keys(item.env).length?{env:item.env}:{}),...(item.env_vars.length?{reads:item.env_vars}:{})});
+   const plain=plainText(file,content),data=agentSettings(plain,file)?.data;
+   if(!data){if(/^\s*---/.test(plain))refuse(file,1,'has a header Agent Farm can\'t read; start and end it with a line that is exactly ---');continue;}
+   // A child binding may run its agent in another harness than the agent's own file names.
+   for(const item of [data,...Object.values(isMapping(data.subagents)?data.subagents:{})])if(isMapping(item)&&typeof item.harness==='string')skips.add(item.harness);
+   for(const [name,item] of Object.entries(connections(data.connections??{})))powers.servers.push(server(file,name,item));
   }
   if(/(^|\/)SKILL\.md$/i.test(file)){
    const plain=plainText(file,content),data=frontmatter(file,plain);
@@ -110,7 +123,7 @@ export function readPowers(files:PackageFile[]):{powers:Powers;flags:Flag[]}{
   if(/^skills\/.*\/(metadata\/codex|agents\/openai)\.ya?ml$/i.test(file)){
    const dependencies=parse(file,plainText(file,content)).dependencies;
    for(const tool of dependencies===undefined?[]:isMapping(dependencies)&&Array.isArray(dependencies.tools)?dependencies.tools:[dependencies])
-    powers.servers.push(isMapping(tool)&&tool.type==='mcp'&&(tool.command!==undefined||tool.url!==undefined)?{file,name:shown(tool.value),...(tool.command===undefined?{}:{command:shown(tool.command)}),...(tool.url===undefined?{}:{url:shown(tool.url)})}:{file,name:'tool a skill asks for',command:shown(tool)});
+    powers.servers.push(isMapping(tool)&&tool.type==='mcp'&&(tool.command!==undefined||tool.url!==undefined)&&Object.keys(tool).every(key=>['type','value','description','transport','command','url'].includes(key))?{file,name:shown(tool.value),...(tool.command===undefined?{}:{command:shown(tool.command)}),...(tool.url===undefined?{}:{url:shown(tool.url)})}:{file,name:'tool a skill asks for',command:shown(tool)});
   }
  }
  powers.websites=[...websites].sort();powers.permissions={skips_all:[...skips].sort(),tools:[...tools].sort()};
