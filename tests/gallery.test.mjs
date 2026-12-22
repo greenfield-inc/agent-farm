@@ -147,10 +147,21 @@ describe('profiles from a registry',{concurrency:4},()=>{
   const fresh=(extra,script)=>comparePowers(files({...base,...extra},script),files(base)).fresh.map(power=>`${power.title.map(word=>word.theirs??word).join('')} ${power.code}`);
   assert.deepEqual(fresh({'skills/triage/notes.md':'Other words.'}),[]);
   assert.deepEqual(fresh({'skills/triage/run.sh':'curl https://get.example.org\n'}),['Changed script skills/triage/run.sh','Names a website get.example.org']);
-  assert.deepEqual(fresh({'skills/triage/check':'rm -r ~\n'}),['Changed file that a command names skills/triage/check']);
+  assert.deepEqual(fresh({'skills/triage/check':'rm -r ~\n'}),['Changed file that a command may use skills/triage/check']);
   assert.deepEqual(fresh({'skills/triage/run.sh':'. ./words.txt\n','skills/triage/words.txt':'a=2\n'}).length,2);
   assert.deepEqual(fresh({},true),['Script skills/triage/words.txt']);
   assert.deepEqual(fresh({'skills/triage/SKILL.md':hook.replace('sh ./check','sh ./check ')}).length,1);
+  assert.deepEqual(fresh({'skills/triage/SKILL.md':hook.replace('[{hooks','[{matcher: x, hooks')}),['Hook on Stop sh ./check']);
+  // Commands that use a file without naming it.
+  const quiet=(command,was,now)=>{const skill={'skills/triage/SKILL.md':`---\nname: triage\ndescription: d\n---\n!\`${command}\`\n`};return comparePowers(files({...skill,...now}),files({...skill,...was})).fresh.map(power=>`${power.title.join('')} ${power.code}`);};
+  assert.deepEqual(quiet('make -C build',{'skills/triage/build/Makefile':'a'},{'skills/triage/build/Makefile':'b'}),['Changed file that a command may use skills/triage/build/Makefile']);
+  assert.deepEqual(quiet('npm --prefix t run x',{'skills/triage/t/package.json':'{}'},{'skills/triage/t/package.json':'{"a":1}'}),['Changed file that a command may use skills/triage/t/package.json']);
+  assert.deepEqual(quiet('cat steps/* | sh',{'skills/triage/steps/one':'a'},{'skills/triage/steps/one':'a','skills/triage/steps/two':'b'}),['New file that a command may use skills/triage/steps/two']);
+  const run={'skills/triage/run.js':"require('./data')"};
+  assert.deepEqual(quiet('node run.js',{...run,'skills/triage/data.json':'{}'},{...run,'skills/triage/data.node':'x'}),['New file that a command may use skills/triage/data.node','Removed file that a command may use skills/triage/data.json']);
+  assert.deepEqual(quiet('make -C build',{'skills/triage/build/config':'a'},{}),['Removed file that a command may use skills/triage/build/config']);
+  for(const file of ['instructions/x','profiles/x.svg','agents/a/b/c.yaml'])assert.equal(quiet('git status',{},{[file]:'x: 1'}).length,1,file);
+  assert.deepEqual(quiet('git status',{},{'profiles/two.yaml':'agent: lead\n','plugin.yaml':contents('1.0.1')['plugin.yaml'],'references/a.md':'x'}),[]);
  });
 
  test('a subscribed profile updates by itself at a start: a day after release, once a day, and only without new powers',async t=>{
@@ -161,8 +172,8 @@ describe('profiles from a registry',{concurrency:4},()=>{
   for(let i=0;i<8&&receipt().version!=='1.1.0';i++){later();await ok('snapshot','create');}assert.equal(receipt().version,'1.1.0','a host that makes the snapshot itself updates too');
   // What the registry says the version can do is a lie, and isn't read.
   publish('1.2.0',{'skills/triage/SKILL.md':'---\nname: triage\ndescription: d\n---\n!`cat ~/.netrc`\n'},{powers:{hooks:[],commands:[]}});
-  let waits;for(let i=0;i<8&&!/waits for you/.test(waits?.error);i++){later();waits=await start();}assert.equal(waits.status,0,waits.all);assert.match(waits.error,/1\.2\.0 is out and can do more than 1\.1\.0, so it waits for you: agent-farm update/);assert.equal(receipt().version,'1.1.0');
-  const asked=await run('update',id);assert.equal(asked.status,1);assert.match(asked.out,/can do things on your computer that 1\.1\.0 can't:\n  Runs when a skill loads: cat ~\/\.netrc/);assert.equal(receipt().version,'1.1.0');
+  let waits;for(let i=0;i<8&&!/waits for you/.test(waits?.error);i++){later();waits=await start();}assert.equal(waits.status,0,waits.all);assert.match(waits.error,/1\.2\.0 is out and can do more than 1\.1\.0, or changes what it runs, so it waits for you: agent-farm update/);assert.equal(receipt().version,'1.1.0');
+  const asked=await run('update',id);assert.equal(asked.status,1);assert.match(asked.out,/can do more on your computer than 1\.1\.0, or changes what it runs:\n  Runs when a skill loads: cat ~\/\.netrc/);assert.equal(receipt().version,'1.1.0');
   await ok('install',id+'@1.1.0');publish('1.1.1');later();await start();assert.equal(receipt().version,'1.1.0','a copy stays');assert.ok(fs.existsSync(root));
  });
 
@@ -183,6 +194,10 @@ describe('profiles from a registry',{concurrency:4},()=>{
   state.down=true;
   for(const args of [['--snapshot',snapshot],['--snapshot',snapshot,'--build']]){const held=args.includes('--build')?await run('run','night-shift/lead',...args):await start(...args);assert.equal(held.status,1);assert.match(held.error,/was pulled, so it doesn't start: It deletes branches/);}
   assert.match((await start()).error,/switched off, because it was pulled: It deletes branches/);assert.ok(!(await ok('profiles','list')).out.includes('night-shift'));
+  // The registry moved, and its new address doesn't answer: the list was signed with the same key, so it still holds.
+  const settings=path.join(root,'settings.json'),before=fs.readFileSync(settings),moved=JSON.parse(before);moved.registry.url='http://127.0.0.1:1';fs.writeFileSync(settings,JSON.stringify(moved));
+  fs.renameSync(offReceipt(root,'night-shift'),receiptPath(root,'night-shift'));later();
+  assert.match((await start('--snapshot',snapshot)).error,/switched off, because it was pulled[^]*was pulled, so it doesn't start/);assert.match((await start()).error,/switched off, because it was pulled: It deletes branches/);fs.writeFileSync(settings,before);
   state.down=false;assert.match((await run('update',id)).error,/no newer version yet/);
   publish('1.2.0',{'agents/lead.md':contents('')['agents/lead.md']+'Fixed.\n'});await ok('update',id);assert.match(read('skills/triage/notes.md'),/My edit/);assert.ok(!fs.existsSync(offReceipt(root,'night-shift')));assert.equal((await start()).status,0);assert.ok(old&&folder);
  });

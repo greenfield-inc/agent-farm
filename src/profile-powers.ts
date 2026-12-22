@@ -8,7 +8,8 @@ import {lineAt} from './profile-scan.js';
 
 /** What a profile can do on a computer, read from its files and never from its description. Only reads: nothing here runs. */
 export interface Powers{
- hooks:Array<{file:string;event:string;command:string}>;
+ /** when: its matcher, and anything else beside its commands. */
+ hooks:Array<{file:string;event:string;command:string;when?:string}>;
  /** Commands a skill runs as soon as it loads. */
  commands:Array<{file:string;command:string}>;
  scripts:string[];
@@ -48,7 +49,7 @@ function serverPower({name,command,url,file,env,reads,signs_in}:Powers['servers'
 export const describePowers=(powers:Powers):Power[]=>[
  ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:[`Runs ${harness} with permission prompts off`]})),
  ...powers.permissions.tools.map((code):Power=>({kind:'permission',title:['Approves a tool in advance'],code})),
- ...powers.hooks.map(({event,command,file}):Power=>({kind:'hook',title:['Hook on ',{theirs:event}],code:command,file})),
+ ...powers.hooks.map(({event,command,file,when}):Power=>({kind:'hook',title:['Hook on ',{theirs:event}],code:command,...(when===undefined?{}:{more:['when ',{theirs:when}]}),file})),
  ...powers.commands.map(({command,file}):Power=>({kind:'command',title:['Runs when a skill loads'],code:command,file})),
  ...powers.servers.map(serverPower),
  ...powers.scripts.map((code):Power=>({kind:'script',title:['Script'],code})),
@@ -96,8 +97,11 @@ const list=(value:unknown):string[]=>Array.isArray(value)?value.map(shown):[show
 /** Every hook, as its command when it is a plain command hook and as its whole definition otherwise. */
 function hooks(file:string,value:unknown):Powers['hooks']{
  if(!isMapping(value))return [{file,event:'unknown',command:shown(value)}];
- return Object.entries(value).flatMap(([event,groups])=>(Array.isArray(groups)?groups:[groups]).flatMap(group=>isMapping(group)&&Array.isArray(group.hooks)?group.hooks:[group]).map(handler=>({
-  file,event,command:isMapping(handler)&&handler.type==='command'&&typeof handler.command==='string'&&Object.keys(handler).every(key=>['type','command','timeout'].includes(key))?handler.command:shown(handler),
+ return Object.entries(value).flatMap(([event,groups])=>(Array.isArray(groups)?groups:[groups]).flatMap(group=>{
+  if(!isMapping(group)||!Array.isArray(group.hooks))return [{handler:group,when:{}}];
+  const {hooks:handlers,...when}=group;return handlers.map(handler=>({handler:handler as unknown,when}));
+ }).map(({handler,when})=>({
+  file,event,...(Object.keys(when).length?{when:shown(when)}:{}),command:isMapping(handler)&&handler.type==='command'&&typeof handler.command==='string'&&Object.keys(handler).every(key=>['type','command','timeout'].includes(key))?handler.command:shown(handler),
  })));
 }
 
@@ -137,7 +141,7 @@ export function readPowers(files:PackageFile[]):{powers:Powers;flags:Flag[]}{
  for(const {path:file,content,executable} of files){
   const text=content.toString('utf8');
   if(executable||text.startsWith('#!')||scriptFile.test(file))powers.scripts.push(file);
-  for(const [link] of text.matchAll(/https?:\/\/[^\s"'`<>()\\|]+/gi)){let host:string;try{host=new URL(link).hostname;}catch{continue;}if(/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(host)&&!host.startsWith('127.'))websites.add(host);}
+  for(const [link] of text.matchAll(/(?:https?|wss?):\/\/[^\s"'`<>()\\|]+/gi)){let host:string;try{host=new URL(link).hostname;}catch{continue;}if(/^[a-z0-9.-]+\.[a-z0-9-]+$/.test(host)&&!host.startsWith('127.')||host.startsWith('[')&&host!=='[::1]')websites.add(host);}
   for(const [kind,pattern] of flagRules){const line=lineAt(text);for(const match of text.matchAll(pattern))flags.push({file,line:line(match.index),kind});}
   // Names are matched in any letter case, as macOS and Windows open them.
   if(/^agents\/.*\.(md|yaml)$/i.test(file)){

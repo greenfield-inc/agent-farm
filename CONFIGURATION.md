@@ -131,8 +131,12 @@ seen, or a missing file stops it with nothing changed. There is no malware scan.
 
 **Accepting what it can do.** The first install shows every hook, command, script,
 server, website and skipped permission, read from the files themselves, and asks.
-So does an update that can do more; a changed script counts, and so does a changed
-file that a hook, command, server or script names. The answer is No unless you
+So does an update that can do more, or that changes what the profile runs. Once a
+profile has a hook, command, script or server, every file that is new, changed or
+removed counts, because a command can use a file without naming it. Markdown, and
+the profile, agent and `plugin.yaml` files Agent Farm reads itself, count only when
+a command or script names them. So changes to Markdown otherwise install by
+themselves: instructions are what a profile is. The answer is No unless you
 choose Yes. Where there is no terminal to ask in, nothing changes, and it prints
 how to accept exactly that version, with `--accept` and its fingerprint. An agent
 must show you the list and wait for your yes; Agent Farm can't tell whether it
@@ -146,7 +150,7 @@ registry is installed:
   waits at most 1.5 seconds. `set global` and `load` do this too.
 - New versions of subscribed profiles, at most once a day, waiting at most about
   3 seconds more. One installs itself only when it has been live for a day and
-  can't do more than the version you have. Otherwise a line says it waits for you.
+  has nothing to accept, as above. Otherwise a line says it waits for you.
 
 A launch that uses an earlier [snapshot](#session-snapshots) checks the list but
 doesn't update. Offline, launches go on with what is installed. When the newest
@@ -162,7 +166,8 @@ the `merge-my-profile-update` skill. Ask your agent to follow it; it finishes wi
 **Pulled versions.** A version its publisher or the registry pulled is switched off
 at the next launch, before any of its hooks run, with the reason. Its skills are
 also unset if you set them with `set global` or `load`. No launch uses
-it, also from an earlier snapshot, and pinning doesn't prevent that. A session
+it, also from an earlier snapshot, and neither pinning nor a new registry address
+prevents that. A session
 that is already running isn't stopped. Your files stay where they are, and
 `update` or `install @publisher/profile@VERSION` moves them to another version.
 

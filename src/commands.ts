@@ -303,7 +303,7 @@ export const commands: Command[] = [
     name: 'subscribe',
     usage: 'agent-farm subscribe @PUBLISHER/PROFILE [--accept FINGERPRINT]',
     group: 'plugins',
-    description: 'Install a profile from the registry and keep it up to date. An update installs itself once it has been live for a day, unless it can do more than before; then it waits for you. Your edits are kept.',
+    description: 'Install a profile from the registry and keep it up to date. An update installs itself once it has been live for a day, unless it can do more or changes what it runs; then it waits for you. Your edits are kept.',
     flags: [
       {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
       {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},

@@ -43,12 +43,13 @@ async function get(registry:Registry,route:string,limit:number,signal:AbortSigna
  throw new Error(typeof message==='string'?visible(plain(message)):`The registry answered ${status}`);
 }
 
-// The signed list, kept so that a pulled version stays known offline and an older list is noticed.
-interface Checks{registry:string;list?:string;tried_at?:number;updates_at?:number}
+// The signed list, kept so that a pulled version stays known offline and an older list is noticed. It belongs to the key
+// that signs it, not to an address.
+interface Checks{key:string;list?:string;tried_at?:number;updates_at?:number}
 const checksFile=(root:string)=>path.join(root,'.plugins','pulled.list');
 function readChecks(root:string,registry:Registry):Checks{
- try{const saved=JSON.parse(fs.readFileSync(checksFile(root),'utf8')) as Checks;if(saved.registry===registry.url)return saved;}catch{/* None yet. */}
- return {registry:registry.url};
+ try{const saved=JSON.parse(fs.readFileSync(checksFile(root),'utf8')) as Checks;if(saved.key===registry.public_key)return saved;}catch{/* None yet. */}
+ return {key:registry.public_key};
 }
 const saveChecks=(root:string,registry:Registry,change:Partial<Checks>)=>writeWhole(checksFile(root),JSON.stringify({...readChecks(root,registry),...change}));
 function savedList(root:string,registry:Registry):PulledList|undefined{
@@ -62,6 +63,8 @@ async function fetchList(root:string,registry:Registry,signal:AbortSignal):Promi
  },5000);
 }
 const pulledEntry=(list:PulledList|undefined,profile:string,version:string,print:string)=>list?.pulled.find(item=>item.fingerprint===print||item.profile===profile&&item.version===version);
+/** Whether an installed version was pulled. Its files decide, so a registry that moved to another address still counts. */
+const pulledInstall=(list:PulledList|undefined,registry:Registry,{version,gallery}:Installed['receipt'])=>pulledEntry(list,gallery.registry===registry.url?gallery.profile:'',version,gallery.fingerprint);
 const isOld=(list:PulledList)=>Date.now()-Date.parse(list.issued_at)>listGoodFor;
 
 interface Installed{receipt:Receipt&{gallery:Gallery};text:string;off:boolean;folder:string}
@@ -99,8 +102,11 @@ function publishedFiles(item:Installed):PackageFile[]{
  return decodePackage(JSON.parse(bytes.toString()));
 }
 
+/** YAML that Agent Farm reads itself, where it opens it. A command that names one still counts. */
+const ownYaml=/^(plugin\.yaml|(profiles|agents)\/[a-z][a-z0-9_-]*\.yaml|agents\/[a-z][a-z0-9_-]*\/agent\.yaml)$/;
 /** What the new version can do that the old one couldn't. A script keeps its name when what it does changes, and a
- *  command can run a file that doesn't look like a script, so a changed file that any of them names counts too. */
+ *  command can use any file without naming it. So once a profile runs anything, every new, changed or removed file
+ *  counts, apart from Markdown and Agent Farm's own YAML, which count only when a command or script names them. */
 export function comparePowers(next:PackageFile[],old:PackageFile[]=[]):{fresh:Power[];kept:Power[]}{
  const before=new Map(old.map(file=>[file.path,file])),known=new Set(describePowers(readPowers(old).powers).map(power=>JSON.stringify(power)));
  const changed=new Set(next.filter(file=>{const was=before.get(file.path);return !was||!same(was,file);}).map(file=>file.path)),fresh:Power[]=[],kept:Power[]=[];
@@ -111,7 +117,11 @@ export function comparePowers(next:PackageFile[],old:PackageFile[]=[]):{fresh:Po
   else kept.push(power);
  }
  const runs=[...powers.filter(power=>['hook','command','server'].includes(power.kind)).map(power=>power.code??''),...next.filter(file=>scripts.has(file.path)).map(file=>file.content.toString('utf8'))].join('\n');
- for(const file of old.length?changed:[])if(!scripts.has(file)&&runs.includes(path.posix.basename(file)))fresh.push({kind:'script',title:['Changed file that a command names'],code:file});
+ const after=new Set(next.map(file=>file.path));
+ for(const file of old.length&&runs.trim()?new Set([...changed,...before.keys()]):[]){
+  if(scripts.has(file)||after.has(file)&&!changed.has(file))continue;
+  if(!/\.md$/i.test(file)&&!ownYaml.test(file)||runs.includes(path.posix.basename(file)))fresh.push({kind:'script',title:[`${!before.has(file)?'New':after.has(file)?'Changed':'Removed'} file that a command may use`],code:file});
+ }
  return {fresh,kept};
 }
 const same=(a:PackageFile,b:PackageFile)=>a.executable===b.executable&&a.content.equals(b.content);
@@ -189,7 +199,7 @@ function mine(root:string,text:string):Installed{
 async function accept(label:string,{fresh,kept}:{fresh:Power[];kept:Power[]},flags:Flag[],offer:Offer,since:string|undefined,change:Change){
  if(change.accept!==undefined){if(change.accept!==offer.fingerprint)throw new Error(`Nothing was changed. --accept is for ${visible(change.accept)}, but ${label} is ${offer.fingerprint}`);return;}
  console.log([
-  since?`${label} can do things on your computer that ${since} can't:`:`${label} can do this on your computer:`,...fresh.map(power=>'  '+powerLine(power)),
+  since?`${label} can do more on your computer than ${since}, or changes what it runs:`:`${label} can do this on your computer:`,...fresh.map(power=>'  '+powerLine(power)),
   ...(since&&kept.length?[`It keeps ${kept.length} ${kept.length===1?'power':'powers'} you already accepted.`]:[]),
   ...(flags.length?['Look at these first:',visibleLines(flagLines(flags))]:[]),'No one has checked it for malware.',`Fingerprint: ${offer.fingerprint}`,'',
  ].join('\n'));
@@ -243,7 +253,7 @@ async function changeProfile(root:string,registry:Registry,list:PulledList,profi
  unchanged(plan);
  const powers=comparePowers(next,old);
  if(!item||powers.fresh.length){
-  if(change.automatic)throw new Waits(`${label} is out and can do more than ${from!.version}, so it waits for you: agent-farm update ${profile}`);
+  if(change.automatic)throw new Waits(`${label} is out and can do more than ${from!.version}, or changes what it runs, so it waits for you: agent-farm update ${profile}`);
   const before=new Map(old.map(file=>[file.path,file]));
   await accept(label,powers,flags.filter(flag=>{const was=before.get(flag.file);return !was||!same(was,next.find(file=>file.path===flag.file)!);}),offer,from?.version,change);
  }
@@ -298,7 +308,7 @@ const told=new Set<string>();
 /** Takes a pulled version out of everything that resolves profiles, by moving its receipt. Its files stay where they are. */
 function switchOff(root:string,registry:Registry,list:PulledList){
  for(const item of allInstalled(root)){
-  const {name,version,gallery}=item.receipt,pulled=!item.off&&gallery.registry===registry.url&&pulledEntry(list,gallery.profile,version,gallery.fingerprint);if(!pulled)continue;
+  const {name,gallery}=item.receipt,pulled=!item.off&&pulledInstall(list,registry,item.receipt);if(!pulled)continue;
   // Skills set as global are links into the profile, and a harness loads them without asking Agent Farm.
   try{for(const loaded of loadedProfiles())if(loaded.root===fs.realpathSync(root)&&(loaded.plugin===name||loaded.skills.some(skill=>skill.plugin===name)))unloadProfile(loaded.profile,{harness:loaded.harness});}
   catch(error){console.error(`Warning: skills of ${gallery.profile} that you set as global may still be there: ${(error as Error).message}`);}
@@ -310,7 +320,7 @@ const offMessage=({receipt:{version,gallery:{profile}},folder}:Installed,reason:
 /** The profiles that are switched off and why, for a launch that couldn't find its profile. */
 export function switchedOff(root:string):string[]{
  return allInstalled(root).filter(item=>item.off&&!told.has(item.receipt.name)).map(item=>{
-  let reason='no reason is saved';try{const {gallery,version}=item.receipt;reason=pulledEntry(savedList(root,registryOf(root)),gallery.profile,version,gallery.fingerprint)?.reason??reason;}catch{/* The registry was unset since. */}
+  let reason='no reason is saved';try{const registry=registryOf(root);reason=pulledInstall(savedList(root,registry),registry,item.receipt)?.reason??reason;}catch{/* The registry was unset since. */}
   return offMessage(item,reason);
  });
 }
@@ -351,8 +361,8 @@ export function refusePulled(root:string,resolvedFrom:string,bundle:string){
  const items=allInstalled(resolvedFrom);if(!items.length)return;
  let registry:Registry,list:PulledList|undefined;try{registry=registryOf(root);list=savedList(root,registry);}catch{return;}
  const manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8')) as Manifest,used=new Set([manifest.plugin,...manifest.cross_plugin_dependencies?.map(item=>item.plugin)??[]]);
- for(const {receipt:{name,version,gallery}} of items){
-  const pulled=used.has(name)&&gallery.registry===registry.url&&pulledEntry(list,gallery.profile,version,gallery.fingerprint);
+ for(const {receipt} of items){
+  const {name,version,gallery}=receipt,pulled=used.has(name)&&pulledInstall(list,registry,receipt);
   if(pulled)throw new Error(`${gallery.profile} ${version} was pulled, so it doesn't start: ${visible(pulled.reason)}\nThis session was started with it. Once a fixed version is installed, reload the profile (--resume ID --reload)`);
  }
 }

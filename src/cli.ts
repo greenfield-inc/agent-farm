@@ -15,6 +15,7 @@ import {spawnSync} from 'node:child_process';
 import {loginCommand,loginPlan} from './mcp-auth.js';
 import {loadWorkspace,unloadWorkspace,loadedWorkspaces} from './user-workspaces.js';
 import {inspectProfile,listProfiles} from './inspect.js';
+import {visible} from './profile-powers.js';
 import {profilesJson,setProfileDisplay} from './profile-display.js';
 import {loadProfile,unloadProfile,loadedProfiles,globalSkills,globalSkillWarning,saveGlobalSkills} from './user-skills.js';
 import {configurationName,loadHostSettings} from './config.js';
@@ -272,7 +273,7 @@ try {
     else if (values.json) console.log(JSON.stringify(profilesJson(root),null,2));
     else {
       const profiles=listProfiles(root);
-      console.log(profiles.length ? profiles.map(p=>`${p.qualified}${variantLabel(p)} -> ${p.agent}${p.ambiguous?' [ambiguous bare name]':''} | plugin ${p.plugin??'local'} ${p.plugin_version??'-'} | ${p.harness} | ${p.model.name} ${p.model.reasoning ?? 'default'} | ${p.model.speed}`).join('\n') : 'No launch profiles found.');
+      console.log(profiles.length ? profiles.map(p=>visible(`${p.qualified}${variantLabel(p)} -> ${p.agent}${p.ambiguous?' [ambiguous bare name]':''} | plugin ${p.plugin??'local'} ${p.plugin_version??'-'} | ${p.harness} | ${p.model.name} ${p.model.reasoning ?? 'default'} | ${p.model.speed}`)).join('\n') : 'No launch profiles found.');
     }
     }
   } else if (['load','unload','loaded'].includes(positionals[0] ?? '')) {
