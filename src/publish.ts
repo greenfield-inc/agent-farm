@@ -9,13 +9,13 @@ import {openInBrowser} from './open.js';
 import {hash} from './runtime.js';
 import {checkPackage,storable} from './profile-check.js';
 import {compareVersions,encodePackage,fingerprint,readPluginFolder,versionPattern} from './profile-package.js';
-import {describePowers,visible,type Flag,type Powers,type Words} from './profile-powers.js';
+import {describePowers,visible,type Flag,type Power,type Powers,type Words} from './profile-powers.js';
 import {scanText,type Finding} from './profile-scan.js';
 
 const usage='Use: agent-farm publish SOURCE --registry URL --notes TEXT [--publisher NAME] [--version X.Y.Z] [--yes CODE], or agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL';
 const findingLines=(findings:Finding[])=>findings.map(item=>visible(`  ${item.file}:${item.line}  ${item.kind}: ${item.text}`)).join('\n');
 /** Text from the registry, safe to print. */
-const plain=(value:unknown)=>stripVTControlCharacters(String(value)).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,'');
+export const plain=(value:unknown)=>stripVTControlCharacters(String(value)).replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g,'');
 
 function localNames():string[]{
  const name=os.hostname().split('.')[0]!;
@@ -24,6 +24,9 @@ function localNames():string[]{
 
 function registryUrl(value:string|undefined):string{
  if(!value)throw new Error('--registry URL is required: there is no public registry yet');
+ return registryAddress(value);
+}
+export function registryAddress(value:string):string{
  const url=new URL(value);
  if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw new Error('The registry must use https');
  return url.origin;
@@ -67,8 +70,9 @@ class Registry{
 }
 
 const plainWords=(words:Words)=>words.map(word=>typeof word==='string'?word:word.theirs).join('');
-export const powerLines=(powers:Powers)=>describePowers(powers).map(({title,code,more,file})=>visible(`${plainWords(title)}${code?`: ${code}`:''}${more?`, ${plainWords(more)}`:''}${file?` (${file})`:''}`));
-const flagLines=(flags:Flag[])=>flags.map(flag=>`  ${flag.file}:${flag.line}  ${flag.kind}`).join('\n');
+export const powerLine=({title,code,more,file}:Power)=>visible(`${plainWords(title)}${code?`: ${code}`:''}${more?`, ${plainWords(more)}`:''}${file?` (${file})`:''}`);
+export const powerLines=(powers:Powers)=>describePowers(powers).map(powerLine);
+export const flagLines=(flags:Flag[])=>flags.map(flag=>`  ${flag.file}:${flag.line}  ${flag.kind}`).join('\n');
 
 /** The next version to publish: the one asked for, else plugin.yaml's when it is new, else a patch above the latest. */
 export function nextVersion(requested:string|undefined,current:string,published:string[]):string{

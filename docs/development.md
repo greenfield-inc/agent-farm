@@ -77,7 +77,8 @@ snapshots to `.agent-farm/snapshots/`, which are both gitignored.
 - `src/runtime.ts` is copied into every launch bundle as `runtime.mjs` and runs without the package installed. Import only `node:` builtins there.
 - `tests/*.test.mjs`: `node:test` suites that run against `dist/`.
 - `plugins/`: the bundled plugins that the npm package ships. See [RUNBOOK.md](../RUNBOOK.md#update-bundled-plugins) for how each one is updated.
-- `registry/`: the profile registry, a separate private package, so its dependencies never reach the CLI. It compiles the `src/profile-*.ts` checks it shares with `agent-farm publish`. See [registry/README.md](../registry/README.md).
+- `skills/merge-my-profile-update/`: the skill Agent Farm copies beside a profile update that clashes with the person's edits.
+- `registry/`: the profile registry, a separate private package, so its dependencies never reach the CLI. It compiles the `src/profile-*.ts` checks and signed-list reader it shares with the CLI. See [registry/README.md](../registry/README.md).
 - `examples/`: sample agents, skills, and a repository workspace.
 
 ## Scripts

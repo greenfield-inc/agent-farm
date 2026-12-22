@@ -289,6 +289,70 @@ export const commands: Command[] = [
     ],
   },
   {
+    name: 'install',
+    usage: 'agent-farm install @PUBLISHER/PROFILE[@X.Y.Z] [--accept FINGERPRINT]',
+    group: 'plugins',
+    description: 'Install a copy of a profile from the registry in settings.json. It stays as it is until you update it. Shows what it can do and asks first. With a version, installs that one, also to go back to it. See CONFIGURATION.md, Profiles from a registry.',
+    flags: [
+      {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm install @night-owls/night-shift'],
+  },
+  {
+    name: 'subscribe',
+    usage: 'agent-farm subscribe @PUBLISHER/PROFILE [--accept FINGERPRINT]',
+    group: 'plugins',
+    description: 'Install a profile from the registry and keep it up to date. An update installs itself once it has been live for a day, unless it can do more or changes what it runs; then it waits for you. Your edits are kept.',
+    flags: [
+      {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm subscribe @night-owls/night-shift'],
+  },
+  {
+    name: 'update',
+    usage: 'agent-farm update [@PUBLISHER/PROFILE] [--accept FINGERPRINT] [--merged]',
+    group: 'plugins',
+    description: 'Update one profile from the registry, or all of them, keeping your edits. If you and the publisher changed the same file, nothing changes and the files are named.',
+    flags: [
+      {name: 'accept', description: 'Accept what this exact version can do, given its fingerprint; for when there is no terminal to ask in', type: 'string'},
+      {name: 'merged', description: 'Finish an update whose clashing files were merged with the merge-my-profile-update skill', type: 'boolean'},
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm update'],
+  },
+  {
+    name: 'pin',
+    usage: 'agent-farm pin @PUBLISHER/PROFILE',
+    group: 'plugins',
+    description: 'Keep a profile from the registry at the version you have.',
+    flags: [
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm pin @night-owls/night-shift'],
+  },
+  {
+    name: 'unpin',
+    usage: 'agent-farm unpin @PUBLISHER/PROFILE',
+    group: 'plugins',
+    description: 'Let a pinned profile be updated again.',
+    flags: [
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm unpin @night-owls/night-shift'],
+  },
+  {
+    name: 'remove',
+    usage: 'agent-farm remove @PUBLISHER/PROFILE',
+    group: 'plugins',
+    description: 'Remove a profile that came from the registry. Files you edited are left in place and named.',
+    flags: [
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: '~/.config/agent-farm'},
+    ],
+    examples: ['agent-farm remove @night-owls/night-shift'],
+  },
+  {
     name: 'publish',
     usage: 'agent-farm publish SOURCE --registry URL --notes TEXT [options]\n       agent-farm publish --pull @PUBLISHER/PROFILE@X.Y.Z --reason TEXT --registry URL',
     group: 'plugins',

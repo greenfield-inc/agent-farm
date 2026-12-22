@@ -7,7 +7,7 @@ generated launch bundles, which read it at dispatch time. The bare
 `agent-farm` menu, `init`, and `doctor` always use `$HOME/.config/agent-farm`.
 
 ```text
-settings.json                  Host settings: telemetry, usage, provider, default_plugin, mcp
+settings.json                  Host settings: telemetry, usage, provider, default_plugin, mcp, registry
 profiles/
   planner.yaml                 CLI entry point with claude and codex variants
   implementer.yaml             CLI entry point: agent: implementer
@@ -101,6 +101,80 @@ If two plugins publish the same profile, use `plugin/profile` or set
 `default_plugin`. If globally loaded profiles select the same skill directory
 name, unload the current owner before loading the other plugin; see
 [Source files versus native output](#source-files-versus-native-output).
+
+### Profiles from a registry
+
+```sh
+agent-farm subscribe @night-owls/night-shift     # install, and keep up to date
+agent-farm install @night-owls/night-shift       # a copy that stays as it is
+agent-farm install @night-owls/night-shift@1.0.0 # one version, also to go back
+agent-farm update [@night-owls/night-shift]      # one profile, or all of them
+agent-farm pin @night-owls/night-shift           # stay at this version; unpin undoes it
+agent-farm remove @night-owls/night-shift
+```
+
+There is no public registry yet. To use your own, name it and the public key that
+signs its list of pulled versions in `settings.json`:
+
+```json
+{"registry": {"url": "https://gallery.example.com", "public_key": "-----BEGIN PUBLIC KEY-----\n…"}}
+```
+
+Get the key from whoever runs the registry, not from its website: it is what
+shows that the list is genuine even if the service is broken into.
+
+**What is checked.** Before anything is written, Agent Farm checks the download
+against the version's fingerprint, repeats the checks made at
+[publishing](#publishing), and checks the signature of the list of pulled
+versions. A wrong fingerprint, a bad signature, a list older than the last one
+seen, or a missing file stops it with nothing changed. There is no malware scan.
+
+**Accepting what it can do.** The first install shows every hook, command, script,
+server, website and skipped permission, read from the files themselves, and asks.
+So does an update that can do more, or that changes what the profile runs. Once a
+profile has a hook, command, script or server, every file that is new, changed or
+removed counts, because a command can use a file without naming it. Markdown, and
+the profile, agent and `plugin.yaml` files Agent Farm reads itself, count only when
+a command or script names them. So changes to Markdown otherwise install by
+themselves: instructions are what a profile is. The answer is No unless you
+choose Yes. Where there is no terminal to ask in, nothing changes, and it prints
+how to accept exactly that version, with `--accept` and its fingerprint. An agent
+must show you the list and wait for your yes; Agent Farm can't tell whether it
+did. This is separate from [approving a repository's workspace](#trust-and-review).
+
+**When it updates.** There is no background service. `agent-farm run`,
+`agent-farm snapshot create` and the menu check first, when a profile from the
+registry is installed:
+
+- The list of pulled versions, unless that was tried in the last 5 minutes. It
+  waits at most 1.5 seconds. `set global` and `load` do this too.
+- New versions of subscribed profiles, at most once a day, waiting at most about
+  3 seconds more. One installs itself only when it has been live for a day and
+  has nothing to accept, as above. Otherwise a line says it waits for you.
+
+A launch that uses an earlier [snapshot](#session-snapshots) checks the list but
+doesn't update. Offline, launches go on with what is installed. When the newest
+list is over 3 days old, each launch warns, and nothing updates by itself.
+
+**Your edits.** An update compares the published version you had, your files and
+the new version. A file only you changed, added or deleted stays that way. If you
+and the publisher changed the same file, nothing changes, the files are named, and
+`.plugins/merge-<name>/` in the config root holds both versions, your copies and
+the `merge-my-profile-update` skill. Ask your agent to follow it; it finishes with
+`agent-farm update @publisher/profile --merged`.
+
+**Pulled versions.** A version its publisher or the registry pulled is switched off
+at the next launch, before any of its hooks run, with the reason. Its skills are
+also unset if you set them with `set global` or `load`. No launch uses
+it, also from an earlier snapshot, and neither pinning nor a new registry address
+prevents that. A session
+that is already running isn't stopped. Your files stay where they are, and
+`update` or `install @publisher/profile@VERSION` moves them to another version.
+
+Files go in `plugins/<name>/`, with the published version in `.published.json`
+there. The receipt records the publisher, fingerprint, and whether it is
+subscribed or pinned. `.plugins/pulled.list` keeps the last list. An install or
+update that is interrupted is undone by the next command.
 
 ### Publishing
 

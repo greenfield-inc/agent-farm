@@ -125,7 +125,11 @@ These pages are for a browser and are not under `/v1`:
   signed stays on the list whatever the database says later. This holds only if,
   once deployed, the signer runs under its own identity, that identity alone can
   use the key and write `PULLED_STORE`, and the service can only read that store.
+  Run the signer at least once a day, even with nothing new to pull: computers warn,
+  and stop updating by themselves, when the newest list is over 3 days old. People put
+  the public half of the key in [their settings](../CONFIGURATION.md#profiles-from-a-registry);
+  for a key file, `openssl ec -in key.pem -pubout` prints it.
   Readers check the signature and refuse a list older than the last they saw
-  (`src/pulled.ts`).
+  (`../src/profile-pulled.ts`).
 
 Requests aren't rate-limited yet. Add that before the service goes online.
