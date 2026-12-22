@@ -4,30 +4,35 @@ import type {IncomingMessage,ServerResponse} from 'node:http';
 import type pg from 'pg';
 import {decodePackage} from '../../src/profile-package.js';
 import type {Flag,Powers} from '../../src/profile-powers.js';
+import {createGallery,galleryProblem} from './gallery.js';
 import type {GitHub} from './github.js';
 import {approvePage,messagePage,passkeysPage,type Html,type Release} from './pages.js';
 import {algorithms,challengeOf,checkNewPasskey,checkUse,readAnswer} from './passkeys.js';
 import {inTransaction,readJson,Refusal,secretHash,signedIn,startSignIn,storedProfile,updateCurrent,type Person} from './shared.js';
 import type {FileStore} from './store.js';
 
-/** The pages a publisher's member approves releases on. Only here, and only by a passkey, does a version become live. */
+/** Everything a browser opens: the gallery, and the pages a publisher's member approves releases on. Only on those, and only by a passkey, does a version become live. */
 export interface SiteServices{db:pg.Pool;files:FileStore;github:GitHub;publicUrl:string}
 
 const challengeMinutes=5,signInMinutes=10;
 const releasePath='/@([a-z][a-z0-9_-]{0,63})/([a-z][a-z0-9_-]{0,63})/(\\d+\\.\\d+\\.\\d+)$';
 const pagePath=new RegExp(`^/passkeys$|^/approve${releasePath}`);
+// Nothing is loaded from elsewhere, nothing inline runs, and no other site can frame the page.
+const policy="default-src 'none'; script-src 'self'; style-src 'self'; base-uri 'none'; frame-ancestors 'none'";
+const galleryHeaders={'content-security-policy':policy+"; img-src 'self'; form-action 'self'"};
 const headers={
- // Nothing is loaded from elsewhere, nothing inline runs, and no other site can frame the page.
- 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+ 'content-security-policy':policy+"; connect-src 'self'; form-action 'none'",
  'x-frame-options':'DENY','x-content-type-options':'nosniff','referrer-policy':'same-origin','cross-origin-opener-policy':'same-origin','cross-origin-resource-policy':'same-origin','cache-control':'no-store',
 };
-const asset=(name:string,type:string)=>({type,body:fs.readFileSync(new URL(`../../../public/${name}`,import.meta.url),'utf8')});
+const asset=(name:string,type:string)=>({type,body:fs.readFileSync(new URL(`../../../public/${name}`,import.meta.url))});
 const random=()=>randomBytes(32).toString('base64url');
 
 export function createSite({db,files,github,publicUrl}:SiteServices){
  const address=new URL(publicUrl),secure=address.protocol==='https:';
  if(address.origin!==publicUrl||!secure&&address.hostname!=='localhost')throw new Error('PUBLIC_URL must be https://HOST, or http://localhost:PORT on your computer, with nothing after it');
- const assets:Record<string,{type:string;body:string}>={'/page.css':asset('page.css','text/css'),'/page.js':asset('page.js','text/javascript')};
+ const assets:Record<string,{type:string;body:Buffer}>={'/page.css':asset('page.css','text/css'),'/page.js':asset('page.js','text/javascript'),'/copy.js':asset('copy.js','text/javascript'),'/farm.webp':asset('farm.webp','image/webp')};
+
+ const gallery=createGallery(db);
 
  // __Host- ties a cookie to exactly this host over https. Lax still sends it when the person follows a link here.
  const cookieName=(name:string)=>secure?`__Host-${name}`:name;
@@ -161,7 +166,7 @@ export function createSite({db,files,github,publicUrl}:SiteServices){
  }
 
  return async(request:IncomingMessage,response:ServerResponse):Promise<void>=>{
-  const send=(status:number,type:string,body:string,more:Record<string,string|string[]>={})=>{response.writeHead(status,{...headers,'content-type':`${type}; charset=utf-8`,...(request.complete?{}:{connection:'close'}),...more});response.end(body);};
+  const send=(status:number,type:string,body:string|Buffer,more:Record<string,string|string[]>={})=>{response.writeHead(status,{...headers,'content-type':type.startsWith('image/')?type:`${type}; charset=utf-8`,...(request.complete?{}:{connection:'close'}),...more});response.end(body);};
   const page=(status:number,body:Html,more={})=>send(status,'text/html',body.text,more);
   const redirect=(to:string,cookies:string[]=[])=>send(303,'text/plain','',{location:to,...(cookies.length?{'set-cookie':cookies}:{})});
   const problem=(error:unknown):[number,string]=>{if(error instanceof Refusal)return [error.status,error.message];console.error(error);return [500,'The registry had a problem. Try again.'];};
@@ -187,7 +192,10 @@ export function createSite({db,files,github,publicUrl}:SiteServices){
     const {token,expires}=await startSignIn(db,result.person,'browser');
     return redirect(to,[cookie('sign-in','',0),cookie('session',token,Math.floor((expires.getTime()-Date.now())/1000))]);
    }
-   if(!pagePath.test(url.pathname))throw new Refusal(404,'There is nothing here');
+   if(!pagePath.test(url.pathname)){
+    try{return page(200,await gallery(url),galleryHeaders);}
+    catch(error){const [status,message]=problem(error);return page(status,galleryProblem(status,message),galleryHeaders);}
+   }
    const current=await signIn(request);
    if(!current)return page(401,messagePage('Sign in to continue','Approving a release starts with your GitHub account. Your passkey comes after.',url.pathname));
    const passkeys=await passkeysOf(current.who.id),parts=pagePath.exec(url.pathname)!.slice(1);

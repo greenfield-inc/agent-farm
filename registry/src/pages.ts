@@ -6,7 +6,7 @@ import {describePowers,visible,type Flag,type Power,type Powers,type Words} from
 export class Html{constructor(readonly text:string){}}
 type Part=string|Html|Part[]|false|undefined;
 const render=(part:Part):string=>part instanceof Html?part.text:Array.isArray(part)?part.map(render).join(''):part?visible(part).replace(/[&<>"']/g,character=>`&#${character.charCodeAt(0)};`):'';
-const html=(strings:TemplateStringsArray,...parts:Part[])=>new Html(strings.reduce((text,string,index)=>text+render(parts[index-1])+string));
+export const html=(strings:TemplateStringsArray,...parts:Part[])=>new Html(strings.reduce((text,string,index)=>text+render(parts[index-1])+string));
 
 export interface Release{
  publisher:string;name:string;version:string;title:string;description:string;notes:string;fingerprint:string;status:'waiting'|'live'|'pulled';wasLive:boolean;uploadedBy:string;uploadedAt:Date;
@@ -27,16 +27,19 @@ const drawings={
  hook:html`<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>`,
  script:html`<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>`,
 };
-const icon=(name:keyof typeof drawings)=>html`<svg viewBox="0 0 24 24" aria-hidden="true">${drawings[name]}</svg>`;
+export const icon=(name:keyof typeof drawings)=>html`<svg viewBox="0 0 24 24" aria-hidden="true">${drawings[name]}</svg>`;
 const powerIcon=(kind:Power['kind'])=>icon(kind==='permission'?'warning':kind==='command'?'script':kind);
 
 const when=(date:Date)=>new Intl.DateTimeFormat('en-US',{dateStyle:'medium',timeStyle:'short',timeZone:'UTC'}).format(date)+' UTC';
 const count=(number:number,thing:string)=>`${number} ${thing}${number===1?'':'s'}`;
 
-const page=(title:string,body:Html,login?:string)=>html`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>${title} · Agent Farm</title><link rel="stylesheet" href="/page.css"><script type="module" src="/page.js"></script></head>
-<body><header><span class="mark">AGENT<br>FARM</span><span class="place">Releases</span>${login&&html`<a class="person" href="/passkeys">${icon('key')}${login}</a><button data-leave>Sign out</button>`}</header><main>${body}<p id="status" role="status"></p></main></body></html>
+const frame=(title:string,script:string,header:Html,body:Html)=>html`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark"><title>${title} · Agent Farm</title><link rel="stylesheet" href="/page.css"><script type="module" src="/${script}"></script></head>
+<body>${header}<main>${body}</main></body></html>
 `;
+const page=(title:string,body:Html,login?:string)=>frame(title,'page.js',html`<header><span class="mark">AGENT<br>FARM</span><span class="place">Releases</span>${login&&html`<a class="person" href="/passkeys">${icon('key')}${login}</a><button data-leave>Sign out</button>`}</header>`,html`${body}<p id="status" role="status"></p>`);
+/** The gallery's frame: open to everyone, so it knows nobody and has no buttons that change anything. */
+export const galleryPage=(title:string,body:Html,search='')=>frame(title,'copy.js',html`<header class="wide"><a class="mark" href="/" aria-label="Agent Farm gallery">AGENT<br>FARM</a><a class="place" href="/profiles">Profiles</a><form role="search" action="/profiles"><input type="search" name="q" value="${search}" maxlength="100" placeholder="Search profiles" aria-label="Search profiles"><button>Search</button></form></header>`,html`<div class="wide">${body}</div>`);
 
 /** A button that asks for the passkey. The browser sends back exactly what is in ask. */
 const passkeyButton=(label:string,ask:Record<string,string>,style='')=>html`<button class="${style}" data-ask="${JSON.stringify(ask)}">${icon('passkey')}${label}</button>`;
@@ -53,10 +56,11 @@ ${passkeys.length>0&&html`<section class="card"><h2>${count(passkeys.length,'pas
 
 // The profile's own words always sit in a box, so they can't pass for the page's.
 const words=(list:Words)=>list.map(word=>typeof word==='string'?word:html`<code>${word.theirs}</code>`);
-const powerList=(powers:Power[])=>html`<ul>${powers.map(({kind,title,code,more,file})=>html`<li>${powerIcon(kind)}<div><strong>${words(title)}</strong>${code&&html`<code>${code}</code>`}${(more||file)&&html`<p>${more&&words(more)}${more&&file&&', '}${file&&html`in <code>${file}</code>`}</p>`}</div></li>`)}</ul>`;
+export const powerList=(powers:Power[])=>html`<ul>${powers.map(({kind,title,code,more,file})=>html`<li>${powerIcon(kind)}<div><strong>${words(title)}</strong>${code&&html`<code>${code}</code>`}${(more||file)&&html`<p>${more&&words(more)}${more&&file&&', '}${file&&html`in <code>${file}</code>`}</p>`}</div></li>`)}</ul>`;
 const lines=(text:string)=>text.split('\n').map((line,index)=>html`${index>0&&html`<br>`}${line}`);
+export const flagsCard=(flags:Flag[])=>flags.length>0&&html`<section class="card flags"><h2>Look at these first · ${count(flags.length,'flag')}</h2><ul>${flags.map(flag=>html`<li>${icon('warning')}<div><strong>${flag.kind}</strong><code>${flag.file}:${String(flag.line)}</code></div></li>`)}</ul></section>`;
 /** Change notes, with all but the start folded away when they are long. */
-function notesOf(text:string):Html{
+export function notesOf(text:string):Html{
  const start=Array.from(text.split('\n').slice(0,8).join('\n')).slice(0,600).join(''),rest=text.slice(start.length);
  return html`<div class="theirs">${lines(start)}</div>${rest&&html`<details><summary>Show the other ${count(Array.from(rest).length,'character')}</summary><div class="theirs">${lines(rest)}</div></details>`}`;
 }
@@ -81,7 +85,7 @@ export function approvePage(login:string,release:Release,hasPasskey:boolean):Htm
 <p>${state}</p>
 ${waiting&&html`<div class="keys"><div class="done">${icon('done')}<div><strong>Key 1 · uploaded</strong><p>by ${release.uploadedBy}, checks passed</p></div></div><div class="next">${icon('passkey')}<div><strong>Key 2 · you, with your passkey</strong><p>proves it's you, not a stolen token</p></div></div></div>`}
 ${waiting&&older&&html`<p class="notice">${icon('warning')}<span>${live.version} is already live and is newer. If you approve ${version}, people still get ${live.version}.</span></p>`}
-${release.flags.length>0&&html`<section class="card flags"><h2>Look at these first · ${count(release.flags.length,'flag')}</h2><ul>${release.flags.map(flag=>html`<li>${icon('warning')}<div><strong>${flag.kind}</strong><code>${flag.file}:${String(flag.line)}</code></div></li>`)}</ul></section>`}
+${flagsCard(release.flags)}
 <section class="card"><h2>What it is</h2><dl><dt>Publisher</dt><dd>@${publisher}</dd><dt>Profile</dt><dd>${profile}</dd><dt>Version</dt><dd>${version}${live?older?`, older than ${live.version}, which is live`:`, after ${live.version}`:waiting?'. Nothing is live now':''}</dd><dt>Fingerprint</dt><dd><code>${release.fingerprint}</code></dd></dl></section>
 <section class="card"><h2>In the publisher's words</h2><dl><dt>Title</dt><dd class="theirs">${release.title}</dd>${release.description&&html`<dt>Description</dt><dd class="theirs">${release.description}</dd>`}<dt>Change notes</dt><dd>${notesOf(release.notes)}</dd></dl></section>
 <section class="card"><h2>${live?older?`Powers ${live.version} doesn't have`:`New powers since ${live.version}`:'What it can do'} · ${String(fresh.length)}</h2>${fresh.length?powerList(fresh):html`<p>${live?`Nothing new. It can do what ${live.version} can.`:'It adds no powers.'}</p>`}</section>

@@ -4,7 +4,7 @@ import {database} from './database.js';
 import {inTransaction} from './shared.js';
 
 /** The operator's command: it needs the database address, which only the operator and the service have. */
-const usage='Use: admin.js setup | add-member PUBLISHER GITHUB-ID LOGIN | remove-member PUBLISHER GITHUB-ID | add-admin GITHUB-ID LOGIN | remove-admin GITHUB-ID | reset-passkeys GITHUB-ID';
+const usage='Use: admin.js setup | add-member PUBLISHER GITHUB-ID LOGIN | remove-member PUBLISHER GITHUB-ID | add-admin GITHUB-ID LOGIN | remove-admin GITHUB-ID | reset-passkeys GITHUB-ID | feature @PUBLISHER/NAME | unfeature @PUBLISHER/NAME | verify PUBLISHER | unverify PUBLISHER';
 const [command,...args]=process.argv.slice(2),db=database();
 const githubId=(value:string|undefined)=>{if(!/^[1-9]\d{0,17}$/.test(value??''))throw new Error(usage);return value;};
 const addPerson=(id:string|undefined,login:string|undefined)=>{if(!login)throw new Error(usage);return db.query('INSERT INTO people (github_id, login) VALUES ($1, $2) ON CONFLICT DO NOTHING',[githubId(id),login]);};
@@ -24,6 +24,11 @@ try{
   await client.query('DELETE FROM passkeys WHERE person = $1',[args[0]]);await client.query('DELETE FROM sign_ins WHERE person = $1',[args[0]]);
   await client.query(`INSERT INTO history (person, action, detail) VALUES ($1, 'passkeys reset', 'by an operator')`,[args[0]]);
  });
+ else if((command==='feature'||command==='unfeature')&&args.length===1){
+  const {rowCount}=await db.query(`UPDATE profiles SET featured = $2 WHERE '@' || publisher || '/' || name = $1`,[args[0],command==='feature']);if(!rowCount)throw new Error(`There is no profile ${args[0]}`);
+ }else if((command==='verify'||command==='unverify')&&args.length===1){
+  const {rowCount}=await db.query('UPDATE publishers SET verified = $2 WHERE name = $1',[args[0],command==='verify']);if(!rowCount)throw new Error(`There is no publisher ${args[0]}`);
+ }
  else throw new Error(usage);
  console.log('Done.');
 }catch(error){console.error('error:',error instanceof Error?error.message:error);process.exitCode=1;}
