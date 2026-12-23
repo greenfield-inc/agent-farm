@@ -1,6 +1,6 @@
 import {domainToUnicode} from 'node:url';
 import {isScalar,LineCounter,parseDocument,visit} from 'yaml';
-import {agentSettings} from './compiler.js';
+import {agentSettings,variantNames} from './compiler.js';
 import {connections} from './connections.js';
 import type {Connection} from './runtime.js';
 import type {PackageFile} from './profile-package.js';
@@ -47,7 +47,7 @@ function serverPower({name,command,url,file,env,reads,signs_in}:Powers['servers'
  return {kind:'server',title:['Server ',{theirs:name}],code:[command,url].filter(Boolean).join(' '),file,...(more.length?{more:more.flatMap((words,index)=>index?[', ',...words]:words)}:{})};
 }
 export const describePowers=(powers:Powers):Power[]=>[
- ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:[`Runs ${harness} with permission prompts off`]})),
+ ...powers.permissions.skips_all.map((harness):Power=>({kind:'permission',title:(variantNames as readonly string[]).includes(harness)?[`Runs ${harness} with permission prompts off`]:['Runs ',{theirs:harness},' with permission prompts off']})),
  ...powers.permissions.tools.map((code):Power=>({kind:'permission',title:['Approves a tool in advance'],code})),
  ...powers.hooks.map(({event,command,file,when}):Power=>({kind:'hook',title:['Hook on ',{theirs:event}],code:command,...(when===undefined?{}:{more:['when ',{theirs:when}]}),file})),
  ...powers.commands.map(({command,file}):Power=>({kind:'command',title:['Runs when a skill loads'],code:command,file})),

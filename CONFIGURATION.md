@@ -171,6 +171,17 @@ prevents that. A session
 that is already running isn't stopped. Your files stay where they are, and
 `update` or `install @publisher/profile@VERSION` moves them to another version.
 
+**For programs.** `agent-farm installed --json` prints what is installed from the
+registry, without asking the registry: each profile's version, whether it is
+subscribed, pinned or switched off and why, the files you edited, and an update
+that waits. `install`, `subscribe` and `update` take `--preview --json`, which
+downloads and checks a version, prints what it can do, what is new and the text
+that changes, and installs nothing. Like the commands themselves, a preview first
+saves the newest list of pulled versions and switches off a pulled profile. Hidden
+characters are written out as codes; the profile's own words inside a title are
+marked as `{"theirs": …}`. `installed --json` leaves out a profile whose receipt
+can't be read, with a warning.
+
 Files go in `plugins/<name>/`, with the published version in `.published.json`
 there. The receipt records the publisher, fingerprint, and whether it is
 subscribed or pinned. `.plugins/pulled.list` keeps the last list. An install or

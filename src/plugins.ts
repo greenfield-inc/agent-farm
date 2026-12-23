@@ -6,13 +6,16 @@ import {configurationName,pluginIdentity} from './config.js';
 import {resolveProfile,variantSetFile} from './compiler.js';
 import {files,hash} from './runtime.js';
 import {readPhoto} from './svg.js';
+import type {Power} from './profile-powers.js';
 
 export const pluginSections=['profiles','agents','skills','instructions','references'];
 interface Plugin{name:string;version:string;cli_major:number;source?:{repository:string;commit:string};checksums?:Record<string,string>}
 /** The published version a profile from a registry was installed from, untouched, in its plugin folder. */
 export const publishedCopy='.published.json';
 /** Where a profile from a registry came from. fingerprint is the published version's. follows: it updates by itself. */
-export interface Gallery{registry:string;profile:string;fingerprint:string;follows:boolean;pinned?:true}
+/** An update that waits for the person: what is new in it, and the files it and they both changed. merged: only the powers are left to accept. */
+export interface Waiting{version:string;fingerprint:string;fresh:Power[];clashes:string[];merged?:true}
+export interface Gallery{registry:string;profile:string;fingerprint:string;follows:boolean;pinned?:true;updated?:{from:string;at:string};waiting?:Waiting}
 export interface Receipt{name:string;version:string;layout?:number;source?:unknown;checksums:Record<string,string>;gallery?:Gallery}
 
 function manifest(root:string):Plugin{

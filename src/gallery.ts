@@ -5,9 +5,9 @@ import {parseArgs} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {confirm} from '@clack/prompts';
 import {loadHostSettings} from './config.js';
-import {assertSafeTarget,offReceipt,publishedCopy,readReceipt,receiptPath,replacePlugin,uninstallPlugin,validatePlugin,withInstallLock,writeWhole,type Gallery,type Receipt} from './plugins.js';
+import {assertSafeTarget,offReceipt,publishedCopy,readReceipt,receiptPath,replacePlugin,uninstallPlugin,validatePlugin,withInstallLock,writeWhole,type Gallery,type Receipt,type Waiting} from './plugins.js';
 import {compareVersions,decodePackage,fingerprint,versionPattern,writePackage,type PackageFile} from './profile-package.js';
-import {describePowers,readPowers,visible,type Flag,type Power} from './profile-powers.js';
+import {describePowers,readPowers,visible,type Flag,type Power,type Words} from './profile-powers.js';
 import {readList,type PulledList} from './profile-pulled.js';
 import {checkUpload} from './profile-upload.js';
 import {flagLines,plain,powerLine,registryAddress} from './publish.js';
@@ -75,11 +75,11 @@ function installedFrom(root:string,name:string):Installed|undefined{
   if(!off)return undefined;
  }
 }
-function allInstalled(root:string):Installed[]{
+function receiptNames(root:string):string[]{
  const folder=path.join(root,'.plugins');if(!fs.existsSync(folder))return [];
- const names=new Set(fs.readdirSync(folder).flatMap(file=>/^([a-z][a-z0-9_-]*)\.(json|off)$/.exec(file)?.[1]??[]));
- return [...names].sort().flatMap(name=>installedFrom(root,name)??[]);
+ return [...new Set(fs.readdirSync(folder).flatMap(file=>/^([a-z][a-z0-9_-]*)\.(json|off)$/.exec(file)?.[1]??[]))].sort();
 }
+const allInstalled=(root:string):Installed[]=>receiptNames(root).flatMap(name=>installedFrom(root,name)??[]);
 
 interface Offer{version:string;fingerprint:string;live_at:number}
 async function offers(registry:Registry,profile:string,signal:AbortSignal):Promise<Offer[]>{
@@ -181,8 +181,8 @@ function resolved(root:string,name:string,clash:Clash,clashes:Merge['clashes']):
 }
 
 /** A change that waits for the person: nothing was changed, and the message says what to do. */
-class Waits extends Error{}
-interface Change{version?:string;follows?:boolean;accept?:string;merged?:boolean;command:string;automatic?:{signal:AbortSignal;deadline:number}}
+class Waits extends Error{constructor(message:string,readonly waiting?:Waiting){super(message);}}
+interface Change{preview?:(shown:Preview)=>void;version?:string;follows?:boolean;accept?:string;merged?:boolean;command:string;automatic?:{signal:AbortSignal;deadline:number}}
 const referencePattern=/^(@[a-z][a-z0-9_-]{0,63}\/([a-z][a-z0-9_-]{0,63}))(?:@(.+))?$/;
 function reference(text:string):{profile:string;name:string;version?:string}{
  const match=referencePattern.exec(text);if(!match||match[3]!==undefined&&!versionPattern.test(match[3]))throw new Error('Name a profile as @publisher/profile, or @publisher/profile@1.2.0');
@@ -196,7 +196,7 @@ function mine(root:string,text:string):Installed{
 }
 
 /** Asks the person. Without a terminal it stops and says how to accept exactly this version. */
-async function accept(label:string,{fresh,kept}:{fresh:Power[];kept:Power[]},flags:Flag[],offer:Offer,since:string|undefined,change:Change){
+async function accept(label:string,{fresh,kept}:{fresh:Power[];kept:Power[]},flags:Flag[],offer:Offer,since:string|undefined,change:Change,waiting:Waiting|undefined){
  if(change.accept!==undefined){if(change.accept!==offer.fingerprint)throw new Error(`Nothing was changed. --accept is for ${visible(change.accept)}, but ${label} is ${offer.fingerprint}`);return;}
  console.log([
   since?`${label} can do more on your computer than ${since}, or changes what it runs:`:`${label} can do this on your computer:`,...fresh.map(power=>'  '+powerLine(power)),
@@ -204,12 +204,30 @@ async function accept(label:string,{fresh,kept}:{fresh:Power[];kept:Power[]},fla
   ...(flags.length?['Look at these first:',visibleLines(flagLines(flags))]:[]),'No one has checked it for malware.',`Fingerprint: ${offer.fingerprint}`,'',
  ].join('\n'));
  if(process.stdin.isTTY&&process.stdout.isTTY){if(await confirm({message:`Let ${label} do this on your computer?`,initialValue:false})!==true)throw new Waits('Nothing was changed.');return;}
- throw new Waits(`Nothing was changed. A person has to accept this. If you are an agent, show them the list above and wait for their yes.\nTo accept exactly this version: ${change.command} --accept ${offer.fingerprint}`);
+ throw new Waits(`Nothing was changed. A person has to accept this. If you are an agent, show them the list above and wait for their yes.\nTo accept exactly this version: ${change.command} --accept ${offer.fingerprint}`,waiting);
 }
 const visibleLines=(text:string)=>text.split('\n').map(visible).join('\n');
 
+/** A profile's own text for another program to show, with what a person couldn't tell from it written out. */
+const shownPower=({title,more,code,file,kind}:Power):Power=>{
+ const words=(list:Words):Words=>list.map(word=>typeof word==='string'?word:{theirs:visible(word.theirs)});
+ return {kind,title:words(title),...(code?{code:visible(code)}:{}),...(more?{more:words(more)}:{}),...(file?{file:visible(file)}:{})};
+};
+/** Text of a file, unless it isn't text or is too long to read through. */
+function shownText(content:Buffer|undefined):string|undefined{
+ if(!content||content.length>100_000)return undefined;
+ try{return visibleLines(new TextDecoder('utf-8',{fatal:true}).decode(content));}catch{return undefined;}
+}
+/** What installing a version would do, for --preview --json. */
+interface Preview{schema:1;profile:string;version:string;fingerprint:string;from?:string;fresh:Power[];kept:Power[];flags:Flag[];clashes:string[];changes:Array<{file:string;change:'new'|'changed'|'removed';before?:string;after?:string}>}
+
+/** Remembers an update that waits, so a program can ask about it later (agent-farm installed --json). */
+async function changeProfile(...[root,registry,list,profile,name,change]:Parameters<typeof change_>):Promise<string|undefined>{
+ try{return await change_(root,registry,list,profile,name,change);}
+ catch(error){const item=error instanceof Waits&&error.waiting&&installedFrom(root,name);if(item)setGallery(root,item,{waiting:(error as Waits).waiting});throw error;}
+}
 /** Installs a profile, or moves an installed one to another version, keeping the person's edits. Returns what to tell them. */
-async function changeProfile(root:string,registry:Registry,list:PulledList,profile:string,name:string,change:Change):Promise<string|undefined>{
+async function change_(root:string,registry:Registry,list:PulledList,profile:string,name:string,change:Change):Promise<string|undefined>{
  const signal=change.automatic?.signal??AbortSignal.timeout(2*minute);
  // Read together, so another command can't change one between the two.
  const {item,old}=withInstallLock(root,()=>{const item=installedFrom(root,name);return {item,old:item?.receipt.gallery.profile===profile?publishedFiles(item):[]};},5000),from=item?.receipt;
@@ -225,11 +243,12 @@ async function changeProfile(root:string,registry:Registry,list:PulledList,profi
   const pulled=wanted&&pulledEntry(list,profile,wanted,'');
   throw new Error(pulled?`${profile} ${wanted} was pulled: ${visible(pulled.reason)}`:`${profile} has no live version${wanted?' '+wanted:''}`);
  }
- const label=`${profile} ${offer.version}`,gallery:Gallery={...from?.gallery,registry:registry.url,profile,fingerprint:offer.fingerprint,follows:change.follows??from?.gallery.follows??false};
+ const label=`${profile} ${offer.version}`,gallery:Gallery={...from?.gallery,registry:registry.url,profile,fingerprint:offer.fingerprint,follows:change.follows??from?.gallery.follows??false,waiting:undefined,...(item?{updated:{from:from!.version,at:new Date().toISOString()}}:{})};
  const how=gallery.pinned?'It is pinned to this version.':gallery.follows?'It updates by itself.':'It stays as it is until you update it.';
  // Only a version the person names can be older than what they have.
  if(item&&offer.version===from!.version&&offer.fingerprint!==from!.gallery.fingerprint)throw new Error(`The registry has other files for ${label} than the ones you installed, and a version never changes. Nothing was changed`);
- if(item&&(!wanted&&compareVersions(offer.version,from!.version)<0||offer.version===from!.version)){
+ if(item&&(!wanted&&compareVersions(offer.version,from!.version)<0||offer.version===from!.version)&&!(change.preview&&offer.version===from!.version)){
+  if(change.preview)throw new Error(`${profile} has nothing newer than ${from!.version}`);
   if(change.automatic)return;
   if(item.off)throw new Error(`${profile} ${from!.version} is switched off and there is no newer version yet. To go back to an older one: agent-farm install ${profile}@VERSION`);
   setGallery(root,item,{follows:gallery.follows});return `${profile} ${from!.version} is installed.${wanted?'':' There is nothing newer.'} ${how}`;
@@ -238,12 +257,24 @@ async function changeProfile(root:string,registry:Registry,list:PulledList,profi
 
  const bytes=await get(registry,`profiles/${profile}/versions/${offer.version}/download`,packageLimit,signal);
  const {files:next,flags}=await openPackage(bytes,name,offer,change.automatic?Math.max(1,change.automatic.deadline-Date.now()):20_000);
+ const before=new Map(old.map(file=>[file.path,file])),powers=comparePowers(next,old);
+ const newFlags=flags.filter(flag=>{const was=before.get(flag.file);return !was||!same(was,next.find(file=>file.path===flag.file)!);});
+ const waiting=(clashes:string[]=[]):Waiting=>({version:offer.version,fingerprint:offer.fingerprint,fresh:powers.fresh.map(shownPower),clashes:clashes.map(visible),...(clash?{merged:true}:{})});
+ if(change.preview){
+  const after=new Map(next.map(file=>[file.path,file])),clashes=item?[...merge(item.folder,old,next).clashes.keys()]:[];
+  change.preview({schema:1,profile,version:offer.version,fingerprint:offer.fingerprint,...(from?{from:from.version}:{}),fresh:powers.fresh.map(shownPower),kept:powers.kept.map(shownPower),flags:newFlags.map(flag=>({...flag,file:visible(flag.file)})),clashes:clashes.map(visible),
+   changes:[...new Set([...before.keys(),...after.keys()])].sort().flatMap(file=>{
+    const was=before.get(file),now=after.get(file);if(was&&now&&same(was,now))return [];
+    const old_text=shownText(was?.content),new_text=shownText(now?.content);
+    return [{file:visible(file),change:!was?'new' as const:now?'changed' as const:'removed' as const,...(old_text===undefined?{}:{before:old_text}),...(new_text===undefined?{}:{after:new_text})}];
+   })});return;
+ }
  const plan=()=>{
   const {writes,clashes}=item?merge(item.folder,old,next):{writes:new Map(next.map(file=>[file.path,file] as const)),clashes:new Map<string,string>()};
   if(!clashes.size)return writes;
   if(clash)return new Map([...writes,...resolved(root,name,clash,clashes)]);
   leaveClash(root,item!,offer,old,next,clashes);
-  throw new Waits(`${label} changes files you edited too: ${[...clashes.keys()].map(visible).join(', ')}. Nothing was changed; you still have ${from!.version}.\nAsk your agent: "Merge my profile update, following ${path.join(mergeFolder(root,name),'SKILL.md')}"`);
+  throw new Waits(`${label} changes files you edited too: ${[...clashes.keys()].map(visible).join(', ')}. Nothing was changed; you still have ${from!.version}.\nAsk your agent: "Merge my profile update, following ${path.join(mergeFolder(root,name),'SKILL.md')}"`,waiting([...clashes.keys()]));
  };
  // The person may take a while to answer, and another command may be quicker, so this is checked each time.
  const unchanged=<T>(work:()=>T)=>withInstallLock(root,()=>{
@@ -251,11 +282,9 @@ async function changeProfile(root:string,registry:Registry,list:PulledList,profi
   return work();
  },5000);
  unchanged(plan);
- const powers=comparePowers(next,old);
  if(!item||powers.fresh.length){
-  if(change.automatic)throw new Waits(`${label} is out and can do more than ${from!.version}, or changes what it runs, so it waits for you: agent-farm update ${profile}`);
-  const before=new Map(old.map(file=>[file.path,file]));
-  await accept(label,powers,flags.filter(flag=>{const was=before.get(flag.file);return !was||!same(was,next.find(file=>file.path===flag.file)!);}),offer,from?.version,change);
+  if(change.automatic)throw new Waits(`${label} is out and can do more than ${from!.version}, or changes what it runs, so it waits for you: agent-farm update ${profile}`,waiting());
+  await accept(label,powers,newFlags,offer,from?.version,change,item&&waiting());
  }
  return unchanged(()=>{
   const pulled=pulledEntry(savedList(root,registry),profile,offer.version,offer.fingerprint);if(pulled)throw new Error(`${label} was pulled: ${visible(pulled.reason)}`);
@@ -275,11 +304,28 @@ function setGallery(root:string,item:Installed,change:Partial<Gallery>){
  },5000);
 }
 
-export const galleryCommands=['install','subscribe','update','pin','unpin','remove'];
+/** What is installed from a registry, for a program to show. It reads only this computer, and leaves out a receipt it can't read. */
+function installedJson(root:string){
+ let registry:Registry|undefined,list:PulledList|undefined;try{registry=registryOf(root);list=savedList(root,registry);}catch{/* Not set, or no list yet. */}
+ return {schema:1,registry:registry?.url??null,profiles:receiptNames(root).flatMap(plugin=>{try{
+  const item=installedFrom(root,plugin);if(!item)return [];
+  if([item.receipt.version,item.receipt.gallery.profile,item.receipt.gallery.fingerprint].some(value=>typeof value!=='string'))throw new Error('it is incomplete');
+  const {name,version,gallery:{profile,fingerprint,follows,pinned,updated,waiting}}=item.receipt;let edited:string[]=[];
+  try{edited=publishedFiles(item).filter(file=>current(item.folder,file.path)!==hash(file.content)).map(file=>visible(file.path));}catch{/* An update says what is wrong with the saved copy. */}
+  const waits=waiting&&!pinned&&compareVersions(waiting.version,version)>0&&!pulledEntry(list,profile,waiting.version,waiting.fingerprint);
+  return [{name,profile,version,fingerprint,follows,pinned:pinned??false,edited,...(updated?{updated}:{}),...(item.off?{off:visible((registry&&pulledInstall(list,registry,item.receipt)?.reason)??'no reason is saved')}:{}),...(waits?{waiting:{...waiting,merge:path.join(mergeFolder(root,name),'SKILL.md')}}:{})}];
+ }catch(error){console.error(`Warning: the receipt of ${plugin} can't be read, so it is left out: ${visible((error as Error).message)}`);return [];}})};
+}
+
+export const galleryCommands=['installed','install','subscribe','update','pin','unpin','remove'];
 export async function galleryCommand(args:string[]){
- const {values,positionals:[command,text,...more]}=parseArgs({args,allowPositionals:true,strict:true,options:{'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},accept:{type:'string'},merged:{type:'boolean'}}});
+ const {values,positionals:[command,text,...more]}=parseArgs({args,allowPositionals:true,strict:true,options:{'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},accept:{type:'string'},merged:{type:'boolean'},preview:{type:'boolean'},json:{type:'boolean'}}});
  const root=path.resolve(values['config-root']!),changes=['install','subscribe','update'].includes(command!);
- if(more.length||!text&&command!=='update'||(values.accept!==undefined||values.merged)&&(!changes||!text)||values.merged&&command!=='update')throw new Error(`See agent-farm help ${command}`);
+ if(command==='installed'){
+  if(text||!values.json||values.preview||values.merged||values.accept!==undefined)throw new Error('Use: agent-farm installed --json');
+  console.log(JSON.stringify(installedJson(root),null,2));return;
+ }
+ if(more.length||!!values.preview!==!!values.json||values.preview&&(!changes||!text||values.accept!==undefined||values.merged)||!text&&command!=='update'||(values.accept!==undefined||values.merged)&&(!changes||!text)||values.merged&&command!=='update')throw new Error(`See agent-farm help ${command}`);
  if(!changes){
   const item=mine(root,text!),{profile}=item.receipt.gallery;
   if(command==='remove'){
@@ -289,12 +335,14 @@ export async function galleryCommand(args:string[]){
   setGallery(root,item,{pinned:command==='pin'?true:undefined});
   console.log(command==='pin'?`${profile} stays at ${item.receipt.version}. If that version is pulled it is still switched off.`:`${profile} is no longer pinned${item.receipt.gallery.follows?' and updates by itself again':''}.`);return;
  }
- const registry=registryOf(root);
+ const registry=registryOf(root),preview=values.preview?(shown:Preview)=>console.log(JSON.stringify(shown,null,2)):undefined;
  const list=await fetchList(root,registry,AbortSignal.timeout(minute));switchOff(root,registry,list);if(isOld(list))console.error(oldList(list));
  if(text&&command!=='update'){
   const {profile,name,version}=reference(text);if(version&&command==='subscribe')throw new Error('A subscription follows the newest version. For one version, use agent-farm install');
+  if(preview){await changeProfile(root,registry,list,profile,name,{version,preview,command:''});return;}
   console.log(await changeProfile(root,registry,list,profile,name,{version,follows:command==='subscribe',accept:values.accept,command:`agent-farm ${command} ${text}${rootFlag(root)}`}));return;
  }
+ if(preview){const {receipt:{name,gallery:{profile}}}=mine(root,text!);await changeProfile(root,registry,list,profile,name,{preview,command:''});return;}
  const items=text?[mine(root,text)]:allInstalled(root);if(!items.length)console.log('No profiles from a registry are installed.');
  for(const {receipt:{name,version,gallery:{profile,pinned}}} of items)try{
   console.log(pinned?`${profile} is pinned to ${version}. To update it: agent-farm unpin ${profile}`:await changeProfile(root,registry,list,profile,name,{accept:values.accept,merged:values.merged,command:`agent-farm update ${profile}${values.merged?' --merged':''}${rootFlag(root)}`}));

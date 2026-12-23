@@ -116,7 +116,7 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
   for(const item of installed){
     if(!item.plugin)continue;
     plugins[item.plugin]=item.version!;
-    const receipt=JSON.parse(fs.readFileSync(path.join(root,'.plugins',item.plugin+'.json'),'utf8')) as {checksums?:Record<string,string>;gallery?:unknown},listed=receipt.checksums??{};
+    const receipt=JSON.parse(fs.readFileSync(path.join(root,'.plugins',item.plugin+'.json'),'utf8')) as {checksums?:Record<string,string>;gallery?:object},listed=receipt.checksums??{};
     // OS metadata a receipt recorded is left out, as walk() leaves it out; a listed file deleted from the folder is
     // skipped rather than failing every launch (a name that needs it still fails to resolve, naming it).
     for(const relative of Object.keys(listed).sort()){
@@ -127,7 +127,7 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
     const added=unlisted(item.root,listed);
     for(const [relative,file] of added)sources.set(`plugins/${item.plugin}/${relative}`,file);
     if(added.size)warnings.push(`Snapshot includes ${added.size} ${added.size===1?'file':'files'} ${item.plugin}'s install receipt doesn't list: ${[...added.keys()].join(', ')} (added in place). ${added.size===1?'It is':'They are'} used as is; run Reload profile after editing a profile, so the change is checked.`);
-    written.set(`.plugins/${item.plugin}.json`,Buffer.from(JSON.stringify({name:item.plugin,version:item.version,layout:2,checksums:withUnlisted(listed,added),...(receipt.gallery?{gallery:receipt.gallery}:{})},null,2)+'\n'));
+    written.set(`.plugins/${item.plugin}.json`,Buffer.from(JSON.stringify({name:item.plugin,version:item.version,layout:2,checksums:withUnlisted(listed,added),...(receipt.gallery?{gallery:{...receipt.gallery,updated:undefined,waiting:undefined}}:{})},null,2)+'\n'));
   }
   const preferred=loadHostSettings(root).default_plugin;
   written.set('settings.json',Buffer.from(JSON.stringify(preferred?{default_plugin:preferred}:{},null,2)+'\n'));
