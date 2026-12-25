@@ -768,7 +768,9 @@ is an error, because the conversation belongs to the other harness, unless you
 add `--switch-profile` (below). If the
 session closed before anything was saved, Agent Farm starts a new conversation
 under the same ID. An ID Agent Farm did not record is passed to the harness as
-a native session ID. `--resume` works only for interactive launches, and it
+a native session ID. Codex picks its own conversation ID: a resume reopens the one the
+launch's telemetry names. Without telemetry it is the first one begun in the launch's
+folder since it started that no other launch's telemetry or record names. `--resume` works only for interactive launches, and it
 cannot be combined with native resume arguments such as `-- --continue`; those
 leave session identity to the harness.
 
@@ -927,8 +929,8 @@ Each directory contains:
 
 Each JSONL line is a standard OTLP JSON `ExportTraceServiceRequest`,
 `ExportLogsServiceRequest`, or `ExportMetricsServiceRequest`, suitable for later
-replay to the corresponding OTLP/HTTP endpoint. No remote export is performed by
-Agent Farm. Files use mode `0600` and session directories use `0700`.
+replay to the corresponding OTLP/HTTP endpoint. Agent Farm sends them nowhere unless
+the Session is [saved to a history service](#session-history). Files use mode `0600` and session directories use `0700`.
 
 Resources carry the harness, agent/profile, plugin/version, model, workspace,
 bundle, route, headless mode, OS username/UID, hostname, working directory,
@@ -1370,6 +1372,80 @@ before `import`.
 
 Claude Code deletes transcripts after `cleanupPeriodDays` (30 by default), so run
 `import` at least that often to keep history.
+
+## Session history
+
+A host such as Pane can save whole Sessions to a history service, where the members
+of an organization read and search them. It is off until a host lists a Session.
+
+```bash
+agent-farm history sign-in --service URL   # GitHub's code; keeps a token in history-sign-in.json (0600)
+agent-farm history sign-out
+agent-farm history send [--follow]         # sends what session-history.json lists
+agent-farm history again SESSION           # asks send to save a Session again that was deleted there
+```
+
+**What is saved** is what the host writes in `session-history.json` in the config
+root. It replaces the file whole (write beside it, then rename). A Session that isn't
+listed is not sent and gets no search; so is every Session when the file is missing or
+unreadable, and an entry with a mistake in it.
+
+```json
+{"sessions": [{
+  "id": "SESSION-ID", "organization": "acme", "name": "Pay button charges twice", "computer": "maya-laptop",
+  "directory": "/absolute/path/to/session-folder",
+  "started_at": "2026-11-12T10:00:00Z", "ended_at": null,
+  "agents": [
+    {"kind": "orchestrator", "name": "Lead", "launch": "LAUNCH-ID"},
+    {"kind": "worker", "name": "Fixer", "launch": "LAUNCH-ID", "transcripts": ["/absolute/path/to/conversation.jsonl"]}
+  ]}]}
+```
+
+- A listed Session is sent from its beginning. Removing it, changing its organization or
+  signing out stops sending at once, also in the middle of a request. What was saved
+  stays until someone deletes it at the service.
+- `launch` finds the agent's conversation, wherever it ran, and its telemetry. A launch
+  without a tab (`--exec`, a process child) is found through the launch that started it. One
+  with its own tab must be listed.
+- `transcripts` names conversations a launch can't tell: an ACP session, or one begun
+  inside a Claude tab with `/clear`.
+- Codex picks its own conversation IDs. A Codex conversation is sent when the launch's
+  telemetry names it (this covers `/new`, and a resume of one it named) and no launch outside
+  the Session has it too, or when the host names it in `transcripts`. Otherwise it is left out,
+  and `send` lists the launch under `left_out`.
+- Native subagents aren't sent on their own. Their results are in the conversation.
+
+**`send --follow`** runs until its standard input closes, so it ends with the program that
+started it. It sends conversations every 5 seconds, and files and telemetry every 30
+(every 5 until a Session is `saved`). No
+agent waits for it, and it runs at a low priority. It writes nothing to disk: it asks the
+service what it has and goes on from there. When the service can't be reached or refuses,
+it tries again later. A long past is sent at about 3 MB a second, so that running Sessions
+keep up. It prints a JSON line when a Session becomes `sending`, `saved` or
+`waiting` (with a `reason`). One Session that waits doesn't hold up the others. A Session with
+`ended_at` is looked at for a minute more, for its last words and telemetry. Without `--follow` it sends what there is and exits, with 1 if
+any Session is still waiting.
+
+**What is sent**: the agents' own transcripts, the launches' telemetry from the
+`telemetry.directory` in host settings (names the OS user, computer, folders and account;
+nothing if collection is off), and the files in the Session's folder. Left out are hidden
+files and folders, dependencies, build output, other repositories, files that are secrets
+by name (`*.pem`, `credentials.json`), links, files over 25 MiB, and files that are neither
+text nor a picture, PDF, sound, video or font. A line over 8 MiB becomes blanks.
+
+**Secrets are hidden before anything is sent, but this can miss some.** Hidden are private
+keys (PGP's too) up to 50,000 characters, common token formats, passwords in addresses, values
+given to names such as `password` or `API_KEY`, and the values in `.env` files of the Session's
+folder and its launches' folders, down to two folders below them. Those files are looked at again
+before each send. A secret in an unusual form, a picture or a PDF is sent as it is. Don't save a
+Session whose contents your organization must not see.
+
+**Search for agents**: a launch whose `PANE_SESSION_DIR` is a listed Session's `directory`
+gets three read-only tools on the `agent_farm_telemetry` server: `search_history`,
+`read_history_conversation` and `read_history_file`. Every call looks up the agent's own launch in
+`session-history.json` and asks only that organization; no argument names another. What comes
+back is marked as other people's text. An agent already running when its Session is first
+listed gets the tools when it is next started or resumed.
 
 ## Host provider target
 

@@ -107,6 +107,8 @@ try {
     await (await import('./telemetry-cli.js')).telemetryCommand(rawArgs);
   }else if(rawArgs[0]==='usage'){
     (await import('./usage-ledger.js')).usageCommand(rawArgs);
+  }else if(rawArgs[0]==='history'){
+    await (await import('./history-send.js')).historyCommand(rawArgs);
   }else if(rawArgs[0]==='publish'){
     await (await import('./publish.js')).publishCommand(rawArgs);
   }else if(galleryCommands.includes(rawArgs[0]!)){
