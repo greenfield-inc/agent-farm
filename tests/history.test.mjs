@@ -157,8 +157,9 @@ test('a Session that keeps failing does not hold up the others, and a closed con
  const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);
  f.claude(uuid(1),said('user','One'));for(const id of [2,3]){f.launch(uuid(id));f.claude(uuid(id),said('user','Live'));}
  const other=(id,launch,more={})=>f.session({id,agents:[{kind:'orchestrator',name:'Lead',launch:uuid(launch),...more}]});
+ // A folder can't be read as a transcript; Windows reads it as an empty one.
  f.service.state.trouble={'acme/pay':'close'};f.rule(f.session(),other('folder',2,{transcripts:[f.work]}),other('live',3));const sender=f.sender();await finish(sender);
- assert.deepEqual(f.texts(uuid(3),'acme/live'),['Live']);assert.deepEqual(f.told.map(line=>[line.session,line.state]),[['pay','waiting'],['folder','waiting'],['live','saved']]);assert.ok(!JSON.stringify(f.told).includes(f.base));
+ assert.deepEqual(f.texts(uuid(3),'acme/live'),['Live']);assert.deepEqual(f.told.map(line=>[line.session,line.state]),[['pay','waiting'],['folder',process.platform==='win32'?'saved':'waiting'],['live','saved']]);assert.ok(!JSON.stringify(f.told).includes(f.base));
  f.service.state.trouble={'acme/pay':[500,{error:'Down'}]};later=10_000;fs.appendFileSync(path.join(f.home,'.claude/projects/-work',uuid(3)+'.jsonl'),said('user','More'));await finish(sender);assert.equal(f.texts(uuid(3),'acme/live').length,2);
  f.service.state.trouble={};later=60_000;await finish(sender);assert.deepEqual(f.texts(uuid(1)),['One']);
 });
