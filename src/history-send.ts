@@ -34,11 +34,14 @@ class Stopped extends Error{}
 class Later extends Error{}
 
 const sizeOf=(file:string)=>{try{return fs.statSync(file).size;}catch{return 0;}};
+const isFolder=(file:string)=>{try{return fs.statSync(file).isDirectory();}catch{return false;}};
 const sameTime=(a:string|null|undefined,b:string|null|undefined)=>(a?Date.parse(a):null)===(b?Date.parse(b):null);
 
 /** The next whole lines of an append-only file, or nothing until a line is finished. A line too long to send becomes
  *  blanks of the same length, so hiding secrets never works on half a line. */
 export function readPiece(file:string,offset:number,limit=pieceLimit):Buffer|undefined{
+ // Windows would read a folder as an empty file.
+ if(isFolder(file))throw Object.assign(new Error('This is a folder'),{code:'EISDIR'});
  let descriptor:number;try{descriptor=fs.openSync(file,'r');}catch{return undefined;}
  try{
   const before=Buffer.alloc(1),size=Math.min(limit,fs.fstatSync(descriptor).size-offset);if(size<=0)return undefined;
