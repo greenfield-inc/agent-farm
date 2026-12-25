@@ -29,6 +29,8 @@ const rules:Array<{kind:Finding['kind'];pattern:RegExp;allowed?:(match:RegExpMat
  {kind:'email',pattern:/(?<![\w.%+-])[\w.%+-]{1,64}@((?:[A-Za-z0-9-]{1,63}\.){1,8}[A-Za-z]{2,24})\b/g,allowed:match=>/^(git|noreply|no-reply)@/i.test(match[0])||/(^|\.)example\.(com|org|net)$|\.(example|test|invalid)$/i.test(match[1]!)},
 ];
 
+export const secretRules=rules.filter(rule=>rule.kind==='secret');
+
 /** The line an offset is on. Cheap for offsets asked in order, however many there are. */
 export function lineAt(text:string):(offset:number)=>number{
  const after=(from:number)=>{const at=text.indexOf('\n',from);return at<0?Infinity:at;};

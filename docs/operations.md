@@ -114,5 +114,6 @@ behavior, see [CONFIGURATION.md](../CONFIGURATION.md#plugins).
 Configuration validation does not prove that a model is available, that MCP
 servers are reachable, or that every selected skill runs successfully.
 Subscription rotation, automatic cross-harness handoffs, and hosted daemon
-orchestration are not implemented. Telemetry is local only; there is no remote
-exporter.
+orchestration are not implemented. There is no remote telemetry
+exporter; telemetry leaves the computer only with a
+[saved Session](../CONFIGURATION.md#session-history).

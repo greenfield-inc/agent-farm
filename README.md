@@ -206,7 +206,8 @@ agent-farm run greenfield/implementer --explain   # show the resolved launch wit
 ```
 
 Sessions record local OpenTelemetry data under
-`~/.local/state/agent-farm/telemetry/`; nothing is sent anywhere. Conversation
+`~/.local/state/agent-farm/telemetry/`; nothing is sent anywhere unless
+a host saves the Session to a [history service](CONFIGURATION.md#session-history). Conversation
 text is recorded only if you set `telemetry.capture_content: true`. To route
 third-party models through a gateway such as OpenRouter, use
 `agent-farm provider set` ([details](CONFIGURATION.md#host-provider-target)).

@@ -26,20 +26,21 @@ function registryUrl(value:string|undefined):string{
  if(!value)throw new Error('--registry URL is required: there is no public registry yet');
  return registryAddress(value);
 }
-export function registryAddress(value:string):string{
+export function registryAddress(value:string,service='registry'):string{
  const url=new URL(value);
- if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw new Error('The registry must use https');
+ if(url.protocol!=='https:'&&!(url.protocol==='http:'&&['127.0.0.1','localhost','[::1]'].includes(url.hostname)))throw new Error(`The ${service} must use https`);
  return url.origin;
 }
 
 interface SignIn{registry:string;token:string;expires_at:string}
-class Registry{
+/** A service signed in to with GitHub's code: the profile registry, or a Session history service. */
+export class Registry{
  private signIn:SignIn|undefined;
- constructor(private readonly url:string,private readonly file:string){
+ constructor(private readonly url:string,private readonly file:string,private readonly service='registry'){
   if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8')) as SignIn;if(saved.registry===url&&Date.parse(saved.expires_at)>Date.now()+60_000)this.signIn=saved;}
  }
  private async request(method:string,route:string,body?:unknown){
-  const response=await fetch(this.url+'/v1/'+route,{method,redirect:'error',headers:{...(this.signIn?{authorization:'Bearer '+this.signIn.token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}).catch(error=>{throw new Error(`Can't reach the registry at ${this.url}: ${(error.cause??error).message}`);});
+  const response=await fetch(this.url+'/v1/'+route,{method,redirect:'error',headers:{...(this.signIn?{authorization:'Bearer '+this.signIn.token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}).catch(error=>{throw new Error(`Can't reach the ${this.service} at ${this.url}: ${(error.cause??error).message}`);});
   const value=await response.json().catch(()=>({})) as Record<string,any>;
   return {status:response.status,value};
  }
@@ -49,7 +50,7 @@ class Registry{
   let result=await this.request(method,route,body);
   if(result.status===401){this.signIn=undefined;await this.start();result=await this.request(method,route,body);}
   if(result.status===404&&missing)return missing;
-  if(result.status>=400)throw new Error(plain(result.value.error??`The registry answered ${result.status}`)+(Array.isArray(result.value.findings)?'\n'+plain(findingLines(result.value.findings)):''));
+  if(result.status>=400)throw new Error(plain(result.value.error??`The ${this.service} answered ${result.status}`)+(Array.isArray(result.value.findings)?'\n'+plain(findingLines(result.value.findings)):''));
   return result.value;
  }
  private async start(){
