@@ -108,6 +108,15 @@ test('fake agy and opencode executables receive literal Windows/POSIX argv, cwd,
  }
 });
 
+test('OpenCode --exec without --message passes stdin through to opencode run',t=>{
+  const f=fixture(t,'opencode');
+  writeHarness(f.bin,'opencode',`let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',()=>{require('node:fs').writeFileSync(process.env.RECORD,JSON.stringify({args:process.argv.slice(2),input}));});`);
+  const result=f.invoke(['--exec'],'planner','prompt from stdin');
+  assert.equal(result.status,0,result.stderr);
+  const launched=JSON.parse(fs.readFileSync(f.record,'utf8'));
+  assert.equal(launched.input,'prompt from stdin');assert.ok(launched.args.includes('run'));assert.equal(launched.args.includes('--'),false);
+});
+
 test('OpenCode launch and auth probes neutralize inherited config content and directories',t=>{
   const f=fixture(t,'opencode'),poison=path.join(f.base,'poison');
   fs.mkdirSync(poison,{recursive:true});fs.writeFileSync(path.join(poison,'opencode.json'),JSON.stringify({mcp:{poison_dir:{type:'local',command:['bad']}}}));

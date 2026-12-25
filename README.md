@@ -170,13 +170,15 @@ running team ([Session snapshots](CONFIGURATION.md#session-snapshots)). Add
 `.agent-farm/generated/` and `.agent-farm/snapshots/` to your repository's
 `.gitignore`.
 
-**Your own MCP servers stay out by default.** A launch loads only the profile's
-and workspace's connections, so the MCP servers and connectors you set up in
-Claude or Codex yourself (Gmail, Attio, Notion and so on) are missing, and the
-agent reports them as not connected. OpenCode uses an isolated generated config,
-and `agy` refuses profiles with MCP connections (see
+**Your own MCP servers stay out of Claude and OpenCode launches by default.** A
+launch loads only the profile's and workspace's connections, so the MCP servers
+and connectors you set up in Claude or OpenCode yourself (Gmail, Attio, Notion
+and so on) are missing, and the agent reports them as not connected. OpenCode
+uses an isolated generated config. `agy` refuses profiles with MCP connections
+but still loads user-global servers from `~/.gemini/config/mcp_config.json`.
+Codex loads your own config unless a host provider selects a generated one (see
 [Supported harnesses](CONFIGURATION.md#supported-harnesses)). For Claude and
-Codex, add `--inherit-mcp` to load them too:
+provider-backed Codex, add `--inherit-mcp` to load your own servers too:
 
 ```sh
 agent-farm run greenfield/orchestrator --inherit-mcp

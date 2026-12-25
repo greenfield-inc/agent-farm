@@ -289,10 +289,12 @@ launches put it in their generated agent config, and `--exec` also passes
 denied) and `--pure` (no external plugins).
 
 An interactive launch runs `opencode … --agent agent-farm`, using `--prompt MSG`
-for `--message`. `--exec` runs `opencode run --format json … -- MSG`. The selected
-agent is a primary OpenCode agent holding the resolved instructions and
-`LAUNCH CONTEXT`. Compilation writes a base `<route>/opencode.json`; each launch
-derives its final config, including model overrides and launch arguments, at
+for `--message`. `--exec` runs `opencode run --format json …`, passing `-- MSG`
+when `--message` is present and otherwise leaving the prompt on stdin for
+`opencode run` to read. The selected agent is a primary OpenCode agent holding
+the resolved instructions and `LAUNCH CONTEXT`. Compilation writes a base
+`<route>/opencode.json`; each launch derives its final config, including model
+overrides and launch arguments, at
 `~/.cache/agent-farm/opencode/<content-hash>.json` and selects it with
 `OPENCODE_CONFIG`. Explaining a launch writes no config file.
 
