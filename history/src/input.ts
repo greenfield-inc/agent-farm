@@ -9,8 +9,16 @@ export const longestText=100_000;
 /** Text the database can hold. The first two control characters mark matches in a search answer. */
 export const clean=(value:string)=>value.replace(/[\0-\x02]|\p{Surrogate}/gu,'\uFFFD');
 
-export async function readBytes(request:IncomingMessage,limit:number):Promise<Buffer>{
- const body=await readBody(request,limit),encoding=request.headers['content-encoding'];
+/** Gives up on a body that takes too long. Answering then closes the connection. */
+export async function inTime<T>(body:Promise<T>,milliseconds:number):Promise<T>{
+ let timer:NodeJS.Timeout|undefined;
+ try{return await Promise.race([body,new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Refusal(408,'The upload took too long')),milliseconds);})]);}
+ finally{clearTimeout(timer);}
+}
+/** The most memory a body can need, known before it is read: a gzipped one may unpack to the limit. */
+export const mostBytes=({headers}:IncomingMessage,limit:number)=>headers['content-encoding']===undefined&&headers['content-length']!==undefined?Math.min(Number(headers['content-length']),limit):limit;
+export async function readBytes(request:IncomingMessage,limit:number,milliseconds:number):Promise<Buffer>{
+ const body=await inTime(readBody(request,limit),milliseconds),encoding=request.headers['content-encoding'];
  if(encoding===undefined)return body;
  if(encoding!=='gzip')throw new Refusal(415,'Only gzip is accepted as content-encoding');
  return promisify(gunzip)(body,{maxOutputLength:limit}).catch(error=>{throw error.code==='ERR_BUFFER_TOO_LARGE'?new Refusal(413,'The upload is too large'):new Refusal(400,'The body is not valid gzip');});

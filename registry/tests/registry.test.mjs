@@ -425,6 +425,13 @@ test('nothing for development works once deployed',async()=>{
  process.env.K_SERVICE='registry';try{assert.throws(()=>github('client-id','client-secret','http://127.0.0.1:1'),/development only/);}finally{delete process.env.K_SERVICE;}
 });
 
+test('a Cloud Storage request that gets no answer is given up',async()=>{
+ const silent=http.createServer(()=>{}),address=await listen(silent),store=cloudStore('bucket',(_url,init={})=>fetch(address,init),200);
+ const late=new Promise(resolve=>setTimeout(()=>resolve('still waiting'),2000));
+ try{for(const work of [store.put('a',Buffer.from('x')),store.get('a'),store.removeFolder('a')])assert.equal(await Promise.race([work.catch(error=>error.name),late]),'TimeoutError');}
+ finally{silent.closeAllConnections();silent.close();}
+});
+
 test('Cloud Storage and Google\'s key service are called as documented',async()=>{
  const objects=new Map(),request=async(address,init={})=>{
   const target=new URL(address);

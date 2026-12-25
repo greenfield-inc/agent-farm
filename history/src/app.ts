@@ -4,12 +4,13 @@ import {readJson,Refusal} from '../../registry/src/common.js';
 import type {GitHub} from '../../registry/src/github.js';
 import {deployed} from '../../registry/src/google.js';
 import type {FileStore} from '../../registry/src/store.js';
-import {createLimits,membership,signedIn,startSignIn,type Person} from './access.js';
-import {filePath,parseFields,readBytes,whole} from './input.js';
+import {createLimits,createRoom,membership,signedIn,startSignIn,type Person} from './access.js';
+import {filePath,inTime,mostBytes,parseFields,readBytes,whole} from './input.js';
 import {createReading} from './reading.js';
 import {createSending} from './sending.js';
 
-export interface Services{db:pg.Pool;files:FileStore;github:GitHub}
+/** Sending has its own connections, since it holds one while the file store works: reading and signing in never wait for that. */
+export interface Services{db:pg.Pool;sendingDb:pg.Pool;files:FileStore;github:GitHub;limits?:{bodyTime?:number;held?:number}}
 interface Answer{status?:number;body:unknown;headers?:Record<string,string>}
 interface Asked{request:IncomingMessage;query:URLSearchParams;who:Person;admin:boolean;organization:string;parts:string[];bytes:(limit:number)=>Promise<Buffer>}
 
@@ -17,8 +18,8 @@ const mebibyte=1024*1024,pieceLimit=8*mebibyte,fileLimit=25*mebibyte;
 const id='([A-Za-z0-9][A-Za-z0-9._-]{0,127})',session=`sessions/${id}`;
 
 /** The requests in ../CONTRACT.md. */
-export function createApp({db,files,github}:Services):RequestListener{
- const sending=createSending(db,files),reading=createReading(db),limit=createLimits();
+export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,held=256*mebibyte}={}}:Services):RequestListener{
+ const room=createRoom(held),sending=createSending(sendingDb,files),reading=createReading(db),limit=createLimits();
  const fields=async({bytes}:Asked)=>parseFields(await bytes(pieceLimit));
 
  /** Requests about one organization. Each runs only for a member of it. */
@@ -53,7 +54,7 @@ export function createApp({db,files,github}:Services):RequestListener{
 
  async function signIn(request:IncomingMessage,route:string):Promise<Answer>{
   if(route==='sign-in')return {body:await github.begin()};
-  const {device_code}=await readJson(request);if(typeof device_code!=='string')throw new Refusal(400,'device_code is required');
+  const {device_code}=await inTime(readJson(request),bodyTime);if(typeof device_code!=='string')throw new Refusal(400,'device_code is required');
   const result=await github.finish(device_code);
   if('pending' in result)return {status:202,body:{interval:result.pending}};
   if('refused' in result)throw new Refusal(400,result.refused);
@@ -73,8 +74,13 @@ export function createApp({db,files,github}:Services):RequestListener{
   for(const {method:wanted,pattern,handler} of patterns){
    const match=wanted===method?pattern.exec(route):null;if(!match)continue;
    const organization=match[1]!,{admin}=await membership(db,who,organization);
-   const bytes=async(most:number)=>{const body=await readBytes(request,most);limit(`bytes ${who.id}`,body.length,256*mebibyte);return body;};
-   return handler({request,query:url.searchParams,who,admin,organization,parts:match.slice(2),bytes});
+   return room(hold=>handler({request,query:url.searchParams,who,admin,organization,parts:match.slice(2),async bytes(most){
+    hold(mostBytes(request,most));
+    const body=await readBytes(request,most,bodyTime);hold(body.length);limit(`bytes ${who.id}`,body.length,256*mebibyte);
+    // Access may have ended while the body was on its way.
+    await membership(db,await signedIn(db,token),organization);
+    return body;
+   }}));
   }
   throw new Refusal(404,'Not found');
  }

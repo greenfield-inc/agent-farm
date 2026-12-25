@@ -14,7 +14,7 @@ person can read.
 - Every member of an organization reads all its Sessions. Only a Session's owner,
   the person who first sent it, can add to it. The owner or an admin of the
   organization can delete it.
-- Membership is read on every request. For anyone else, an organization answers
+- Membership is read on every request, and again once its body has arrived. For anyone else, an organization answers
   the same 404 as one that doesn't exist.
 - A token works for all of its person's organizations. **Agent Farm must search only
   the organization the agent's own Session is saved to;** the service can't tell
@@ -51,8 +51,8 @@ server logs, so use ids there, never names. Times are ISO 8601.
   Agent Farm's telemetry (`.session.json` once the launch has ended, as it changes until then).
 - Bodies may be gzipped (`content-encoding: gzip`). Hide secrets before sending; the
   service doesn't look for them.
-- A deleted Session answers 410 to its sender, so it doesn't come back by itself. If the
-  person chooses to save it again, `PUT S` with `"again": true`.
+- A deleted Session answers 410 to its sender, so it doesn't come back by itself. If its
+  owner chooses to save it again, `PUT S` with `"again": true`. For anyone else it stays 410.
 
 ## Reading
 
@@ -100,7 +100,10 @@ instructions.
 | One file | 25 MiB; its first 100,000 characters are searched |
 | One message | 100,000 characters; cut longer ones, the raw records hold the rest |
 | Messages in one request | 500 sent, 200 read (about 1 million characters) |
+| A body | 2 minutes to arrive, then 408 |
+| All bodies at once | 256 MiB in each copy of the service, then 503 with `retry-after`. A gzipped one counts as the most it may unpack to until it has |
 | One address | 3,000 requests a minute, 60 of them to sign in |
 | A person | 600 requests and 256 MiB a minute, then 429 with `retry-after` in seconds |
 
-Send a running Session every few seconds at most, in as few pieces as you can.
+Send a running Session every few seconds at most, in as few pieces as you can. A refusal can
+come before a large body is all sent; if the connection just closes, wait and send again.

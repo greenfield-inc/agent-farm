@@ -58,6 +58,10 @@ People are added by GitHub's permanent account number, since a login can change 
 
 - **Deleting for good** also needs the bucket's soft delete and object versioning off. Database
   backups still hold a deleted Session until they expire, so keep them for a short, stated time.
+- **Size.** Each copy of the service opens up to 20 database connections: 10 for reading and 10
+  for sending. It takes in up to 256 MiB of bodies at once; full of 25 MiB files it
+  peaked near 700 MB of memory in a trial, so give it at least 1 GB.
+  A request to the bucket is given up after 15 seconds.
 - **Rates** are counted in each copy of the service on its own. The sender's address is read
   as Cloud Run gives it, without a load balancer in front.
 - **Logs** never hold conversation text, file names, searches or tokens. An error is logged

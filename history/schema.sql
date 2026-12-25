@@ -45,10 +45,12 @@ CREATE TABLE sessions (
 );
 CREATE INDEX ON sessions (organization, started_at, id);
 CREATE INDEX ON sessions USING gin (search);
--- Only the id is kept, so that a computer still sending doesn't bring a deleted Session back.
+-- Only the id and the owner are kept: a computer still sending doesn't bring a deleted Session back, and only its
+-- owner can save it again.
 CREATE TABLE deleted_sessions (
   organization text NOT NULL REFERENCES organizations,
   id text NOT NULL,
+  owner bigint NOT NULL REFERENCES people,
   PRIMARY KEY (organization, id)
 );
 CREATE TABLE conversations (
@@ -81,6 +83,7 @@ CREATE TABLE files (
   session uuid NOT NULL REFERENCES sessions ON DELETE CASCADE,
   path text NOT NULL,
   size integer NOT NULL,
+  -- Empty while a newer copy is being stored: until that has worked, no copy counts as already saved.
   sha256 text NOT NULL,
   -- The start of the file, for search. Empty when it isn't text.
   text text NOT NULL,

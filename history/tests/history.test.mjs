@@ -20,21 +20,22 @@ const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-history-'))),stored=path.join(base,'files');
 // Acme: Maya (member), Omar (member), Ada (admin). Globex: Gus (admin). Nobody is in both.
 const maya=[101,'maya-example'],omar=[102,'omar-example'],ada=[103,'ada-example'],gus=[104,'gus-example'];
-let db,postgres,service,hub,url,env;
+let db,sendingDb,postgres,service,hub,hubUrl,url,env;
 const admin=(...args)=>execute(process.execPath,[here('../dist/history/src/admin.js'),...args.map(String)],{env});
 const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(`http://127.0.0.1:${server.address().port}`)));
 const storedFiles=()=>fs.existsSync(stored)?fs.readdirSync(stored,{recursive:true,withFileTypes:true}).filter(item=>item.isFile()).length:0;
+const close=()=>{service?.close();service?.closeAllConnections();};
+async function serve(more={}){close();service=http.createServer(createApp({db,sendingDb,files:localStore(stored),github:github('client-id','',hubUrl),...more}));url=await listen(service);}
 
 before(async()=>{
  const {address,stop}=await startPostgres(base,'history');postgres=stop;env={PATH:process.env.PATH,HOME:base,DATABASE_URL:address};
- await admin('setup');db=new pg.Pool({connectionString:address});db.on('error',()=>{});hub=fakeGitHub();
+ await admin('setup');[db,sendingDb]=[0,1].map(()=>new pg.Pool({connectionString:address}).on('error',()=>{}));hub=fakeGitHub();hubUrl=await listen(hub.server);
 });
-after(async()=>{service?.close();hub?.server.close();await db?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
+after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
  await db.query('TRUNCATE people, organizations CASCADE');fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
  for(const args of [['add-member','acme',...maya],['add-member','acme',...omar],['add-admin','acme',...ada],['add-admin','globex',...gus]])await admin(...args);
- const hubUrl=hub.server.listening?`http://127.0.0.1:${hub.server.address().port}`:await listen(hub.server);
- service?.close();service=http.createServer(createApp({db,files:localStore(stored),github:github('client-id','',hubUrl)}));url=await listen(service);
+ await serve();
 });
 
 async function call(method,route,{token,body,headers={}}={}){
@@ -43,6 +44,15 @@ async function call(method,route,{token,body,headers={}}={}){
 }
 async function signIn([id,login],two_factor_authentication=true){hub.state.person={id,login,name:null,two_factor_authentication};return call('POST','sign-in/token',{body:{device_code:'device-1'}});}
 const as=async who=>{const {token}=(await signIn(who)).value;assert.ok(token);return (method,route,body,headers)=>call(method,route,{token,body,headers});};
+/** A request whose body arrives in two parts, the second when `finish` is called. */
+async function slowly(who,method,route,body,headers={}){
+ const {token}=who?(await signIn(who)).value:{},bytes=Buffer.isBuffer(body)?body:Buffer.from(JSON.stringify(body));
+ const request=http.request(`${url}/v1/${route}`,{method,headers:{...(token?{authorization:'Bearer '+token}:{}),'content-length':bytes.length,...headers}});
+ const done=new Promise(resolve=>{request.on('error',()=>resolve({status:0}));request.on('response',async response=>{let text='';try{for await(const part of response)text+=part;}catch{/* closed early */}resolve({status:response.statusCode,text});});});
+ request.write(bytes.subarray(0,1));await new Promise(resolve=>setTimeout(resolve,100));
+ return {done,finish(){request.end(bytes.subarray(1));return done;}};
+}
+const within=(promise,milliseconds)=>Promise.race([promise,new Promise(resolve=>setTimeout(()=>resolve({status:'no answer'}),milliseconds))]);
 const at='2026-11-12T10:00:00.000Z',facts=(more={})=>({name:'Pay button charges twice',computer:'maya-laptop',agent:'claude',model:'example-model',started_at:at,ended_at:null,...more});
 const say=(...texts)=>texts.map((text,index)=>({role:index%2?'assistant':'user',at,text}));
 const S='organizations/acme/sessions/pay';
@@ -210,4 +220,57 @@ test('a failure tells the log nothing private and leaves nothing half done',asyn
   fs.chmodSync(stored,0o700);fs.chmodSync(path.join(stored,folder),0o700);assert.equal((await mine('DELETE',S)).status,200);assert.equal(storedFiles(),0);
  }finally{console.error=log;}
  assert.equal(lines.length,2);assert.match(lines[0],/23514[\s\S]*at /);assert.doesNotMatch(lines.join('\n'),/walrus|afh_|happened|charged/);
+});
+
+test('access is checked when the body has arrived',async()=>{
+ const mine=await as(maya);await send(mine);const lead=`${S}/conversations/lead/messages`;
+ for(const [end,status] of [[()=>admin('remove-member','acme',omar[0]),404],[()=>admin('end-sign-ins',omar[0]),401]]){
+  await admin('add-member','acme',...omar);const asked=await slowly(omar,'POST','organizations/acme/search',{q:'charged twice'});await end();
+  const answer=await asked.finish();assert.equal(answer.status,status);assert.doesNotMatch(answer.text,/charged/);
+ }
+ const opened=await Promise.all([[lead,'POST',{from:2,messages:say('Late.')}],[`${S}/records/telemetry.run-1.logs.jsonl?offset=8`,'POST',Buffer.from('late')],[`${S}/files`,'PUT',Buffer.from('late'),{'file-name':'late'}],['organizations/acme/sessions/late','PUT',facts()]].map(([route,method,...rest])=>slowly(maya,method,route,...rest)));
+ await admin('remove-member','acme',maya[0]);for(const item of opened)assert.equal((await item.finish()).status,404);
+ const {value}=await (await as(ada))('GET',S);assert.equal(value.conversations.find(item=>item.id==='lead').next,2);assert.equal(value.records[0].next,8);assert.equal(value.files.length,1);
+ assert.equal((await db.query('SELECT 1 FROM sessions')).rowCount,1);
+});
+
+test('a body has a time limit, signed in or not',async()=>{
+ await serve({limits:{bodyTime:300}});
+ for(const [who,route] of [[maya,'organizations/acme/search'],[undefined,'sign-in/token']]){const asked=await slowly(who,'POST',route,{q:'x'});assert.equal((await within(asked.done,3000)).status,408,route);}
+ assert.equal((await search(await as(maya),'x')).results.length,0);
+});
+
+test('only the owner of a deleted Session can save it again',async()=>{
+ const mine=await as(maya),his=await as(omar),admins=await as(ada);await send(mine);await admins('DELETE',S);
+ for(const ask of [his,admins])assert.equal((await ask('PUT',S,facts({again:true}))).status,410);
+ assert.equal((await mine('PUT',S,facts())).status,410);assert.equal((await mine('PUT',S,facts({again:true}))).status,200);
+ assert.equal((await his('GET',S)).value.owner.login,'maya-example');assert.equal((await mine('DELETE',S)).status,200);
+});
+
+test('one copy of the service holds a limited amount of body data',async()=>{
+ await serve({limits:{held:10*1024*1024}});const mine=await as(maya),big=Buffer.alloc(8*1024*1024),records=`${S}/records/big?offset=0`;await send(mine);
+ const first=await slowly(maya,'POST',records,big);
+ const refused=await slowly(omar,'POST','organizations/acme/sessions/pay/records/other?offset=0',big);
+ assert.equal((await within(refused.done,3000)).status,503,'refused before its body arrives');
+ const zipped=await mine('PUT',`${S}/files`,gzipSync('small'),{'content-encoding':'gzip','file-name':'small'});assert.equal(zipped.status,503,'a gzipped body counts as the most it may unpack to');assert.ok(Number(zipped.headers.get('retry-after'))>0);
+ assert.equal((await search(mine,'charged twice')).results.length,1);
+ assert.equal((await first.finish()).status,200);
+ for(let index=0;index<3;index++)assert.equal((await mine('POST',records,big)).status,200,'the room is given back');
+});
+
+test('while the file store hangs, everything that does not need it answers',async()=>{
+ const mine=await as(maya);await send(mine);const local=localStore(stored);let release;const stalled=new Promise(resolve=>{release=resolve;});
+ await serve({files:{...local,put:async(...args)=>{await stalled;return local.put(...args);}}});
+ const uploads=Array.from({length:15},(_,index)=>mine('PUT',`${S}/files`,Buffer.from('x'),{'file-name':`file-${index}`}));await new Promise(resolve=>setTimeout(resolve,300));
+ try{assert.equal((await within(as(gus).then(other=>other('GET','me')),2000)).status,200);}
+ finally{release();await Promise.all(uploads);}
+ assert.equal((await mine('GET',S)).value.files.length,16);
+});
+
+test('a file is stored again after its replacement failed halfway',async()=>{
+ const mine=await as(maya);await send(mine);const local=localStore(stored),original='# Why\nPeople double-clicked Pay.\n',name={'file-name':'notes/what-happened.md'},log=console.error;
+ await serve({files:{...local,put:async(...args)=>{await local.put(...args);throw new Error('Lost');}}});console.error=()=>{};
+ try{assert.equal((await mine('PUT',`${S}/files`,Buffer.from('A replacement.'),name)).status,500);}finally{console.error=log;}
+ await serve();const {id}=(await mine('PUT',`${S}/files`,Buffer.from(original),name)).value;
+ assert.equal((await mine('GET',`${S}/files/${id}`)).bytes.toString(),original);
 });

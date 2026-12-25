@@ -28,8 +28,9 @@ export function localStore(root:string):FileStore{
  };
 }
 
-export function cloudStore(bucket:string,request:typeof googleFetch=googleFetch):FileStore{
- const base='https://storage.googleapis.com';
+/** Each request is given up after `wait` milliseconds, its answer's contents included. */
+export function cloudStore(bucket:string,send:typeof googleFetch=googleFetch,wait=15_000):FileStore{
+ const request:typeof googleFetch=(url,init)=>send(url,{...init,signal:AbortSignal.timeout(wait)}),base='https://storage.googleapis.com';
  return {
   async removeFolder(name){
    // Always the first page: what it listed is gone by the next round.

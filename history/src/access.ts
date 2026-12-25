@@ -34,6 +34,17 @@ export async function membership(db:pg.Pool,who:Person,organization:string):Prom
  return row;
 }
 
+/** Room for the bodies of all requests under way in this process. */
+export function createRoom(limit:number){
+ let held=0;
+ return async<T>(work:(hold:(bytes:number)=>void)=>Promise<T>):Promise<T>=>{
+  let mine=0;
+  try{return await work(bytes=>{
+   if(bytes>mine&&held-mine+bytes>limit)throw new Refusal(503,'The service is busy. Try again in a moment.',{retry_after:2});
+   held+=bytes-mine;mine=bytes;
+  });}finally{held-=mine;}
+ };
+}
 /** Counts by the minute, in this process only: several copies of the service each allow this much. */
 export function createLimits(){
  let started=0,used=new Map<string,number>();

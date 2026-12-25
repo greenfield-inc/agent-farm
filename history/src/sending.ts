@@ -35,7 +35,7 @@ export function createSending(db:pg.Pool,files:FileStore){
   async session(who:Person,organization:string,id:string,fields:Fields){
    const values=[organization,id,who.id,words(fields,'computer'),...facts(fields)];
    await inTransaction(db,async client=>{
-    if(fields.again===true)await client.query('DELETE FROM deleted_sessions WHERE organization = $1 AND id = $2',[organization,id]);
+    if(fields.again===true)await client.query('DELETE FROM deleted_sessions WHERE organization = $1 AND id = $2 AND owner = $3',[organization,id,who.id]);
     const {rowCount}=await client.query(`INSERT INTO sessions (organization, id, owner, computer, name, agent, model, started_at, ended_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
      ON CONFLICT (organization, id) DO UPDATE SET computer = $4, name = $5, agent = $6, model = $7, started_at = $8, ended_at = $9, updated_at = now() WHERE sessions.owner = $3`,values);
     if(!rowCount)throw notYours();
@@ -78,22 +78,29 @@ export function createSending(db:pg.Pool,files:FileStore){
    await client.query('INSERT INTO records (session, stream, start, size) VALUES ($1, $2, $3, $4)',[session,stream,start,added.length]);
    return {next:start+added.length};
   }),
-  file:(who:Person,organization:string,id:string,path:string,bytes:Buffer)=>adding(who,organization,id,async(client,session)=>{
+  async file(who:Person,organization:string,id:string,path:string,bytes:Buffer){
    const sha256=createHash('sha256').update(bytes).digest('hex');
-   const {rows:[saved]}=await client.query('SELECT id, sha256 FROM files WHERE session = $1 AND path = $2',[session,path]);
-   if(saved?.sha256===sha256)return {id:saved.id as string};
-   const {rows:[row]}=await client.query(`INSERT INTO files (session, path, size, sha256, text) VALUES ($1, $2, $3, $4, $5)
-    ON CONFLICT (session, path) DO UPDATE SET size = $3, sha256 = $4, text = $5, updated_at = now() RETURNING id`,[session,path,bytes.length,sha256,fileText(bytes)]);
-   await files.put(storedFile(session,row.id),await pack(bytes),{replace:true});
-   return {id:row.id as string};
-  }),
+   for(;;){
+    const saved=await adding(who,organization,id,async(client,session)=>{
+     const {rows:[old]}=await client.query('SELECT id, sha256 FROM files WHERE session = $1 AND path = $2',[session,path]);
+     if(old?.sha256===sha256)return old.id as string;
+     // Said on its own first, so it stays said if replacing the stored file then fails halfway.
+     if(old?.sha256){await client.query(`UPDATE files SET sha256 = '' WHERE id = $1`,[old.id]);return undefined;}
+     const {rows:[row]}=await client.query(`INSERT INTO files (session, path, size, sha256, text) VALUES ($1, $2, $3, $4, $5)
+      ON CONFLICT (session, path) DO UPDATE SET size = $3, sha256 = $4, text = $5, updated_at = now() RETURNING id`,[session,path,bytes.length,sha256,fileText(bytes)]);
+     await files.put(storedFile(session,row.id),await pack(bytes),{replace:true});
+     return row.id as string;
+    });
+    if(saved)return {id:saved};
+   }
+  },
   remove:(who:Person,admin:boolean,organization:string,id:string)=>inTransaction(db,async client=>{
    const {rows:[row]}=await client.query('SELECT key, owner FROM sessions WHERE organization = $1 AND id = $2 FOR UPDATE',[organization,id]);
    if(!row)throw new Refusal(404,'There is no such Session');
    if(!admin&&row.owner!==who.id)throw new Refusal(403,'Only its owner or an admin can delete a Session');
    // Stored files first: if that fails, the Session is still listed and can be deleted again.
    await files.removeFolder(row.key);
-   await client.query('INSERT INTO deleted_sessions (organization, id) VALUES ($1, $2) ON CONFLICT DO NOTHING',[organization,id]);
+   await client.query('INSERT INTO deleted_sessions (organization, id, owner) VALUES ($1, $2, $3)',[organization,id,row.owner]);
    await client.query('DELETE FROM sessions WHERE key = $1',[row.key]);
   }),
   readRecord:async(session:string,stream:string,start:number)=>read(files,recordFile(session,stream,start)),
