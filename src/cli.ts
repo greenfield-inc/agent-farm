@@ -8,7 +8,7 @@ import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace} from './workspaces.js';
 import {build,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
-import {run,execute,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type LaunchContext} from './runtime.js';
+import {run,execute,harnessNames,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type Harness,type LaunchContext} from './runtime.js';
 import {differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
 import {checkParent,resumeLink} from './links.js';
 import {spawnSync} from 'node:child_process';
@@ -141,10 +141,10 @@ try {
     const operation=positionals[0],profile=positionals[2];
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('Global commands do not accept launch options');
     if (positionals.length>3) throw new Error('Use set global PROFILE, unset global PROFILE, or status global');
-    if(values.harness && !['claude','codex'].includes(values.harness))throw new Error('harness must be claude or codex');
+    if(values.harness && !harnessNames.includes(values.harness as Harness))throw new Error('harness must be claude, codex, agy, or opencode');
     if(operation==='set')await beforeStart(path.resolve(values['config-root']!));
     if(operation==='status') {
-      if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness claude|codex]');
+      if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness HARNESS]');
       for(const harness of values.harness?[values.harness]:['claude','codex']) {
         const entries=globalSkills({harness});
         console.log(`${harness}: ${entries.length} global skill(s)`);
@@ -231,16 +231,16 @@ try {
       } else console.log('No provider to clear.');
     } else throw new Error('Use: agent-farm provider set|show|clear');
   } else if (positionals[0]==='mcp') {
-    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !['claude','codex'].includes(values.harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex]');
+    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode|agy]');
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('MCP login does not accept launch options');
     const root=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),connection=positionals[2]!,options={noWorkspace:values['no-workspace']};
     if (values.harness) {
-      const launch=loginCommand(root,directory,connection,values.harness as 'claude'|'codex',options);
+      const launch=loginCommand(root,directory,connection,values.harness as Harness,options);
       execute(launch.argv,launch.cwd,launch.env);
     } else {
       // Sign in once per service: every installed harness that holds no sign-in for it yet.
       const plan=loginPlan(root,directory,connection,options);
-      if (!plan.length) throw new Error('Neither claude nor codex is installed; install one, or pass --harness');
+      if (!plan.length) throw new Error('No OAuth-capable harness (claude, codex, or opencode) is installed; install one, or pass --harness');
       for (const {harness,state,login} of plan) {
         if (!login) { console.log(`${harness}: already signed in to ${connection}`); continue; }
         console.log(`${harness}: ${state==='missing' ? 'signing in' : 'could not confirm a sign-in; signing in'} to ${connection}`);

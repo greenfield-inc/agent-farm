@@ -23,7 +23,7 @@ export const commands: Command[] = [
     name: 'run',
     usage: 'agent-farm run [PLUGIN/]NAME[:VARIANT] [options] [-- native arguments...]',
     group: 'launch',
-    description: 'Launch a profile in the native Claude Code or Codex terminal. For a profile with variants, a name without :VARIANT launches the default without asking and prints the commands for the others; add :VARIANT to run another. A variant that fails to start suggests the others. --resume reopens the session with the variant that started it.',
+    description: 'Launch a profile in the native Claude Code, Codex, Antigravity (agy), or OpenCode terminal. For a profile with variants, a name without :VARIANT launches the default without asking and prints the commands for the others; add :VARIANT to run another. A variant that fails to start suggests the others. --resume reopens a Claude or Codex session; agy and opencode sessions resume through their native flags after --. --print-acp supports Claude and Codex only.',
     flags: [
       {name: 'no-workspace', description: 'Skip workspace connections, instructions, and telemetry overrides; host telemetry defaults still apply', type: 'boolean'},
       {name: 'directory', description: 'Repository to open', type: 'string', default: 'cwd'},
@@ -40,12 +40,12 @@ export const commands: Command[] = [
       {name: 'acp-adapter', description: 'With --print-acp: the ACP adapter to run (a .js entry runs with Node.js); defaults to claude-agent-acp or codex-acp on PATH', type: 'string'},
       {name: 'agent-only', description: 'Look NAME up as an agent, even when a profile has the same name (the commands in profiles list --json trees use it)', type: 'boolean'},
       {name: 'parent', description: 'The parent token (PLUGIN/NAME[:VARIANT]@LAUNCH-ID) of the agent starting this one; NAME must be one of its launch or process links. Defaults to AGENT_FARM_PARENT. See CONFIGURATION.md, Launch links.', type: 'string'},
-      {name: 'resume', description: 'Reopen an earlier interactive session by the ID Agent Farm reported (AGENT_FARM_SESSION_ID) or a native session ID, on the variant that started it, from the snapshot it recorded', type: 'string'},
+      {name: 'resume', description: 'Claude/Codex only: reopen an earlier interactive session by the ID Agent Farm reported (AGENT_FARM_SESSION_ID) or a native session ID, from the snapshot it recorded. For agy/opencode, pass --conversation/--session after -- instead', type: 'string'},
       {name: 'snapshot', description: 'Resolve from this snapshot folder (relative to --directory, or absolute) instead of the installed plugins. Defaults to the resumed record\'s snapshot, then AGENT_FARM_SNAPSHOT, else a new snapshot. See CONFIGURATION.md, Session snapshots.', type: 'string'},
       {name: 'reload', description: 'With --resume: take a new snapshot of what is installed now and record it, instead of the recorded one', type: 'boolean'},
       {name: 'switch-profile', description: 'With --resume: continue a Claude session under the profile this command names, as a new launch with its own ID (printed as AGENT_FARM_SESSION_ID); refused across harnesses and for Codex. See CONFIGURATION.md, Resuming a session.', type: 'boolean'},
-      {name: 'strict-mcp', description: 'Leave out your own Claude MCP servers, and your own Codex ones under a host provider; the default (overrides settings.json mcp)', type: 'boolean'},
-      {name: 'inherit-mcp', description: 'Also load your own Claude or Codex MCP servers (overrides settings.json mcp)', type: 'boolean'},
+      {name: 'strict-mcp', description: 'Leave out your own native MCP servers where Agent Farm supports strict isolation; the default (overrides settings.json mcp)', type: 'boolean'},
+      {name: 'inherit-mcp', description: 'Also load your own Claude or Codex MCP servers (overrides settings.json mcp); not supported for agy or opencode', type: 'boolean'},
       {name: 'native-arg', description: 'Repeatable native argument, before the message; use --native-arg=--flag for flags', type: 'string'},
       {name: 'config-root', description: 'Configuration directory, including host provider targeting in settings.json', type: 'string', default: '~/.config/agent-farm'},
     ],
@@ -122,7 +122,7 @@ export const commands: Command[] = [
   },
   {
     name: 'status global',
-    usage: 'agent-farm status global [--harness claude|codex]',
+    usage: 'agent-farm status global [--harness HARNESS]',
     group: 'inspect',
     description: 'Show all global skills: managed (by Agent Farm), unmanaged (pre-existing), or changed (modified managed links).',
     flags: [
@@ -135,7 +135,7 @@ export const commands: Command[] = [
   },
   {
     name: 'set global',
-    usage: 'agent-farm set global [PROFILE[:VARIANT]] [--harness claude|codex]',
+    usage: 'agent-farm set global [PROFILE[:VARIANT]] [--harness HARNESS]',
     group: 'configure',
     description: "Install a profile's skills into the native user skill directory so they are available in every repository. Only skills are mounted — not the model, identity, or sub-agents.",
     flags: [
@@ -150,7 +150,7 @@ export const commands: Command[] = [
   },
   {
     name: 'unset global',
-    usage: 'agent-farm unset global [PROFILE[:VARIANT]] [--harness claude|codex]',
+    usage: 'agent-farm unset global [PROFILE[:VARIANT]] [--harness HARNESS]',
     group: 'configure',
     description: "Remove a profile's managed skills from the native user directory.",
     flags: [
@@ -167,11 +167,11 @@ export const commands: Command[] = [
   },
   {
     name: 'mcp login',
-    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex]',
+    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness HARNESS]',
     group: 'configure',
     description: "Sign in to a remote MCP connection using the native harness's OAuth flow, for each installed harness that is not signed in yet (or only --harness). Run once per connection. Launch inside the repository to use its approved workspace.",
     examples: [
-      '# Sign in to each MCP connection once; Claude and Codex each open a browser if needed:',
+      '# Sign in to each MCP connection once; Claude, Codex and OpenCode each open a browser if needed (agy MCP OAuth is unsupported):',
       'agent-farm mcp login linear --directory ~/repos/my-project',
       'agent-farm mcp login sentry --directory ~/repos/my-project',
       '',

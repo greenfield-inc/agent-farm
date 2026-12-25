@@ -7,11 +7,11 @@ import http from 'node:http';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nativeCommand,type LaunchMetadata,type Manifest} from './runtime.js';
+import {nativeCommand,type Harness,type LaunchMetadata,type Manifest} from './runtime.js';
 import {telemetryProject} from './telemetry-query.js';
 import {exportTelemetry} from './telemetry-export.js';
 
-interface Descriptor {directory:string;bundle:string;route:string;harness:'claude'|'codex';launch:LaunchMetadata;captureContent?:boolean;
+interface Descriptor {directory:string;bundle:string;route:string;harness:Harness;launch:LaunchMetadata;captureContent?:boolean;
   /** The `agent-farm run` launch ID. */
   launchId?:string;
   /** profile or agent, the parent's launch ID and ref (--parent or an inherited token), and the link it used. */
@@ -27,8 +27,8 @@ const hidden='[REDACTED]';
 /** Preserve useful flags and paths, never generated instructions or free text prompts. */
 export function redactArgs(argv:string[]):string[] {
   const result:string[]=[];
-  const visible=new Set(['--model','--effort','--cd','--plugin-dir','--mcp-config','--output-format','--resume','--max-turns','--max-budget-usd']);
-  const switches=new Set(['exec','resume','--yolo','--json','--print','-p','--verbose','--skip-git-repo-check','--dangerously-skip-permissions','--strict-mcp-config']);
+  const visible=new Set(['--model','--effort','--variant','--cd','--plugin-dir','--mcp-config','--output-format','--resume','--conversation','--session','--max-turns','--max-budget-usd']);
+  const switches=new Set(['exec','run','resume','--yolo','--auto','--pure','--json','--print','-p','--prompt-interactive','--verbose','--skip-git-repo-check','--dangerously-skip-permissions','--strict-mcp-config']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i]!;
     if(arg==='--') {result.push('--',...argv.slice(i+1).map(()=>hidden));break;}
@@ -163,7 +163,7 @@ export function harnessTelemetry(harness:Descriptor['harness'],argv:string[],env
     for(const key of ['OTEL_LOG_USER_PROMPTS','OTEL_LOG_ASSISTANT_RESPONSES','OTEL_LOG_TOOL_DETAILS','OTEL_LOG_TOOL_CONTENT','OTEL_LOG_RAW_API_BODIES'])env[key]=captureContent?'1':'0';
     if(captureContent)env.CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH='262144';
     delete env.BETA_TRACING_ENDPOINT;
-  } else {
+  } else if(harness==='codex') {
     const config=['-c',`otel.log_user_prompt=${captureContent}`];
     for(const [key,signal] of [['exporter','logs'],['trace_exporter','traces'],['metrics_exporter','metrics']])config.push('-c',`otel.${key}={ otlp-http = { endpoint = ${JSON.stringify(session.endpoint+'/v1/'+signal)}, protocol = "json" } }`);
     if(codexShim) {

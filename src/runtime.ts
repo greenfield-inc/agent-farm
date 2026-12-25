@@ -24,6 +24,12 @@ export function codexConnection(value: Connection): Record<string,unknown> {
     ...(value.auth==='bearer_env' ? {bearer_token_env_var:value.env_var} : {})}
     : {command:value.command,args:value.args,env:value.env,env_vars:value.env_vars};
 }
+/** OpenCode MCP configuration: environment credentials stay references, never values. */
+export function opencodeConnection(value: Connection): Record<string,unknown> {
+  return 'url' in value ? {type:'remote',url:value.url,
+    ...(value.auth==='bearer_env' ? {headers:{Authorization:'Bearer {env:'+value.env_var+'}'}} : {})}
+    : {type:'local',command:[value.command,...value.args],environment:{...Object.fromEntries(value.env_vars.map(key=>[key,'{env:'+key+'}'])),...value.env}};
+}
 /** An MCP endpoint compared loosely: scheme, host (both lower-cased by URL) and path without a trailing slash or query. */
 function mcpEndpoint(text: string): string|undefined {
   try { const url=new URL(text); return url.protocol+'//'+url.host+url.pathname.replace(/\/+$/,''); } catch { return undefined; }
@@ -178,8 +184,10 @@ export function toml(value: unknown): string {
   if (value && typeof value==='object') return '{ '+Object.entries(value).map(([k,v])=>JSON.stringify(k)+' = '+toml(v)).join(', ')+' }';
   return JSON.stringify(value);
 }
+export const harnessNames=['claude','codex','agy','opencode'] as const;
+export type Harness=typeof harnessNames[number];
 export interface Agent {
-  source_file?: string; name: string; description?: string; mode?: 'native' | 'process'; harness: 'claude' | 'codex'; model: string;
+  source_file?: string; name: string; description?: string; mode?: 'native' | 'process'; harness: Harness; model: string;
   speed?: Speed; reasoning_effort?: string; instructions?: string; skills: string[];
   plugin?: string; plugin_version?: string; qualified_name?: string; skill_sources?: Record<string,string>;
   skill_plugins?: Record<string,{plugin?:string;version?:string}>;
@@ -191,6 +199,25 @@ export interface Agent {
   links?: Record<string, LaunchLink>;
   /** Set when a child binding named an agent variant set: the set and the member variant it runs. */
   variant_set?: {agent: string; variant: string};
+}
+/** Antigravity has no session-only system-prompt flag, so its documented prompt mode carries the profile and explicit skill files. */
+export function agyPrompt(agent: Agent,directory: string,instructions=agent.instructions??''): string {
+  return [instructions,...(agent.skills.length?['Selected skill files (read these before doing the assigned work; resolve their links relative to each skill directory):',...agent.skills.map(skill=>path.join(directory,'skills',skill,'SKILL.md'))]:[])].filter(Boolean).join('\n');
+}
+export interface OpenCodeConfig {
+  $schema:string;model:string;default_agent:string;
+  agent:Record<string,{description:string;mode:'primary';prompt:string;variant?:string}>;
+  skills?:{paths:string[]};mcp?:Record<string,unknown>;
+}
+/** The compiled template and a resolved launch share this native OpenCode configuration shape. */
+export function opencodeConfig(agent: Agent,directory: string,instructions=agent.instructions??''): OpenCodeConfig {
+  const servers=Object.entries(agent.connections);
+  return {
+    $schema:'https://opencode.ai/config.json',model:agent.model,default_agent:'agent-farm',
+    agent:{'agent-farm':{description:agent.description??agent.name,mode:'primary',prompt:instructions,...(agent.reasoning_effort?{variant:agent.reasoning_effort}:{})}},
+    ...(agent.skills.length?{skills:{paths:[path.join(directory,'skills')]}}:{}),
+    ...(servers.length?{mcp:Object.fromEntries(servers.map(([key,value])=>[connectionName(key),opencodeConnection(value)]))}:{})
+  };
 }
 /** A launch link: a named agent (or, with `any`, any agent in `plugin`) started on demand as its own launch. */
 export interface LaunchLink { agent?: string; variant?: string; variants?: string[]; default_variant?: string; model?: {name?: string; reasoning?: string; speed?: string}; description?: string; any?: true; plugin?: string }
@@ -226,20 +253,22 @@ export type Speed = typeof speedValues[number];
 /** Codex `service_tier` for a speed: `standard` is Codex's `default` tier. */
 export const serviceTier = (speed: Speed | undefined): string => speed===undefined || speed==='standard' ? 'default' : speed;
 export interface ModelInput { name?: unknown; reasoning?: unknown; speed?: unknown }
-export const reasoningValues = (harness: Agent['harness']): string[] => harness==='claude' ? ['low','medium','high','xhigh','max'] : ['minimal','low','medium','high','xhigh','max'];
+export const reasoningValues = (harness: Agent['harness']): string[] => harness==='claude' ? ['low','medium','high','xhigh','max'] : harness==='agy' ? ['none','low','medium','high','xhigh','max'] : ['minimal','low','medium','high','xhigh','max'];
 export function validateModel(harness: Agent['harness'], input: ModelInput, agent='agent', requireName=true): {name?: string;reasoning?: string;speed?: Speed} {
   const result: {name?: string;reasoning?: string;speed?: Speed}={};
   if (input.name!==undefined) {
     if (typeof input.name!=='string' || !input.name.trim()) throw new Error(`Agent ${agent} requires a nonempty model name`);
+    if (harness==='opencode' && !/^[^/\s]+\/\S+$/.test(input.name)) throw new Error(`Agent ${agent} model ${JSON.stringify(input.name)} is invalid for opencode; use provider/model`);
     result.name=input.name;
   } else if (requireName) throw new Error(`Agent ${agent} requires a model name`);
   if (input.reasoning!==undefined) {
     const accepted=reasoningValues(harness);
-    if (typeof input.reasoning!=='string' || !accepted.includes(input.reasoning)) throw new Error(`Agent ${agent} reasoning value ${JSON.stringify(input.reasoning)} is invalid for ${harness}; accepted: ${accepted.join(', ')}`);
+    // OpenCode variants are provider-specific strings; its CLI documents examples, not a closed enum.
+    if (typeof input.reasoning!=='string' || !input.reasoning.trim() || (harness!=='opencode' && !accepted.includes(input.reasoning))) throw new Error(`Agent ${agent} reasoning value ${JSON.stringify(input.reasoning)} is invalid for ${harness}; accepted: ${harness==='opencode'?'a nonempty provider-specific variant':accepted.join(', ')}`);
     result.reasoning=input.reasoning;
   }
   if (input.speed!==undefined) {
-    if (harness!=='codex') throw new Error(`Agent ${agent} sets model.speed ${JSON.stringify(input.speed)}, but model.speed is Codex-only (${speedValues.join(', ')}); Claude has no speed tier`);
+    if (harness!=='codex') throw new Error(`Agent ${agent} sets model.speed ${JSON.stringify(input.speed)}, but model.speed is Codex-only (${speedValues.join(', ')}); ${harness==='claude'?'Claude':harness==='agy'?'agy':'OpenCode'} has no speed tier`);
     if (!speedValues.includes(input.speed as Speed)) throw new Error(`Agent ${agent} speed value ${JSON.stringify(input.speed)} is invalid for codex; accepted: ${speedValues.join(', ')}`);
     result.speed=input.speed as Speed;
   }
@@ -591,7 +620,7 @@ export function claudeProbeDirectory(key: string, value: Connection, home=os.hom
 /** Whether a harness holds a sign-in for a connection: `missing` only when it says so, `unknown` when it could not tell. */
 export type SignInState='signed-in'|'missing'|'unknown';
 /** Asks a harness about the `auth: native` connections in a set; other connections are not reported. */
-export type SignInCheck=(harness: 'claude'|'codex', connections: Record<string,Connection>, env: NodeJS.ProcessEnv, home: string)=>Record<string,SignInState>;
+export type SignInCheck=(harness: Harness, connections: Record<string,Connection>, env: NodeJS.ProcessEnv, home: string)=>Record<string,SignInState>;
 export const nativeConnections=(connections: Record<string,Connection>)=>Object.entries(connections).filter(([,value])=>'url' in value && value.auth==='native');
 /** Asks the native harness, never reading a token. Codex's `mcp list --json` looks in its credential store
  *  before the network, so `not_logged_in` and `unknown` both mean no sign-in is stored; Claude's `mcp get`
@@ -599,7 +628,7 @@ export const nativeConnections=(connections: Record<string,Connection>)=>Object.
  *  reports `unknown`, and a launch keeps the connection. */
 export const nativeSignIns: SignInCheck=(harness,connections,env,home)=>{
   const entries=nativeConnections(connections),result: Record<string,SignInState>=Object.fromEntries(entries.map(([key])=>[key,'unknown']));
-  if (!entries.length) return result;
+  if (!entries.length || (harness!=='claude' && harness!=='codex')) return result;
   try {
     if (harness==='codex') {
       const codexHome=nativeCodexHome(env,home);fs.mkdirSync(codexHome,{recursive:true,mode:0o700});
@@ -664,13 +693,13 @@ export function codexChildToml(alias: string, child: Agent, prompt: string): str
   return lines.join('\n')+'\n';
 }
 /** Tells an agent which connections this launch left out, so it works without them instead of trying to sign in. */
-function unavailableNote(keys: string[], harness: 'claude'|'codex'): string {
+function unavailableNote(keys: string[], harness: Harness): string {
   if (!keys.length) return '';
   const one=keys.length===1;
   return `Unavailable connections: ${keys.map(key=>`${key} (${connectionName(key)})`).join(', ')}. ${harness==='claude'?'Claude':'Codex'} holds no sign-in for ${one?'it':'them'}, so ${one?'its':'their'} tools are not loaded in this session. Do not try to sign in; the person has been told how. Work without ${one?'it':'them'} and say so where it matters.`;
 }
 /** A connection a launch left out because the harness holds no sign-in for it. */
-export interface UnavailableConnection { connection: string; harness: 'claude'|'codex'; login: string }
+export interface UnavailableConnection { connection: string; harness: Harness; login: string }
 /** Tells an agent where its bundled references live; skills conventionally cite them as `.references/<path>`. */
 export function referencesNote(directory: string): string {
   return `Bundled references: ${directory}. A path written as \`.references/<path>\` in your instructions or skills means ${path.join(directory,'<path>')}; read it from there, not from the repository.`;
@@ -688,7 +717,7 @@ export interface LaunchOptions { headless?: boolean; nativeArgs?: string[]; mess
   mcp?: McpMode }
 
 /** What an interactive launch used, so `--resume <id>` can reopen the same native session without asking again. */
-export interface LaunchRecord { id: string; profile: string; variant?: string; harness: 'claude'|'codex'; directory: string; started_at: string; codex_home?: string; native_session_id?: string;
+export interface LaunchRecord { id: string; profile: string; variant?: string; harness: Harness; directory: string; started_at: string; codex_home?: string; native_session_id?: string;
   /** profile or agent: what `profile` names. */
   entry_kind?: 'profile'|'agent';
   /** The launch that started this one, from --parent or the AGENT_FARM_PARENT token, and the link it used. */
@@ -746,8 +775,9 @@ function writeLaunchRecord(record: LaunchRecord, home = os.homedir()) {
   for (const name of fs.readdirSync(folder)) { const entry=path.join(folder,name); try { if (fs.statSync(entry).mtimeMs<cutoff) fs.unlinkSync(entry); } catch { /* Another launch pruned it. */ } }
 }
 /** Native arguments that already choose a conversation; Agent Farm then leaves session identity to the harness. */
-export function nativeResume(nativeArgs: string[]): boolean {
-  return nativeArgs[0]==='resume' || nativeArgs.some(arg=>['--resume','-r','--continue','--session-id','--fork-session'].includes(arg) || arg.startsWith('--resume=') || arg.startsWith('--session-id='));
+export function nativeResume(nativeArgs: string[],harness: Harness='claude'): boolean {
+  const flags=['--resume','-r','--continue','--session-id','--fork-session',...(harness==='agy'?['--conversation']:harness==='opencode'?['--session','-s']:[])];
+  return nativeArgs[0]==='resume' || nativeArgs.some(arg=>flags.includes(arg) || arg.startsWith('--resume=') || arg.startsWith('--session-id=') || (harness==='agy'&&arg.startsWith('--conversation=')) || (harness==='opencode'&&arg.startsWith('--session=')));
 }
 function claudeTranscriptExists(id: string, env: NodeJS.ProcessEnv, home: string): boolean {
   const projects=path.join(env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude'),'projects');
@@ -841,6 +871,10 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
   const telemetryConnection:Connection={type:'mcp',command:process.execPath,args:[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:telemetry.directory,projectDirectory:manifest.directory,scope:telemetry.agent_access?.scope??'project'})],env:telemetry.enabled?{}:{AGENT_FARM_SESSION_ID:''},env_vars:telemetry.enabled?['AGENT_FARM_SESSION_ID']:[]};
   // Hosts can opt into slash-only routing (e.g. deepseek/deepseek-v4.1-flash).
   const provider=providerConfig && (providerConfig.match!=='slash-models' || launch.model.name.includes('/')) ? providerConfig : undefined;
+  if(provider && selected.harness!=='claude' && selected.harness!=='codex')throw new Error(`Host provider overrides support only claude and codex; ${selected.harness} is not supported`);
+  if(selected.harness==='agy' && (Object.keys(selected.connections).length || access))throw new Error('agy per-launch MCP configuration is not supported; remove workspace and agent connections and disable telemetry agent access, or use opencode');
+  const mcpMode=resolveMcp(configRoot,env,options.mcp);
+  if(selected.harness!=='claude' && selected.harness!=='codex' && mcpMode==='inherit')throw new Error(`${selected.harness} --inherit-mcp is not supported; launches use only their generated MCP configuration`);
   // Children must also inherit disabled telemetry and hosts without providers.
   envOverrides.AGENT_FARM_CONFIG_ROOT=configRoot;
   // Everything started from this agent's shell inherits its parent token; a launch without an ID passes none on.
@@ -856,18 +890,19 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
   const check=off ? undefined : options.signIns ?? nativeSignIns;
   // Native Codex children load their own config file, so their connections, including child-only ones, are checked too.
   const nativeRoutes=Object.values(selected.children).filter(childRoute=>manifest.nodes[childRoute]!.mode==='native');
+  if(nativeRoutes.length && selected.harness!=='claude' && selected.harness!=='codex')throw new Error(`Native children are not supported for ${selected.harness}; use mode: process instead`);
   const checked=Object.assign({},selected.connections,...(selected.harness==='codex' ? nativeRoutes.map(childRoute=>manifest.nodes[childRoute]!.connections) : []));
   const states=check ? check(selected.harness,checked,env,options.home ?? os.homedir()) : {};
   const unavailable: UnavailableConnection[]=Object.entries(states).filter(([,state])=>state==='missing').map(([connection])=>({connection,harness:selected.harness,login:loginHint(connection,manifest.directory,configRoot,options.home)}));
   const missing=(connections: Record<string,Connection>)=>Object.keys(connections).filter(key=>unavailable.some(u=>u.connection===key));
   const available=(connections: Record<string,Connection>)=>Object.fromEntries(Object.entries(connections).filter(([key])=>!missing(connections).includes(key)));
   const agent: Agent=unavailable.length ? {...selected,connections:available(selected.connections)} : selected;
-  const home=options.home ?? os.homedir(),mcpMode=resolveMcp(configRoot,env,options.mcp);
+  const home=options.home ?? os.homedir();
   // Sign-in filtering above applies in both modes; inherit only adds the user's own servers, which their harness checks itself.
   // Process children read settings.json themselves; pass a per-launch flag on to them.
   if(options.mcp)envOverrides.AGENT_FARM_MCP=mcpMode;
   const profileServers=new Set(Object.keys(agent.connections).map(connectionName));
-  const userServers=agent.harness==='claude' ? claudeUserServers(manifest.directory,env,home) : codexServerTables(readText(path.join(nativeCodexHome(env,home),'config.toml'))).names;
+  const userServers=agent.harness==='claude' ? claudeUserServers(manifest.directory,env,home) : agent.harness==='codex' ? codexServerTables(readText(path.join(nativeCodexHome(env,home),'config.toml'))).names : [];
   const mcp={mode:mcpMode,user_servers:userServers,overridden:mcpMode==='inherit' ? userServers.filter(name=>profileServers.has(name)) : []};
   let instructions=[agent.instructions ?? '',unavailableNote(missing(selected.connections),selected.harness)].filter(Boolean).join('\n\n');
   if(agent.references)instructions=[instructions,referencesNote(path.join(directory,'references'))].filter(Boolean).join('\n\n');
@@ -896,7 +931,7 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
       envOverrides.ANTHROPIC_AUTH_TOKEN='${'+provider.api_key_env+'}';
       for (const alias of ['HAIKU','SONNET','OPUS','FABLE']) envOverrides[`ANTHROPIC_DEFAULT_${alias}_MODEL`]=launch.model.name;
     }
-  } else if (options.prepare!==false) {
+  } else if (agent.harness==='codex' && options.prepare!==false) {
     codexHome(bundle,route,env,options.home,provider,mcp.mode==='inherit' ? [...profileServers,...(access ? [telemetryServerName] : [])] : undefined);
     envOverrides.CODEX_HOME=env.CODEX_HOME!;
     envOverrides.AGENT_FARM_NATIVE_CODEX_HOME=env.AGENT_FARM_NATIVE_CODEX_HOME!;
@@ -973,6 +1008,25 @@ function claudeAgents(resolved: ResolvedLaunch): Record<string,unknown> {
     return [alias,note ? {...child,prompt:[child.prompt,note].join('\n\n')} : child];
   }));
 }
+/** The launch-specific OpenCode config and its isolated global root. Explaining computes paths without writing. */
+function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string {
+  const config=opencodeConfig(resolved.agent,resolved.directory,resolved.instructions);
+  config.model=resolved.launch.model.name;
+  const native=config.agent['agent-farm']!;
+  if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
+  if(resolved.access)config.mcp={...config.mcp,[telemetryServerName]:opencodeConnection(resolved.telemetryConnection)};
+  const content=JSON.stringify(config,null,2)+'\n',home=options.home ?? os.homedir();
+  const file=path.join(home,'.cache/agent-farm/opencode',hash(content).slice(0,24)+'.json'),xdg=path.join(home,'.cache/agent-farm/opencode-empty-config');
+  Object.assign(resolved.envOverrides,{
+    OPENCODE_CONFIG:file,XDG_CONFIG_HOME:xdg,OPENCODE_DISABLE_PROJECT_CONFIG:'1',
+    OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
+  });
+  if(options.prepare!==false){
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.mkdirSync(xdg,{recursive:true,mode:0o700});
+    if(!fs.existsSync(file)){fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600});fs.renameSync(file+'.'+process.pid,file);}
+  }
+  return file;
+}
 /** Wraps a prepared launch the way every consumer must spawn it: provider secrets resolve in the child, then telemetry. */
 function wrapLaunch(resolved: ResolvedLaunch, argv: string[], acp?: {adapter: string}, launchId?: string, context?: LaunchContext): string[] {
   const {provider,agent,bundle,telemetry}=resolved;
@@ -1017,7 +1071,7 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
       }
     }
     else if (options.sessionId) argv.push('--session-id',options.sessionId);
-  } else {
+  } else if (agent.harness==='codex') {
     argv=['codex',...(defaultHeadless ? ['exec','--skip-git-repo-check','--json'] : []),...(options.resume ? ['resume',options.resume] : []),'--yolo','--cd',manifest.directory,'--model',launch.model.name];
     // No "Update available" screen: Codex is updated outside Agent Farm (for example with Homebrew).
     argv.push('-c','check_for_update_on_startup=false');
@@ -1033,9 +1087,29 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     if(resolved.access)argv.push('-c',`mcp_servers.${telemetryServerName}=${toml(codexConnection(resolved.telemetryConnection))}`);
     // The transport key keeps the override valid when Codex does not load the project layer (an untrusted project).
     for (const {name,transport,value} of projectCodexDuplicates(manifest.directory,manifest.nodes[resolved.route]!.connections)) argv.push('-c',`mcp_servers.${name}.enabled=false`,'-c',`mcp_servers.${name}.${transport}=${JSON.stringify(value)}`);
+  } else if (agent.harness==='agy') {
+    argv=['agy','--dangerously-skip-permissions','--model',launch.model.name];
+    if(launch.model.reasoning)argv.push('--effort',launch.model.reasoning);
+    if(defaultHeadless)argv.push('--print','--output-format','json');
+    else if(!options.headless && !nativeArgs.some(arg=>['--print','--prompt','-p'].includes(arg)))argv.push('--prompt-interactive');
+    if(options.resume)argv.push('--conversation',options.resume);
+    argv.push(...nativeArgs);
+    const prompt=agyPrompt(agent,directory,instructions)+(options.message===undefined?'':'\n\nUSER REQUEST\n'+options.message);
+    argv.push('--',prompt);
+  } else {
+    prepareOpencode(resolved,options);
+    argv=['opencode',...(defaultHeadless?['run','--format','json']:[]),'--auto','--pure','--model',launch.model.name,'--agent','agent-farm'];
+    if(options.headless && launch.model.reasoning)argv.push('--variant',launch.model.reasoning);
+    if(options.resume)argv.push('--session',options.resume);
+    argv.push(...nativeArgs);
+    if(options.message!==undefined){
+      if(options.headless)argv.push('--',options.message);else argv.push('--prompt',options.message);
+    }
   }
-  argv.push(...nativeArgs);
-  if (options.message!==undefined) argv.push('--',options.message);
+  if(agent.harness==='claude'||agent.harness==='codex'){
+    argv.push(...nativeArgs);
+    if (options.message!==undefined) argv.push('--',options.message);
+  }
   Object.assign(env,envOverrides);
   argv=wrapLaunch(resolved,argv,undefined,options.launchId,options.context);
   return {argv,env,envOverrides,cwd:manifest.directory,launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable,mcp:resolved.mcp};
@@ -1065,6 +1139,7 @@ export interface AcpLaunchOptions extends Pick<LaunchOptions,'env'|'home'|'confi
 export function acpLaunch(bundle: string, route: string, options: AcpLaunchOptions = {}) {
   const resolved=resolveLaunchFor(bundle,route,{...options,headless:false});
   const {manifest,agent,launch,directory,env,envOverrides,instructions}=resolved;
+  if(agent.harness!=='claude'&&agent.harness!=='codex')throw new Error(`ACP prepared launches are not supported for ${agent.harness}; no Agent Farm adapter configuration has been verified`);
   const adapter=acpAdapters[agent.harness];
   let argv: string[];
   if (options.adapter===undefined) argv=[adapter.bin];
@@ -1147,7 +1222,7 @@ export function execute(argv: string[], cwd: string, environment: NodeJS.Process
 }
 /** Chooses the native session for an interactive launch: a new recorded one, or the one `--resume <id>` names. */
 export interface LaunchSession { resume?: string; sessionId?: string; report?: string; record?: LaunchRecord; launch?: string }
-export function launchSession(manifest: Manifest, harness: 'claude'|'codex', resume: string|undefined, context: {interactive: boolean; nativeArgs: string[]; env?: NodeJS.ProcessEnv; home?: string;
+export function launchSession(manifest: Manifest, harness: Harness, resume: string|undefined, context: {interactive: boolean; nativeArgs: string[]; env?: NodeJS.ProcessEnv; home?: string;
   /** A headless launch (--exec, a process child) gets an ID and a record too, but no native session to resume. */
   headless?: boolean; route?: string; launch?: LaunchContext;
   /** --switch-profile: a resume recorded under another profile continues under this one, on the same harness. */
@@ -1156,15 +1231,16 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
   // The parent comes from what `agent-farm run` checked, else from the token this process inherited.
   const parent=context.launch?.parent ?? environmentParent(env),[profile,variant]=(()=>{const ref=launchRef(manifest,context.route ?? 'main'),i=ref.indexOf(':');return i<0?[ref,undefined]:[ref.slice(0,i),ref.slice(i+1)];})();
   const record=(id:string):LaunchRecord=>({id,profile,...(variant?{variant}:{}),harness,directory:manifest.directory,started_at:new Date().toISOString(),...(context.launch?.entry_kind?{entry_kind:context.launch.entry_kind}:{}),...(parent?{parent_launch_id:parent.launch_id,parent_ref:parent.ref}:{}),...(context.launch?.link?{link:context.launch.link}:{}),...(snapshot?{snapshot}:{})});
-  const fresh=(id:string=randomUUID()):LaunchSession=>({report:id,launch:id,...(harness==='claude'?{sessionId:id}:{}),record:record(id)});
+  const fresh=(id:string=randomUUID()):LaunchSession=>({...((harness==='claude'||harness==='codex')?{report:id}:{}),launch:id,...(harness==='claude'?{sessionId:id}:{}),record:record(id)});
   if (resume===undefined) {
-    if (nativeResume(context.nativeArgs)) return {};
+    if (nativeResume(context.nativeArgs,harness)) return {};
     if (context.interactive) return fresh();
     if (context.headless) { const id=randomUUID(); return {launch:id,record:{...record(id),headless:true}}; }
     return {};
   }
+  if(harness!=='claude'&&harness!=='codex')throw new Error(`--resume is not supported for ${harness}; resume natively with ${harness==='agy'?'--conversation':'--session'} SESSION after -- instead`);
   if (!context.interactive) throw new Error('--resume reopens an interactive session; it cannot be combined with --exec or --print-launch');
-  if (nativeResume(context.nativeArgs)) throw new Error('Use either --resume or native resume arguments, not both');
+  if (nativeResume(context.nativeArgs,harness)) throw new Error('Use either --resume or native resume arguments, not both');
   if (!resume) throw new Error('--resume needs a session ID');
   const saved=readLaunchRecord(resume,home);
   // An ID Agent Farm did not record is a native session ID; hand it to the harness as is.
@@ -1192,7 +1268,7 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
 /** `--resume ID --switch-profile`: the recorded conversation continues under `ref`, as a new launch with its own ID
  *  and record, so a host keeps resuming by launch ID. The old record stays. Only Claude can do this: its transcripts
  *  live in one place for every profile, while Codex keeps each profile's threads in that profile's own CODEX_HOME. */
-function switchedSession(saved: LaunchRecord, harness: 'claude'|'codex', ref: string, launch: {env: NodeJS.ProcessEnv; home: string; record: (id: string)=>LaunchRecord}): LaunchSession {
+function switchedSession(saved: LaunchRecord, harness: Harness, ref: string, launch: {env: NodeJS.ProcessEnv; home: string; record: (id: string)=>LaunchRecord}): LaunchSession {
   const next=`Start a new session instead: agent-farm run ${ref}`;
   if (saved.harness!==harness) throw new Error(`Session ${saved.id} runs on ${saved.harness} and ${ref} runs on ${harness}; --switch-profile keeps a conversation only on the same harness. ${next}`);
   if (harness==='codex') throw new Error(`Session ${saved.id} runs on Codex, and Codex keeps each profile's conversations apart (in the profile's own CODEX_HOME), so ${ref} can't reopen it. ${next}`);

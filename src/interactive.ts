@@ -7,7 +7,7 @@ import * as p from '@clack/prompts';
 import {listProfiles, inspectProfile} from './inspect.js';
 import {build,modelSummary,orderedVariants,resolveProfile,splitVariant} from './compiler.js';
 import type {ResolvedWorkspace} from './workspaces.js';
-import {nativeCommand,run,type SignInCheck} from './runtime.js';
+import {harnessNames,nativeCommand,run,type SignInCheck} from './runtime.js';
 import {signInGaps} from './mcp-auth.js';
 import {installPlugin} from './plugins.js';
 import {fileURLToPath} from 'node:url';
@@ -26,7 +26,7 @@ const bgMagenta = (s: string) => `\x1b[45m\x1b[37m ${s} \x1b[39m\x1b[49m`;
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
-function harnessBadge(h: string) { return h === 'claude' ? bgMagenta('claude') : bgCyan('codex'); }
+function harnessBadge(h: string) { return h === 'claude' ? bgMagenta(h) : bgCyan(h); }
 
 function isCancel(value: unknown): value is symbol {
   return p.isCancel(value);
@@ -137,6 +137,8 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
     options: [
       {value: 'codex', label: `Codex  ${dim('OpenAI')}`},
       {value: 'claude', label: `Claude Code  ${dim('Anthropic')}`},
+      {value: 'agy', label: `Antigravity  ${dim('agy')}`},
+      {value: 'opencode', label: 'OpenCode'},
     ],
   });
   if (isCancel(harness)) return undefined;
@@ -153,6 +155,8 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
       {value: 'claude-opus-5-6', label: 'claude-opus-5-6', hint: 'strongest'},
       {value: 'claude-fable-5-2', label: 'claude-fable-5-2', hint: 'reasoning'},
     ],
+    agy: [],
+    opencode: [],
   };
   const model = await p.select({
     message: 'Model',
@@ -166,8 +170,8 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
   if (modelName === '__custom__') {
     const custom = await p.text({
       message: 'Model ID',
-      placeholder: 'model-name',
-      validate: (val) => { if (!val || !val.trim()) return 'Required'; },
+      placeholder: harness==='opencode'?'provider/model':'model-name',
+      validate: (val) => { if (!val || !val.trim()) return 'Required'; if(harness==='opencode'&&!/^[^/\s]+\/\S+$/.test(val))return 'Use provider/model'; },
     });
     if (isCancel(custom)) return undefined;
     modelName = custom as string;
@@ -422,18 +426,16 @@ export async function initCommand(configRoot: string, directory: string, full = 
   const nodeMajor = parseInt(nodeVersion.split('.')[0]!, 10);
   const nodeMinor = parseInt(nodeVersion.split('.')[1]!, 10);
   const nodeOk = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 15);
-  const hasClaude = which('claude');
-  const hasCodex = which('codex');
+  const installed=Object.fromEntries(harnessNames.map(harness=>[harness,which(harness)]));
 
   const checks = [
     nodeOk ? `${green('✓')} Node ${nodeVersion}` : `${yellow('✗')} Node ${nodeVersion} ${dim('(need 22.15+)')}`,
-    hasClaude ? `${green('✓')} claude CLI` : `${yellow('–')} claude CLI ${dim('(not found)')}`,
-    hasCodex ? `${green('✓')} codex CLI` : `${yellow('–')} codex CLI ${dim('(not found)')}`,
+    ...harnessNames.map(harness=>installed[harness] ? `${green('✓')} ${harness} CLI` : `${yellow('–')} ${harness} CLI ${dim('(not found)')}`),
   ];
   s1.stop(checks.join('  '));
 
   if (!nodeOk) { p.cancel('Install Node 22.15+ first.'); process.exit(1); }
-  if (!hasClaude && !hasCodex) { p.cancel('Install claude or codex CLI first.'); process.exit(1); }
+  if (!harnessNames.some(harness=>installed[harness])) { p.cancel('Install claude, codex, agy, or opencode CLI first.'); process.exit(1); }
 
   if (!full) await continuePrompt();
 
@@ -529,8 +531,7 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
   const nodeMajor = parseInt(nodeVersion.split('.')[0]!, 10);
   const nodeMinor = parseInt(nodeVersion.split('.')[1]!, 10);
   const nodeOk = nodeMajor > 22 || (nodeMajor === 22 && nodeMinor >= 15);
-  const hasClaude = which('claude');
-  const hasCodex = which('codex');
+  const installed=Object.fromEntries(harnessNames.map(harness=>[harness,which(harness)]));
 
   console.log('');
   console.log(`  ${bold('agent-farm doctor')}`);
@@ -539,8 +540,7 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
   // Prerequisites
   console.log(`  ${bold('Prerequisites')}`);
   console.log(`    Node        ${nodeOk ? green('✓') : yellow('✗')} ${nodeVersion}${nodeOk ? '' : dim(' (need 22.15+)')}`);
-  console.log(`    claude      ${hasClaude ? green('✓') : yellow('–')} ${hasClaude ? 'found' : dim('not found')}`);
-  console.log(`    codex       ${hasCodex ? green('✓') : yellow('–')} ${hasCodex ? 'found' : dim('not found')}`);
+  for(const harness of harnessNames)console.log(`    ${harness.padEnd(10)}  ${installed[harness] ? green('✓') : yellow('–')} ${installed[harness] ? 'found' : dim('not found')}`);
   console.log('');
 
   // Config directory
