@@ -36,6 +36,7 @@ async function fixture(t){
   texts:(id,key)=>f.saved(key).conversations.get(id).messages.map(item=>item.text)};
  f.launch(uuid(1));return f;
 }
+const again=async f=>{const child=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home}});assert.equal(await new Promise(resolve=>child.once('close',resolve)),0);};
 const finish=async sender=>{for(let wait;(wait=await sender.pass())!==undefined;)await new Promise(resolve=>setTimeout(resolve,wait));};
 
 test('a saved Session is sent whole, then only what is new, also by a new process',async t=>{
@@ -86,7 +87,7 @@ test('trouble is quiet and catches up; a deleted Session stays deleted until it 
  await new Promise(resolve=>setTimeout(resolve,1050));await finish(sender);assert.deepEqual(f.texts(uuid(1)),['One']);
  f.service.state.sessions.clear();f.service.state.deleted.add('acme/pay');fs.appendFileSync(file,said('user','Two'));await finish(sender);await finish(f.sender());
  assert.equal(f.saved(),undefined);assert.match(f.told.at(-1).reason,/410/);
- const again=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home}});assert.equal(await new Promise(resolve=>again.once('close',resolve)),0);
+ await again(f);
  await finish(f.sender());assert.deepEqual(f.texts(uuid(1)),['One','Two']);
 });
 
@@ -102,18 +103,64 @@ test('workers: listed ones anywhere, and ones without a tab under the launch tha
  assert.deepEqual([...f.saved().conversations].map(([id,item])=>[id,item.kind,item.name]),[[uuid(1),'orchestrator','Lead'],[uuid(5),'orchestrator','Lead'],[uuid(2),'worker','Fixer'],[uuid(6),'worker','Other'],[uuid(3),'worker','team/builder']]);
 });
 
-test('a Codex conversation is sent only when no other launch could have begun it',async t=>{
- const f=await fixture(t),codex_home=path.join(f.base,'codex'),codex={harness:'codex',codex_home};
- const rollout=(id,time)=>f.write(path.join(codex_home,'sessions/2026/11/12',`rollout-x-${id}.jsonl`),[
-  {type:'session_meta',timestamp:time,payload:{id,cwd:f.work,timestamp:time}},{type:'turn_context',timestamp:time,payload:{model:'example-codex'}},
-  {type:'response_item',timestamp:time,payload:{type:'message',role:'user',content:[{type:'input_text',text:'<environment_context>x'}]}},
-  {type:'response_item',timestamp:time,payload:{type:'message',role:'user',content:[{type:'input_text',text:'Add a key'}]}},
-  {type:'response_item',timestamp:time,payload:{type:'function_call',name:'shell',arguments:'{"cmd":"ls"}'}},{type:'response_item',timestamp:time,payload:{type:'function_call_output',output:'a.ts'}},
- ].map(line=>JSON.stringify(line)+'\n').join(''));
- f.launch(uuid(1),codex);rollout(uuid(9),'2026-11-12T10:00:03.000Z');f.rule(f.session());await finish(f.sender());
- assert.deepEqual(f.texts(uuid(9)),['Add a key','shell: {"cmd":"ls"}','a.ts']);assert.equal(f.saved().facts.model,'example-codex');
- f.service.state.sessions.clear();f.launch(uuid(2),{...codex,started_at:'2026-11-12T09:59:59.000Z'});await finish(f.sender());
- assert.equal(f.saved().conversations.size,0);
+const codexHome=f=>path.join(f.base,'codex');
+const rollout=(f,id,text,more={})=>f.write(path.join(codexHome(f),'sessions/2026/11/12',`rollout-x-${id}.jsonl`),[
+ {type:'session_meta',timestamp:at,payload:{id,cwd:f.work,timestamp:at,...more}},{type:'turn_context',timestamp:at,payload:{model:'example-codex'}},
+ {type:'response_item',timestamp:at,payload:{type:'message',role:'user',content:[{type:'input_text',text:'<environment_context>x'}]}},
+ {type:'response_item',timestamp:at,payload:{type:'message',role:'user',content:[{type:'input_text',text}]}},
+ {type:'response_item',timestamp:at,payload:{type:'function_call',name:'shell',arguments:'{"cmd":"ls"}'}},{type:'response_item',timestamp:at,payload:{type:'function_call_output',output:'a.ts'}},
+].map(line=>JSON.stringify(line)+'\n').join(''));
+const telemetry=(f,folder,launch,log='{"a":1}\n',state='running')=>{const store=path.join(f.home,'.local/state/agent-farm/telemetry',folder);f.write(path.join(store,'session.json'),JSON.stringify({state,attributes:{'agent_farm.launch.id':launch}},null,2)+'\n');return f.write(path.join(store,'logs.jsonl'),log);};
+const names=id=>JSON.stringify({attributes:[{key:'conversation.id',value:{stringValue:id}}]})+'\n';
+
+test('a Codex conversation is sent when it is known to be the launch\'s, and is otherwise named as left out',async t=>{
+ const f=await fixture(t);f.launch(uuid(1),{harness:'codex',codex_home:codexHome(f)});rollout(f,uuid(8),'Another tab');f.rule(f.session());
+ const sender=f.sender();await finish(sender);
+ assert.equal(f.saved().conversations.size,0);assert.deepEqual(f.told,[{session:'pay',organization:'acme',state:'saved',left_out:[uuid(1)]}]);
+ // Codex reports to the launch's own telemetry, and names the conversation in every event. A subagent's is part of it.
+ rollout(f,uuid(9),'Add a key');rollout(f,uuid(10),'A subagent',{parent_thread_id:uuid(9)});telemetry(f,uuid(20),uuid(1),names(uuid(9))+names(uuid(10)));telemetry(f,uuid(21),uuid(7),names(uuid(8)));await finish(sender);
+ assert.deepEqual([...f.saved().conversations.keys()],[uuid(9)]);assert.deepEqual(f.texts(uuid(9)),['Add a key','shell: {"cmd":"ls"}','a.ts']);assert.equal(f.saved().facts.model,'example-codex');assert.equal(f.told.at(-1).left_out,undefined);
+ // One begun with /new is reported there as well.
+ rollout(f,uuid(11),'Next');fs.appendFileSync(path.join(f.home,'.local/state/agent-farm/telemetry',uuid(20),'logs.jsonl'),names(uuid(11)));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(11)));
+});
+
+test('a resumed or named Codex conversation is sent',async t=>{
+ const f=await fixture(t),codex={harness:'codex',codex_home:codexHome(f)};f.launch(uuid(1),{...codex,native_session_id:uuid(9)});f.launch(uuid(2),codex);rollout(f,uuid(9),'Resumed');
+ f.rule(f.session({agents:[{kind:'orchestrator',name:'Lead',launch:uuid(1)},{kind:'worker',name:'Fixer',launch:uuid(2),transcripts:[rollout(f,uuid(8),'Named')]}]}));await finish(f.sender());
+ assert.deepEqual([...f.saved().conversations.keys()],[uuid(9),uuid(8)]);assert.equal(f.told.at(-1).left_out,undefined);
+});
+
+for(const ended_at of [null,at])test(`${ended_at?'an ended':'a running'} Session saved again comes back whole while the sender runs`,async t=>{
+ const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);
+ f.claude(uuid(1),said('user','One'));f.write(path.join(f.folder,'why.md'),'Why');const log=telemetry(f,uuid(20),uuid(1));f.rule(f.session({ended_at}));
+ const sender=f.sender();await finish(sender);later=70_000;await finish(sender);
+ f.service.state.sessions.clear();f.service.state.deleted.add('acme/pay');await again(f);fs.appendFileSync(log,'{"b":2}\n');await finish(sender);
+ assert.deepEqual(f.texts(uuid(1)),['One']);assert.deepEqual([...f.saved().files.keys()],['why.md']);assert.equal(f.saved().records.get(`telemetry.${uuid(20)}.logs.jsonl`).toString(),'{"a":1}\n{"b":2}\n');
+ assert.equal(f.told.at(-1).state,'saved');assert.equal(f.saved().facts.agent,'claude');
+});
+
+test('signing in to another service sends everything there',async t=>{
+ const f=await fixture(t),other=await standIn();t.after(other.close);f.claude(uuid(1),said('user','One'));f.write(path.join(f.folder,'why.md'),'Why');f.rule(f.session());const sender=f.sender();await finish(sender);
+ f.write(path.join(f.root,'history-sign-in.json'),JSON.stringify({registry:other.url,token:'stand-in-token'}));await finish(sender);
+ const saved=other.state.sessions.get('acme/pay');assert.equal(saved.conversations.get(uuid(1)).messages.length,1);assert.deepEqual([...saved.files.keys()],['why.md']);
+});
+
+test('what is written as a Session ends is sent too',async t=>{
+ const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);
+ const file=f.claude(uuid(1),said('user','One'));f.rule(f.session({ended_at:at}));const sender=f.sender();await finish(sender);
+ fs.appendFileSync(file,said('assistant','Bye'));telemetry(f,uuid(20),uuid(1),'{"a":1}\n','finished');later=61_000;await finish(sender);
+ assert.deepEqual(f.texts(uuid(1)),['One','Bye']);assert.ok(f.saved().records.has(`telemetry.${uuid(20)}.session.json`));
+ const before=f.service.state.requests.length;later=200_000;await finish(sender);assert.equal(f.service.state.requests.length,before,'then it is left alone');
+});
+
+test('a Session that keeps failing does not hold up the others, and a closed connection is tried again',async t=>{
+ const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);
+ f.claude(uuid(1),said('user','One'));for(const id of [2,3]){f.launch(uuid(id));f.claude(uuid(id),said('user','Live'));}
+ const other=(id,launch,more={})=>f.session({id,agents:[{kind:'orchestrator',name:'Lead',launch:uuid(launch),...more}]});
+ f.service.state.trouble={'acme/pay':'close'};f.rule(f.session(),other('folder',2,{transcripts:[f.work]}),other('live',3));const sender=f.sender();await finish(sender);
+ assert.deepEqual(f.texts(uuid(3),'acme/live'),['Live']);assert.deepEqual(f.told.map(line=>[line.session,line.state]),[['pay','waiting'],['folder','waiting'],['live','saved']]);assert.ok(!JSON.stringify(f.told).includes(f.base));
+ f.service.state.trouble={'acme/pay':[500,{error:'Down'}]};later=10_000;fs.appendFileSync(path.join(f.home,'.claude/projects/-work',uuid(3)+'.jsonl'),said('user','More'));await finish(sender);assert.equal(f.texts(uuid(3),'acme/live').length,2);
+ f.service.state.trouble={};later=60_000;await finish(sender);assert.deepEqual(f.texts(uuid(1)),['One']);
 });
 
 test('telemetry goes with its launch; session.json once it has ended',async t=>{
@@ -134,11 +181,37 @@ test('secrets are hidden in conversations, raw lines, files and names, in place'
  const everything=Buffer.concat(f.service.state.requests.map(item=>item.bytes)).toString();
  for(const word of [key,'abcd','efgh','hunter2','MIIabc','s3cr3tpw','plainwords'])assert.ok(!everything.includes(word),word);
  assert.equal(f.texts(uuid(1))[1],'in production, /srv/data, password: string, max_tokens: 100000');
- assert.match(f.texts(uuid(1))[0],/^Look:\n\*+\nexport API_KEY="\*+"\npassword: \*+\n[*\n]+\npostgres:\/\/app:\*+@db\/x and \*+ end$/);
+ assert.match(f.texts(uuid(1))[0],/^Look:\n\*+\nexport API_KEY="\*+"\npassword: \*+\n[*\n -]+\npostgres:\/\/app:\*+@db\/x and \*+ end$/);
+});
+
+test('private keys are hidden from BEGIN to END, whatever their lines are wrapped in',()=>{
+ const lines=Array.from({length:4},(_,index)=>String.fromCharCode(97+index).repeat(30)+'A1b2C3+/=='.repeat(3)),secrets=new Secrets();
+ for(const kind of ['PRIVATE KEY','OPENSSH PRIVATE KEY','PGP PRIVATE KEY BLOCK']){
+  const all=[`-----BEGIN ${kind}-----`,...lines,`-----END ${kind}-----`];
+  const wrapped=[all.join('\n'),all.map(line=>'> '+line).join('\n'),all.map((line,index)=>`${index+1}\u2192${line}`).join('\n'),all.map(line=>`  '${line}\\n' +`).join('\n'),all.slice(0,-1).join('\n')];
+  for(const text of [...wrapped,...wrapped.map(text=>JSON.stringify({text,n:5})),JSON.stringify({patch:[{lines:all.map(line=>'+'+line),newStart:12,ok:true}]})]){
+   const hidden=secrets.hide(text);assert.equal(hidden.length,text.length);for(const line of lines)assert.ok(!hidden.includes(line.slice(0,12)),text.slice(0,60));if(text.startsWith('{'))JSON.parse(hidden);
+  }
+ }
+ const jsonl=`{"text":"-----BEGIN PRIVATE KEY----- in code"}\n{"text":"ordinary words"}\n{"text":"-----END PRIVATE KEY-----"}\n`;assert.match(secrets.hideBytes(Buffer.from(jsonl),true).toString(),/ordinary words/);
+});
+
+test('token formats are hidden',()=>{
+ for(const start of ['GOCSPX-','whsec_','hf_','lin_api_','dop_v1_','ops_','AGE-SECRET-KEY-','1//'])assert.doesNotMatch(new Secrets().hide(`use ${start}${'a1B2'.repeat(12)} here`),/a1B2/,start);
+ assert.doesNotMatch(new Secrets().hide(`use SG.${'a1B2'.repeat(5)}.${'a1B2'.repeat(10)} here`),/a1B2/);
+});
+
+test('a value written to an .env file since the last look is hidden the first time it is sent',async t=>{
+ const f=await fixture(t),file=f.claude(uuid(1),said('user','One'));f.rule(f.session());const sender=f.sender();await finish(sender);
+ const env=f.write(path.join(f.work,'apps/api/.env'),'SHOP=first-value-1\n');fs.appendFileSync(file,said('user','It is first-value-1'));f.write(path.join(f.folder,'a.md'),'first-value-1');await finish(sender);
+ fs.writeFileSync(env,'SHOP=second-value-2\n');fs.appendFileSync(file,said('user','Now second-value-2'));await finish(sender);
+ // Claude's transcript has what it writes before the file does.
+ fs.appendFileSync(file,JSON.stringify({type:'assistant',timestamp:at,message:{role:'assistant',content:[{type:'tool_use',name:'Write',input:{file_path:'/x/.env.local',content:'SHOP=third-value-3\n'}}]}})+'\n');await finish(sender);
+ assert.equal(f.texts(uuid(1)).length,4);assert.doesNotMatch(Buffer.concat(f.service.state.requests.map(item=>item.bytes)).toString(),/-value-/);
 });
 
 test('hiding takes a moment on 8 MB of one long word',()=>{
- for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
+ for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
 });
 
 test('only a Session\'s own work is sent as files',async t=>{

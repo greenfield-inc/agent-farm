@@ -1380,7 +1380,7 @@ of an organization read and search them. It is off until a host lists a Session.
 agent-farm history sign-in --service URL   # GitHub's code; keeps a token in history-sign-in.json (0600)
 agent-farm history sign-out
 agent-farm history send [--follow]         # sends what session-history.json lists
-agent-farm history again SESSION           # saves a Session again that was deleted there
+agent-farm history again SESSION           # asks send to save a Session again that was deleted there
 ```
 
 **What is saved** is what the host writes in `session-history.json` in the config
@@ -1406,8 +1406,10 @@ unreadable, and an entry with a mistake in it.
   without a tab (`--exec`, a process child) is found through the launch that started it. One
   with its own tab must be listed.
 - `transcripts` names conversations a launch can't tell: an ACP session, or one begun
-  inside a tab with `/clear` or `/new`. Codex picks its own conversation ID, so a Codex
-  conversation that more than one launch could have begun is left out unless it is named.
+  inside a Claude tab with `/clear`.
+- Codex picks its own conversation IDs. A Codex conversation is sent when the launch was
+  resumed, when the launch's telemetry names it (this covers `/new`), or when the host
+  names it in `transcripts`. Otherwise it is left out, and `send` lists the launch under `left_out`.
 - Native subagents aren't sent on their own. Their results are in the conversation.
 
 **`send --follow`** runs until its standard input closes, so it ends with the program that
@@ -1416,7 +1418,8 @@ agent waits for it, and it runs at a low priority. It writes nothing to disk: it
 service what it has and goes on from there. When the service can't be reached or refuses,
 it tries again later. A long past is sent at about 3 MB a second, so that running Sessions
 keep up. It prints a JSON line when a Session becomes `sending`, `saved` or
-`waiting` (with a `reason`). Without `--follow` it sends what there is and exits, with 1 if
+`waiting` (with a `reason`). One Session that waits doesn't hold up the others. A Session with
+`ended_at` is looked at for a minute more, for its last words and telemetry. Without `--follow` it sends what there is and exits, with 1 if
 something is still waiting.
 
 **What is sent**: the agents' own transcripts, the launches' telemetry from the
@@ -1427,9 +1430,10 @@ by name (`*.pem`, `credentials.json`), links, files over 25 MiB, and files that 
 text nor a picture, PDF, sound, video or font. A line over 8 MiB becomes blanks.
 
 **Secrets are hidden before anything is sent, but this can miss some.** Hidden are private
-keys, common token formats, passwords in addresses, values given to names such as `password`
-or `API_KEY`, and the values in `.env` files of the Session's folder and its
-launches' folders. A secret in an unusual form, a picture or a PDF is sent as it is. Don't save a
+keys (PGP's too) up to 50,000 characters, common token formats, passwords in addresses, values
+given to names such as `password` or `API_KEY`, and the values in `.env` files of the Session's
+folder and its launches' folders, down to two folders below them. Those files are looked at again
+before each send. A secret in an unusual form, a picture or a PDF is sent as it is. Don't save a
 Session whose contents your organization must not see.
 
 **Search for agents**: a launch whose `PANE_SESSION_DIR` is a listed Session's `directory`

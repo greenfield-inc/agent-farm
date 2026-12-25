@@ -756,11 +756,9 @@ function claudeTranscriptExists(id: string, env: NodeJS.ProcessEnv, home: string
   try { return fs.readdirSync(projects).some(folder=>fs.existsSync(path.join(projects,folder,id+'.jsonl'))); } catch { return false; }
 }
 /** Codex picks its own session ID, so find the top-level session this launch started in its Codex home. */
-function codexSession(record: LaunchRecord): string|undefined { return codexConversations(record)[0]?.id; }
-/** The top-level Codex conversations begun in a launch's home and folder since it started, oldest first. */
-export function codexConversations(record: LaunchRecord): {id:string;at:number;file:string}[] {
-  if (!record.codex_home) return [];
-  const started=Date.parse(record.started_at)-5000,candidates:{id:string;at:number;file:string}[]=[];
+function codexSession(record: LaunchRecord): string|undefined {
+  if (!record.codex_home) return undefined;
+  const started=Date.parse(record.started_at)-5000,candidates:{id:string;at:number}[]=[];
   const walk=(folder:string)=>{
     let entries:fs.Dirent[];try{entries=fs.readdirSync(folder,{withFileTypes:true});}catch{return;}
     for (const entry of entries) {
@@ -771,12 +769,12 @@ export function codexConversations(record: LaunchRecord): {id:string;at:number;f
         if (fs.statSync(file).mtimeMs<started) continue;
         const first=fs.readFileSync(file,'utf8').split('\n',1)[0]!;
         const meta=JSON.parse(first).payload;const at=Date.parse(meta?.timestamp);
-        if (meta?.id && meta.cwd===record.directory && !meta.parent_thread_id && meta.thread_source!=='subagent' && at>=started) candidates.push({id:meta.id,at,file});
+        if (meta?.id && meta.cwd===record.directory && !meta.parent_thread_id && meta.thread_source!=='subagent' && at>=started) candidates.push({id:meta.id,at});
       } catch { /* Skip a rollout still being written or not in the expected format. */ }
     }
   };
   walk(path.join(record.codex_home,'sessions'));
-  return candidates.sort((a,b)=>a.at-b.at);
+  return candidates.sort((a,b)=>a.at-b.at)[0]?.id;
 }
 /** A Session a host saves to a history service, and where: CONFIGURATION.md, Session history. */
 export interface SavedSession { id: string; organization: string; name: string; computer: string; directory: string; started_at: string; ended_at?: string|null;
@@ -1183,7 +1181,8 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
   if (resume===undefined) {
     if (nativeResume(context.nativeArgs)) return {};
     if (context.interactive) return fresh();
-    if (context.headless) { const id=randomUUID(); return {launch:id,...(harness==='claude'?{sessionId:id}:{}),record:{...record(id),headless:true}}; }
+    // Claude's -c continues a conversation, so it takes no ID for a new one.
+    if (context.headless) { const id=randomUUID(); return {launch:id,...(harness==='claude' && !context.nativeArgs.some(arg=>/^-p?c$/.test(arg))?{sessionId:id}:{}),record:{...record(id),headless:true}}; }
     return {};
   }
   if (!context.interactive) throw new Error('--resume reopens an interactive session; it cannot be combined with --exec or --print-launch');

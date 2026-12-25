@@ -7,8 +7,8 @@ const named='(?:passw(?:or)?d|passphrase|secret|(?:api|access|private|auth|encry
 type Rule={pattern:RegExp;allowed?:(match:RegExpMatchArray)=>boolean};
 /** What publishing a profile refuses, and looser rules: here a wrong guess hides a word, there it stops the person. */
 const rules:Rule[]=[...secretRules,
- {pattern:/-----BEGIN [A-Z ]*PRIVATE KEY-----[\w+/=:,.\s-]*?(?:-----END [A-Z ]*PRIVATE KEY-----|(?![\w+/=:,.\s-]))/g},
- {pattern:/\bafh_[\w-]{30,}/g},
+ {pattern:/\b(?:afh_|GOCSPX-|whsec_|hf_|lin_api_|dop_v1_|ops_|AGE-SECRET-KEY-)[\w+/=-]{20,}/g},
+ {pattern:/\bSG\.[\w-]{16,}\.[\w-]{16,}|\b1\/\/[\w-]{20,}/g},
  // password: "anything in quotes"
  {pattern:new RegExp(`${named}["'\`\\]\\s]{0,4}(?:=>|[:=])\\s{0,5}["'\`]([^"'\`\\n]{4,500})(?=["'\`])`,'gi')},
  // password: hunter2, but not password: string
@@ -20,10 +20,25 @@ const rules:Rule[]=[...secretRules,
 ];
 const sensitive=/key|token|secret|passw|pass$|credential|dsn|auth/i;
 
+/** The longest private key looked for, with whatever its lines are wrapped in. */
+const longestKey=50_000;
+/** The words of private keys, PGP's too, from BEGIN to END whatever stands between: quotes, commas, line numbers. Those
+ *  stay, so a line of JSON is still one. Without its END, only what is as long as a key's lines. */
+function* privateKeys(view:string,oneLine:boolean):Generator<[number,number]>{
+ const marks=[...view.matchAll(/-----(BEGIN|END) [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g)];
+ for(const [index,mark] of marks.entries()){
+  if(mark[1]!=='BEGIN')continue;
+  const next=marks[index+1],line=oneLine?view.indexOf('\n',mark.index):-1;
+  const limit=Math.min(mark.index+longestKey,line<0?view.length:line,next?.[1]==='BEGIN'?next.index:view.length);
+  const whole=next?.[1]==='END'&&next.index<limit,end=whole?next.index+next[0].length:limit;
+  for(const word of view.slice(mark.index,end).matchAll(/[\w+/=-]+/g))if((whole||word[0].length>=40)&&!/^(true|false|null)$/.test(word[0]))yield [mark.index+word.index,mark.index+word.index+word[0].length];
+ }
+}
+
 /** Hides what looks like a secret, and every value it was told is one. Each hidden character becomes one character, so
  *  a place in a file is the same place in what was sent: nothing has to remember how the two line up. */
 export class Secrets{
- private values=new Set<string>();private known:RegExp|undefined;private folders=new Map<string,number>();
+ private values=new Set<string>();private known:RegExp|undefined;private folders:string[]=[];private looked=new Map<string,{changed:number;folders:string[];files:string[]}>();private read=new Map<string,string>();
  constructor(env:NodeJS.ProcessEnv={}){for(const [name,value] of Object.entries(env))if(sensitive.test(name))this.add(name,value??'');}
  private add(name:string,value:string){
   const harmless=/^(true|false|null|none|undefined|example|changeme)$/i.test(value)||/^(\.{0,2}|~|[A-Za-z]:)[\\/]/.test(value)||/^https?:\/\/(localhost|127\.0\.0\.1)[:/\d]*$/.test(value);
@@ -32,27 +47,41 @@ export class Secrets{
   for(const form of [value,JSON.stringify(value).slice(1,-1)]){this.values.add(form);this.values.add(Buffer.from(form).toString('latin1'));}
   if(this.values.size>size)this.known=undefined;
  }
- /** Learns the values in a folder's .env files, down to two folders below it. */
- learn(folder:string){
-  if(Date.now()-(this.folders.get(folder)??0)<5*60_000)return;
-  this.folders.set(folder,Date.now());
+ /** The folders whose .env files count, each with two folders below it. */
+ watch(folders:string[]){this.folders=folders;this.learn();}
+ /** To be called after reading what will be sent and before hiding, so that a value written in between is known. A folder
+  *  is listed again only when something in it was added or removed, and a file read again only when it changed. */
+ learn(){
   const look=(directory:string,depth:number)=>{
-   let entries:fs.Dirent[];try{entries=fs.readdirSync(directory,{withFileTypes:true});}catch{return;}
-   for(const entry of entries){
-    const file=path.join(directory,entry.name);
-    if(entry.isDirectory()){if(depth<2&&!entry.name.startsWith('.')&&entry.name!=='node_modules')look(file,depth+1);continue;}
-    if(!/^\.env(?!.*(example|sample|template))|\.env$/i.test(entry.name))continue;
-    try{
-     for(const line of fs.readFileSync(file,'utf8').split('\n')){
-      const [,name,quoted,,plain]=/^\s*(?:export\s+)?([\w.-]+)\s*=\s*(?:((["'`]).*\3)|(.*?))\s*(?:\s#.*)?$/.exec(line)??[];
-      if(name)this.add(name,quoted?quoted.slice(1,-1):plain??'');
-     }
-    }catch{/* unreadable, so no agent read it here either */}
-   }
+   let known=this.looked.get(directory);
+   try{
+    const changed=fs.statSync(directory).mtimeMs;
+    if(known?.changed!==changed){
+     const entries=fs.readdirSync(directory,{withFileTypes:true});
+     known={changed,folders:entries.filter(entry=>entry.isDirectory()&&!entry.name.startsWith('.')&&entry.name!=='node_modules').map(entry=>path.join(directory,entry.name)),
+      files:entries.filter(entry=>!entry.isDirectory()&&/^\.env(?!.*(example|sample|template))|\.env$/i.test(entry.name)).map(entry=>path.join(directory,entry.name))};
+     this.looked.set(directory,known);
+    }
+   }catch{return;}
+   for(const file of known.files)this.learnFile(file);
+   if(depth<2)for(const folder of known.folders)look(folder,depth+1);
   };
-  look(folder,0);
+  for(const folder of new Set(this.folders))look(folder,0);
  }
- hide(text:string):string{
+ private learnFile(file:string){
+  try{
+   const {mtimeMs,size,ino}=fs.statSync(file),version=`${mtimeMs} ${size} ${ino}`;if(this.read.get(file)===version)return;
+   this.learnText(fs.readFileSync(file,'utf8'));this.read.set(file,version);
+  }catch{/* unreadable, so no agent read it here either */}
+ }
+ /** Learns the values in an .env file's text. */
+ learnText(text:string){
+  for(const line of text.split('\n')){
+   const [,name,quoted,,plain]=/^\s*(?:export\s+)?([\w.-]+)\s*=\s*(?:((["'`]).*\3)|(.*?))\s*(?:\s#.*)?$/.exec(line)??[];
+   if(name)this.add(name,quoted?quoted.slice(1,-1):plain??'');
+  }
+ }
+ hide(text:string,oneLine=false):string{
   const spans:Array<[number,number]>=[];
   // The same text with its escapes blanked, one character for one, so "\nghp_…" inside JSON starts a word.
   const view=text.replace(/\\+(?:[nrtbf]|u[0-9a-fA-F]{4})?/g,escape=>' '.repeat(escape.length));
@@ -61,6 +90,7 @@ export class Secrets{
    const value=(match[1]??match[0]).trimEnd(),start=match.index+(match[1]===undefined?0:match[0].lastIndexOf(match[1]));
    spans.push([start,start+value.length]);
   }
+  for(const span of privateKeys(view,oneLine))spans.push(span);
   if(this.values.size){
    this.known??=new RegExp([...this.values].sort((a,b)=>b.length-a.length).map(value=>/^\d+$/.test(value)?`(?<!\\d)${value}(?!\\d)`:value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|'),'g');
    for(const match of text.matchAll(this.known))spans.push([match.index,match.index+match[0].length]);
@@ -75,6 +105,6 @@ export class Secrets{
   }
   return result+text.slice(at);
  }
- /** The same for bytes: as many come out as went in. */
- hideBytes(bytes:Buffer):Buffer{return Buffer.from(this.hide(bytes.toString('latin1')),'latin1');}
+ /** The same for bytes: as many come out as went in. `oneLine`: each line stands alone, as in JSON Lines. */
+ hideBytes(bytes:Buffer,oneLine=false):Buffer{return Buffer.from(this.hide(bytes.toString('latin1'),oneLine),'latin1');}
 }

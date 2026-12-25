@@ -110,6 +110,12 @@ test('native resume arguments skip Agent Farm session IDs',t=>{
  assert.deepEqual(r.reported,[]);assert.deepEqual(f.launches(),[]);
 });
 
+test('a Claude launch without a tab is found by its launch ID, except when it continues a conversation',t=>{
+ const f=fixture(t),r=f.invoke('planner:claude',['--exec','--','-p','Hi']);assert.equal(r.status,0,r.stderr);
+ assert.equal(r.launched.argv[r.launched.argv.indexOf('--session-id')+1],f.launches()[0].id);
+ for(const flag of ['-c','-pc','--continue']){const r=f.invoke('planner:claude',['--exec','--','-p',flag,'Hi']);assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv.includes('--session-id'),false,flag);}
+});
+
 test('an interactive resume never asks which variant',{skip:process.platform!=='darwin'},t=>{
  const f=fixture(t),id=f.invoke('planner:claude').reported[0];
  // script(1) gives the CLI a real terminal, where a bare profile would otherwise ask.

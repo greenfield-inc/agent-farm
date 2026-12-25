@@ -3,7 +3,7 @@ import http from 'node:http';
 import {gunzipSync} from 'node:zlib';
 
 export async function standIn(){
- const state={sessions:new Map(),deleted:new Set(),requests:[],refuse:undefined,hold:undefined,searches:[]};
+ const state={sessions:new Map(),deleted:new Set(),requests:[],refuse:undefined,trouble:{},hold:undefined,searches:[]};
  const text=(value,name)=>{if(typeof value!=='string'||!value.trim()||value.length>200)throw [400,{error:`${name} must be text`}];};
  const facts=body=>{text(body.name,'name');text(body.agent,'agent');if(Number.isNaN(Date.parse(body.started_at)))throw [400,{error:'started_at'}];};
  const server=http.createServer(async(request,response)=>{
@@ -25,7 +25,7 @@ export async function standIn(){
    if(state.refuse)return send(...state.refuse);
    const [,organization,rest]=/^organizations\/(acme|globex)\/(.*)$/.exec(route)??[];if(!organization)return send(404,{error:'There is no such organization'});
    if(rest==='search'){state.searches.push({organization,...json()});return send(200,{results:[],next:null});}
-   const [,id,more='']=/^sessions\/([^/]+)\/?(.*)$/.exec(rest),key=`${organization}/${id}`;let session=state.sessions.get(key);
+   const [,id,more='']=/^sessions\/([^/]+)\/?(.*)$/.exec(rest),key=`${organization}/${id}`;if(state.trouble[key]==='close')return request.socket.destroy();if(state.trouble[key])return send(...state.trouble[key]);let session=state.sessions.get(key);
    if(method==='PUT'&&!more){
     const body=json();facts(body);text(body.computer,'computer');if(body.again)state.deleted.delete(key);if(state.deleted.has(key))return send(410,{error:'This Session was deleted'});
     session??={conversations:new Map(),records:new Map(),files:new Map()};session.facts=body;state.sessions.set(key,session);return send(200,{});
