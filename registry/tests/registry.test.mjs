@@ -1,10 +1,9 @@
 import {after,before,beforeEach,test} from 'node:test';
 import assert from 'node:assert/strict';
-import {execFile,execFileSync,spawn} from 'node:child_process';
+import {execFile,spawn} from 'node:child_process';
 import {createHash,generateKeyPairSync,sign} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -21,6 +20,7 @@ import {roundedInstalls} from '../dist/registry/src/gallery.js';
 import {createSite} from '../dist/registry/src/site.js';
 import {fakeGitHub} from '../dev/fake-github.mjs';
 import {virtualPasskey} from './passkey.mjs';
+import {freePort,startPostgres} from './postgres.mjs';
 
 const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(execFile);
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-registry-')));
@@ -28,24 +28,15 @@ process.env.TMPDIR=base; // So the check for leftover folders sees only this run
 const mira=101,otto=102,stranger=103,operator=104;
 let db,postgres,service,hub,hubUrl,url,env,keyFile,publicKey;
 
-const postgresBin=()=>{
- const found=[process.env.PG_BIN,...['/usr/lib/postgresql','/opt/homebrew/opt'].flatMap(root=>fs.existsSync(root)?fs.readdirSync(root).filter(name=>/^(postgresql@)?\d+$/.test(name)).map(name=>path.join(root,name,'bin')):[])].find(folder=>folder&&fs.existsSync(path.join(folder,'initdb')));
- assert.ok(found,'These tests need Postgres; set PG_BIN to the folder that holds initdb');return found;
-};
-const freePort=()=>new Promise(resolve=>{const server=net.createServer().listen(0,'127.0.0.1',()=>{const {port}=server.address();server.close(()=>resolve(port));});});
 const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(`http://127.0.0.1:${server.address().port}`)));
 const run=(script,args=[],more={})=>execute(process.execPath,[here(script),...args],{env:{...env,...more}});
 const signer=(...args)=>run('../dist/registry/src/signer.js',args);
 
 before(async()=>{
- const bin=postgresBin(),port=await freePort(),data=path.join(base,'postgres');
- execFileSync(path.join(bin,'initdb'),['-D',data,'-U','registry','-A','trust','--no-sync'],{stdio:'ignore'});
- execFileSync(path.join(bin,'pg_ctl'),['-D',data,'-w','-l',path.join(base,'postgres.log'),'-o',`-p ${port} -h 127.0.0.1 -c unix_socket_directories= -c fsync=off`,'start'],{stdio:'ignore'});
- postgres=()=>execFileSync(path.join(bin,'pg_ctl'),['-D',data,'-m','immediate','stop'],{stdio:'ignore'});
- execFileSync(path.join(bin,'createdb'),['-h','127.0.0.1','-p',String(port),'-U','registry','registry_dev']);
+ const {address,stop}=await startPostgres(base,'registry');postgres=stop;
  keyFile=path.join(base,'key.pem');const pair=generateKeyPairSync('ec',{namedCurve:'P-256'});
  fs.writeFileSync(keyFile,pair.privateKey.export({type:'pkcs8',format:'pem'}));publicKey=pair.publicKey.export({type:'spki',format:'pem'});
- env={PATH:process.env.PATH,HOME:base,DATABASE_URL:`postgres://registry@127.0.0.1:${port}/registry_dev`,PULLED_STORE:path.join(base,'pulled'),SIGNING_KEY:keyFile};
+ env={PATH:process.env.PATH,HOME:base,DATABASE_URL:address,PULLED_STORE:path.join(base,'pulled'),SIGNING_KEY:keyFile};
  await run('../dist/registry/src/admin.js',['setup']);
  db=new pg.Pool({connectionString:env.DATABASE_URL});db.on('error',()=>{});
  hub=fakeGitHub();hubUrl=await listen(hub.server);
@@ -439,13 +430,15 @@ test('Cloud Storage and Google\'s key service are called as documented',async()=
   const target=new URL(address);
   if(target.hostname==='storage.googleapis.com'){
    if(init.method==='POST'){const name=target.searchParams.get('name');if(objects.has(name)&&target.searchParams.get('ifGenerationMatch')==='0')return new Response('',{status:412});objects.set(name,Buffer.from(init.body));return new Response('{}');}
-   const name=decodeURIComponent(target.pathname.split('/o/')[1]);return objects.has(name)?new Response(objects.get(name)):new Response('',{status:404});
+   if(target.pathname.endsWith('/o')){const names=[...objects.keys()].filter(name=>name.startsWith(target.searchParams.get('prefix')));return Response.json({items:names.slice(0,1).map(name=>({name})),...(names.length>1?{nextPageToken:'more'}:{})});}
+   const name=decodeURIComponent(target.pathname.split('/o/')[1]);if(init.method==='DELETE')return new Response(null,{status:objects.delete(name)?204:404});return objects.has(name)?new Response(objects.get(name)):new Response('',{status:404});
   }
   if(target.pathname.endsWith('/publicKey'))return Response.json({pem:publicKey});
   payloads.push(JSON.parse(init.body).digest.sha256);return Response.json({signature:(await localTestKey(keyFile).sign(Buffer.from('payload'))).toString('base64')});
  },payloads=[],store=cloudStore('bucket',request);
  await store.put('a/b',Buffer.from('one'));await store.put('a/b',Buffer.from('two'));assert.equal((await store.get('a/b')).toString(),'one');
  await store.put('a/b',Buffer.from('two'),{replace:true});assert.equal((await store.get('a/b')).toString(),'two');assert.equal(await store.get('none'),undefined);
+ await store.put('a/c',Buffer.from('one'));await store.put('ab/c',Buffer.from('one'));await store.removeFolder('a');assert.deepEqual([...objects.keys()],['ab/c']);
  const key=googleKey('projects/p/locations/l/keyRings/r/cryptoKeys/k/cryptoKeyVersions/1',request);
  assert.equal(await key.publicKey(),publicKey);assert.ok((await key.sign(Buffer.from('payload'))).length>60);assert.equal(payloads[0],createHash('sha256').update('payload').digest('base64'));
 });

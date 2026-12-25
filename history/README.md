@@ -1,0 +1,65 @@
+# Session history
+
+The service that keeps an organization's Sessions: conversations, files and Agent
+Farm's telemetry. Members read and search them, people and agents alike. Postgres holds
+the facts, the messages and the search; a file store holds files and raw records.
+It is separate from the [registry](../registry/README.md), with its own database and
+bucket, because this data is private. Nothing is deployed yet, and nothing sends to it yet.
+
+[CONTRACT.md](CONTRACT.md) has every request, who sees what, and the limits.
+
+## Run it on your computer
+
+You need Postgres 14 or later. Use a database whose name ends in `_dev`, and made-up Sessions.
+
+```sh
+pnpm install --frozen-lockfile && pnpm --filter ./history build
+cd history
+createdb history_dev
+export DATABASE_URL=postgres://127.0.0.1/history_dev FILE_STORE=../tmp/history
+export GITHUB_CLIENT_ID=stand-in GITHUB_STAND_IN=http://127.0.0.1:8081
+
+node dist/history/src/admin.js setup
+node dist/history/src/admin.js add-admin acme 101 mira-example
+node ../registry/dev/fake-github.mjs &   # signs everyone in as account 101
+node dist/history/src/server.js          # http://127.0.0.1:8090
+```
+
+`curl -d '{"device_code":"device-1"}' http://127.0.0.1:8090/v1/sign-in/token` then gives you a token.
+
+`pnpm --filter ./history test` starts its own temporary Postgres. Set `PG_BIN` to the
+folder holding `initdb` if it isn't found.
+
+## Settings
+
+| Variable | Meaning |
+| --- | --- |
+| `DATABASE_URL` | Postgres address |
+| `FILE_STORE` | A folder, or `gs://bucket` |
+| `GITHUB_CLIENT_ID` | A GitHub OAuth app with device flow on |
+| `GITHUB_STAND_IN` | A stand-in GitHub on this computer, for development; refused on Cloud Run |
+| `PORT` | Defaults to 8090 |
+
+## Organizations and people
+
+There are no invites. The operator runs `node dist/history/src/admin.js` with:
+
+| Command | What it does |
+| --- | --- |
+| `setup` | Creates the tables in an empty database |
+| `add-member ORGANIZATION GITHUB-ID LOGIN` | Adds a member, and the organization if it's new |
+| `add-admin ORGANIZATION GITHUB-ID LOGIN` | The same, as an admin, who can delete any of its Sessions. `add-member` makes them a plain member again |
+| `remove-member ORGANIZATION GITHUB-ID` | Ends their access to it at once. Their Sessions stay |
+| `end-sign-ins GITHUB-ID` | Signs a person out everywhere at once, for a lost computer |
+
+People are added by GitHub's permanent account number, since a login can change hands.
+
+## Before it goes online
+
+- **Deleting for good** also needs the bucket's soft delete and object versioning off. Database
+  backups still hold a deleted Session until they expire, so keep them for a short, stated time.
+- **Rates** are counted in each copy of the service on its own. The sender's address is read
+  as Cloud Run gives it, without a load balancer in front.
+- **Logs** never hold conversation text, file names, searches or tokens. An error is logged
+  as its code and place, without its message. Postgres logs failed statements itself, and can
+  quote their contents: set `log_min_error_statement` to `panic` and `log_error_verbosity` to `terse`.

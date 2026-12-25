@@ -79,6 +79,7 @@ snapshots to `.agent-farm/snapshots/`, which are both gitignored.
 - `plugins/`: the bundled plugins that the npm package ships. See [RUNBOOK.md](../RUNBOOK.md#update-bundled-plugins) for how each one is updated.
 - `skills/merge-my-profile-update/`: the skill Agent Farm copies beside a profile update that clashes with the person's edits.
 - `registry/`: the profile registry, a separate private package, so its dependencies never reach the CLI. It compiles the `src/profile-*.ts` checks and signed-list reader it shares with the CLI. See [registry/README.md](../registry/README.md).
+- `history/`: the Session history service, another separate private package. It compiles the sign-in, database and file store code of `registry/src/`. See [history/README.md](../history/README.md).
 - `examples/`: sample agents, skills, and a repository workspace.
 
 ## Scripts
@@ -91,7 +92,7 @@ snapshots to `.agent-farm/snapshots/`, which are both gitignored.
 
 `tests/docs-links.test.mjs` fails when a relative link or `#anchor` in a tracked
 Markdown file points nowhere. Pull requests run `pnpm typecheck` and the test
-suite in CI (`.github/workflows/ci.yml`, which also tests the registry, and `.github/workflows/test.yml` on Linux, macOS and Windows).
+suite in CI (`.github/workflows/ci.yml`, which also tests the registry and the Session history, and `.github/workflows/test.yml` on Linux, macOS and Windows).
 
 `tests/greenfield-names.test.mjs` fails when a file under `plugins/greenfield*/`
 names Parsa or Tyler, so skills never send agents to a specific person. To keep a

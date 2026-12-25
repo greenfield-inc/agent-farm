@@ -25,6 +25,22 @@ importers:
         specifier: 5.9.3
         version: 5.9.3
 
+  history:
+    dependencies:
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+    devDependencies:
+      '@types/node':
+        specifier: 22.19.11
+        version: 22.19.11
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+
   registry:
     dependencies:
       pg:
