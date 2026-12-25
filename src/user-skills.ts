@@ -3,7 +3,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {resolve,resolveProfile,splitVariant} from './compiler.js';
 import {stringify} from 'yaml';
-import {files,hash,harnessNames,symlink,unlink,type Harness} from './runtime.js';
+import {files,hash,harnessNames,nativeOpencodeConfigHome,symlink,unlink,type Harness} from './runtime.js';
 import {userSkillSource} from './skill-layout.js';
 import {namespaces} from './config.js';
 
@@ -18,7 +18,7 @@ function harness(value: string): Harness {
 function nativeSkillHome(selected: Exclude<Harness,'agy'>,options: UserSkillOptions):string {
   const home=options.home ?? os.homedir(),env=options.env ?? process.env;
   if(selected==='codex')return env.AGENT_FARM_NATIVE_CODEX_HOME ?? env.ORCHESTRA_NATIVE_CODEX_HOME ?? env.CODEX_HOME ?? path.join(home,'.codex');
-  if(selected==='opencode')return path.join(env.XDG_CONFIG_HOME ?? path.join(home,'.config'),'opencode');
+  if(selected==='opencode')return nativeOpencodeConfigHome(env,home);
   return env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude');
 }
 function assertGlobalSkills(selected: Harness): asserts selected is Exclude<Harness,'agy'> {

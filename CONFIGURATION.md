@@ -314,7 +314,10 @@ host-provider overrides are therefore explicitly unsupported. Native child
 agents and Agent Farm-managed `--resume`/`--print-acp` are also unsupported; use
 `mode: process` and native `opencode --session ID` passthrough instead. Unlike
 `agy`, OpenCode global skills are supported at `~/.config/opencode/skills` (or the
-corresponding directory under `XDG_CONFIG_HOME`).
+corresponding directory under `XDG_CONFIG_HOME`). When that directory exists,
+the launch adds it to `skills.paths` so the isolated config still discovers it;
+`AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME` preserves its location for Agent Farm
+commands run inside a launch.
 
 ## Profiles
 
@@ -1551,7 +1554,8 @@ Claude, Codex, and OpenCode user skill directories are global. Agent Farm theref
 to load a same-named skill from a different plugin instead of renaming or
 overwriting it. `agy` global mounting is unsupported; its prompt-based bundle
 still carries selected skill paths for `agent-farm run`. The error names the skill and both plugin owners. `agent-farm
-loaded` shows the owning plugin for every profile and skill. This conservative
+loaded` shows the owning plugin for every profile and skill. `agent-farm status
+global` without `--harness` lists Claude, Codex, and OpenCode. This conservative
 rule is portable across the harnesses: Codex documents duplicate frontmatter
 names as separate entries, while Claude documents name-based override precedence.
 

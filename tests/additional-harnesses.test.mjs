@@ -81,10 +81,13 @@ test('opencode compilation generates native config and runtime mounts prompt, sk
  assert.equal(interactive.argv[0],'opencode');assert.equal(interactive.argv.includes('run'),false);
  assert.equal(interactive.argv[interactive.argv.indexOf('--agent')+1],'agent-farm');
  assert.equal(interactive.env.OPENCODE_DISABLE_PROJECT_CONFIG,'1');assert.equal(interactive.env.OPENCODE_DISABLE_EXTERNAL_SKILLS,'1');assert.equal(interactive.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,'1');assert.ok(interactive.env.XDG_CONFIG_HOME);
-  assert.equal(interactive.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(interactive.env.OPENCODE_CONFIG_DIR,interactive.env.XDG_CONFIG_HOME);
+  assert.equal(interactive.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(interactive.env.OPENCODE_CONFIG_DIR,interactive.env.XDG_CONFIG_HOME);assert.equal(interactive.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME,path.join(f.home,'.config/opencode'));
   const withMessage=command(bundle,'main',{...f.options,message:'Start literally'});assert.deepEqual(withMessage.argv.slice(-2),['--prompt','Start literally']);
+  const globalSkills=path.join(f.home,'.config/opencode/skills');
+  fs.mkdirSync(path.join(globalSkills,'global-proof'),{recursive:true});fs.writeFileSync(path.join(globalSkills,'global-proof/SKILL.md'),'---\nname: global-proof\ndescription: Global proof\n---\nGLOBAL');
   const prepared=command(bundle,'main',{...f.options,prepare:true,headless:true,message:'Review this',args:['mode=fast']});
   const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+  assert.deepEqual(config.skills.paths,[path.join(bundle,'main/skills'),globalSkills]);
   assert.match(config.agent['agent-farm'].prompt,/LAUNCH CONTEXT\nheadless: true\nmode: fast/);assert.equal(config.agent['agent-farm'].variant,'high');
  assert.ok(prepared.argv.includes('run'));assert.deepEqual(prepared.argv.slice(-2),['--','Review this']);
  assert.equal(prepared.argv[prepared.argv.indexOf('--format')+1],'json');
@@ -144,6 +147,13 @@ test('OpenCode OAuth uses its real mcp auth command; agy login and global skills
  loadProfile(f.root,'planner',{home:f.home,env:f.env});assert.equal(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8').includes('PROOF'),true);
  unloadProfile('planner',{home:f.home,env:f.env});assert.equal(fs.existsSync(destination),false);
  const agy=fixture(t,'agy');assert.throws(()=>loadProfile(agy.root,'planner',{home:agy.home,env:agy.env}),/agy.*global skills.*not supported|Global skills.*agy/i);
+});
+
+test('status global lists OpenCode alongside Claude and Codex',t=>{
+  const f=fixture(t,'opencode');
+  const result=spawnSync(process.execPath,[cli,'status','global','--config-root',f.root],{env:f.env,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  for(const harness of ['claude','codex','opencode'])assert.match(result.stdout,new RegExp('^'+harness+': \\d+ global skill\\(s\\)$','m'));
 });
 
 test('new harnesses have native resume passthrough, explicit Agent Farm resume errors, and no Codex telemetry injection',t=>{

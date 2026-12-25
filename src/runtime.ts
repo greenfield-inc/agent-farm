@@ -30,6 +30,10 @@ export function opencodeConnection(value: Connection): Record<string,unknown> {
     ...(value.auth==='bearer_env' ? {headers:{Authorization:'Bearer {env:'+value.env_var+'}'}} : {})}
     : {type:'local',command:[value.command,...value.args],environment:{...Object.fromEntries(value.env_vars.map(key=>[key,'{env:'+key+'}'])),...value.env}};
 }
+/** The real OpenCode config directory, preserved across Agent Farm's isolated launch config. */
+export function nativeOpencodeConfigHome(env: NodeJS.ProcessEnv,home=os.homedir()): string {
+  return env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME ?? path.join(env.XDG_CONFIG_HOME ?? path.join(home,'.config'),'opencode');
+}
 /** Inherited OpenCode config sources are neutralized in launches and native auth probes. */
 export function opencodeIsolation(home=os.homedir()): Record<string,string> {
   const xdg=path.join(home,'.cache/agent-farm/opencode-empty-config');
@@ -1021,11 +1025,16 @@ function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string
   const native=config.agent['agent-farm']!;
   if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
   if(resolved.access)config.mcp={...config.mcp,[telemetryServerName]:opencodeConnection(resolved.telemetryConnection)};
-  const home=options.home ?? os.homedir();
+  const home=options.home ?? os.homedir(),nativeConfig=nativeOpencodeConfigHome(resolved.env,home);
+  const globalSkills=path.join(nativeConfig,'skills');
+  if(fs.existsSync(globalSkills)){
+    const paths=config.skills?.paths ?? [];
+    if(!paths.includes(globalSkills))config.skills={...config.skills,paths:[...paths,globalSkills]};
+  }
   const content=JSON.stringify(config,null,2)+'\n',isolated=opencodeIsolation(home);
   const file=path.join(home,'.cache/agent-farm/opencode',hash(content).slice(0,24)+'.json');
   Object.assign(resolved.envOverrides,{
-    OPENCODE_CONFIG:file,...isolated,
+    OPENCODE_CONFIG:file,...isolated,AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:nativeConfig,
     OPENCODE_DISABLE_PROJECT_CONFIG:'1',OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
   });
   if(options.prepare!==false){

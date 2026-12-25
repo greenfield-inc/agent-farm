@@ -145,7 +145,7 @@ try {
     if(operation==='set')await beforeStart(path.resolve(values['config-root']!));
     if(operation==='status') {
       if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness HARNESS]');
-      for(const harness of values.harness?[values.harness]:['claude','codex']) {
+      for(const harness of values.harness?[values.harness]:['claude','codex','opencode']) {
         const entries=globalSkills({harness});
         console.log(`${harness}: ${entries.length} global skill(s)`);
         for(const e of entries)console.log(`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} — ${e.destination}`);
