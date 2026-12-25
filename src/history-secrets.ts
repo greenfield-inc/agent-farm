@@ -18,6 +18,8 @@ const rules:Rule[]=[...secretRules,
  // A line of an .env file
  {pattern:/\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|DSN|CREDENTIALS?)=\s{0,2}["']?([^\s"'`$<>][^\s"'`<>]{3,2000})/g},
 ];
+/** An .env file's name. Examples hold no secrets. */
+export const envFile=/^\.env(?!.*(example|sample|template))|\.env$/i;
 const sensitive=/key|token|secret|passw|pass$|credential|dsn|auth/i;
 
 /** The longest private key looked for, with whatever its lines are wrapped in. */
@@ -59,7 +61,7 @@ export class Secrets{
     if(known?.changed!==changed){
      const entries=fs.readdirSync(directory,{withFileTypes:true});
      known={changed,folders:entries.filter(entry=>entry.isDirectory()&&!entry.name.startsWith('.')&&entry.name!=='node_modules').map(entry=>path.join(directory,entry.name)),
-      files:entries.filter(entry=>!entry.isDirectory()&&/^\.env(?!.*(example|sample|template))|\.env$/i.test(entry.name)).map(entry=>path.join(directory,entry.name))};
+      files:entries.filter(entry=>!entry.isDirectory()&&envFile.test(entry.name)).map(entry=>path.join(directory,entry.name))};
      this.looked.set(directory,known);
     }
    }catch{return;}

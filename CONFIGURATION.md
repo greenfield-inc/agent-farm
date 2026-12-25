@@ -768,7 +768,9 @@ is an error, because the conversation belongs to the other harness, unless you
 add `--switch-profile` (below). If the
 session closed before anything was saved, Agent Farm starts a new conversation
 under the same ID. An ID Agent Farm did not record is passed to the harness as
-a native session ID. `--resume` works only for interactive launches, and it
+a native session ID. Codex picks its own conversation ID: a resume reopens the one the
+launch's telemetry names. Without telemetry it is the first one begun in the launch's
+folder since it started that no other launch's telemetry or record names. `--resume` works only for interactive launches, and it
 cannot be combined with native resume arguments such as `-- --continue`; those
 leave session identity to the harness.
 
@@ -1407,20 +1409,22 @@ unreadable, and an entry with a mistake in it.
   with its own tab must be listed.
 - `transcripts` names conversations a launch can't tell: an ACP session, or one begun
   inside a Claude tab with `/clear`.
-- Codex picks its own conversation IDs. A Codex conversation is sent when the launch was
-  resumed, when the launch's telemetry names it (this covers `/new`), or when the host
-  names it in `transcripts`. Otherwise it is left out, and `send` lists the launch under `left_out`.
+- Codex picks its own conversation IDs. A Codex conversation is sent when the launch's
+  telemetry names it (this covers `/new`, and a resume of one it named) and no launch outside
+  the Session has it too, or when the host names it in `transcripts`. Otherwise it is left out,
+  and `send` lists the launch under `left_out`.
 - Native subagents aren't sent on their own. Their results are in the conversation.
 
 **`send --follow`** runs until its standard input closes, so it ends with the program that
-started it. It sends conversations every 5 seconds, and files and telemetry every 30. No
+started it. It sends conversations every 5 seconds, and files and telemetry every 30
+(every 5 until a Session is `saved`). No
 agent waits for it, and it runs at a low priority. It writes nothing to disk: it asks the
 service what it has and goes on from there. When the service can't be reached or refuses,
 it tries again later. A long past is sent at about 3 MB a second, so that running Sessions
 keep up. It prints a JSON line when a Session becomes `sending`, `saved` or
 `waiting` (with a `reason`). One Session that waits doesn't hold up the others. A Session with
 `ended_at` is looked at for a minute more, for its last words and telemetry. Without `--follow` it sends what there is and exits, with 1 if
-something is still waiting.
+any Session is still waiting.
 
 **What is sent**: the agents' own transcripts, the launches' telemetry from the
 `telemetry.directory` in host settings (names the OS user, computer, folders and account;

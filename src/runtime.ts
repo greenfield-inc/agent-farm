@@ -689,6 +689,8 @@ export interface LaunchOptions { headless?: boolean; nativeArgs?: string[]; mess
 
 /** What an interactive launch used, so `--resume <id>` can reopen the same native session without asking again. */
 export interface LaunchRecord { id: string; profile: string; variant?: string; harness: 'claude'|'codex'; directory: string; started_at: string; codex_home?: string; native_session_id?: string;
+  /** Codex: the launch's own telemetry named native_session_id. Without this it was found by its folder and time, which can be wrong. */
+  native_session_known?: boolean;
   /** profile or agent: what `profile` names. */
   entry_kind?: 'profile'|'agent';
   /** The launch that started this one, from --parent or the AGENT_FARM_PARENT token, and the link it used. */
@@ -755,10 +757,34 @@ function claudeTranscriptExists(id: string, env: NodeJS.ProcessEnv, home: string
   const projects=path.join(env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude'),'projects');
   try { return fs.readdirSync(projects).some(folder=>fs.existsSync(path.join(projects,folder,id+'.jsonl'))); } catch { return false; }
 }
-/** Codex picks its own session ID, so find the top-level session this launch started in its Codex home. */
-function codexSession(record: LaunchRecord): string|undefined {
+/** Adds the conversations a launch's telemetry log names, first named first: Codex puts its own in every event it reports.
+ *  Reads from byte `from`; returns where to go on when the log has grown. */
+export function codexConversations(log: string, names: Set<string>, from=0): number {
+  let descriptor:number;try{descriptor=fs.openSync(log,'r');}catch{return from;}
+  try {
+    for (const size=fs.fstatSync(descriptor).size;from<size;) {
+      // A little is read twice, for a name that was only half there.
+      const start=Math.max(0,from-200),bytes=Buffer.alloc(Math.min(size-start,8*1024*1024)),end=start+fs.readSync(descriptor,bytes,0,bytes.length,start);
+      if (end<=from) break;
+      for (const [,id] of bytes.toString('latin1').matchAll(/"key":"conversation\.id","value":\{"stringValue":"([0-9a-f-]{36})"/g)) names.add(id!);
+      from=end;
+    }
+  } finally { fs.closeSync(descriptor); }
+  return from;
+}
+/** Codex picks its own session ID, so find the top-level session this launch started in its Codex home: the one its
+ *  telemetry names, else the first begun in its folder that no other launch's telemetry or record names. */
+function codexSession(record: LaunchRecord, home: string, telemetry?: string): {id:string;known:boolean}|undefined {
   if (!record.codex_home) return undefined;
-  const started=Date.parse(record.started_at)-5000,candidates:{id:string;at:number}[]=[];
+  const started=Date.parse(record.started_at)-5000,sessions:{id:string;at:number;cwd:string}[]=[],own=new Set<string>(),others=new Set<string>();
+  const list=(folder:string|undefined)=>{try{return folder===undefined?[]:fs.readdirSync(folder);}catch{return [];}};
+  for (const name of list(telemetry)) try {
+    const folder=path.join(telemetry!,name),log=path.join(folder,'logs.jsonl');
+    if (fs.statSync(log).mtimeMs<started) continue;
+    const {attributes}=JSON.parse(fs.readFileSync(path.join(folder,'session.json'),'utf8'));
+    if (attributes['agent_farm.harness']!=='claude') codexConversations(log,attributes['agent_farm.launch.id']===record.id ? own : others);
+  } catch { /* No log, or not in the expected format. */ }
+  for (const name of list(launchRecords(home))) { const other=name.endsWith('.json') ? readLaunchRecord(name.slice(0,-5),home) : undefined; if (other?.native_session_id && other.id!==record.id) others.add(other.native_session_id); }
   const walk=(folder:string)=>{
     let entries:fs.Dirent[];try{entries=fs.readdirSync(folder,{withFileTypes:true});}catch{return;}
     for (const entry of entries) {
@@ -769,12 +795,15 @@ function codexSession(record: LaunchRecord): string|undefined {
         if (fs.statSync(file).mtimeMs<started) continue;
         const first=fs.readFileSync(file,'utf8').split('\n',1)[0]!;
         const meta=JSON.parse(first).payload;const at=Date.parse(meta?.timestamp);
-        if (meta?.id && meta.cwd===record.directory && !meta.parent_thread_id && meta.thread_source!=='subagent' && at>=started) candidates.push({id:meta.id,at});
+        if (meta?.id && !meta.parent_thread_id && meta.thread_source!=='subagent') sessions.push({id:meta.id,at,cwd:meta.cwd});
       } catch { /* Skip a rollout still being written or not in the expected format. */ }
     }
   };
   walk(path.join(record.codex_home,'sessions'));
-  return candidates.sort((a,b)=>a.at-b.at)[0]?.id;
+  // Named but not on disk: nothing was said in it, so no other conversation is this launch's either.
+  if (own.size) { const id=[...own].find(name=>sessions.some(item=>item.id===name)); return id ? {id,known:true} : undefined; }
+  const found=sessions.filter(item=>item.cwd===record.directory && item.at>=started && !others.has(item.id)).sort((a,b)=>a.at-b.at)[0];
+  return found && {id:found.id,known:false};
 }
 /** A Session a host saves to a history service, and where: CONFIGURATION.md, Session history. */
 export interface SavedSession { id: string; organization: string; name: string; computer: string; directory: string; started_at: string; ended_at?: string|null;
@@ -1171,6 +1200,8 @@ export interface LaunchSession { resume?: string; sessionId?: string; report?: s
 export function launchSession(manifest: Manifest, harness: 'claude'|'codex', resume: string|undefined, context: {interactive: boolean; nativeArgs: string[]; env?: NodeJS.ProcessEnv; home?: string;
   /** A headless launch (--exec, a process child) gets an ID and a record too, but no native session to resume. */
   headless?: boolean; route?: string; launch?: LaunchContext;
+  /** The telemetry store, where a Codex launch's conversation is named. */
+  telemetry?: string;
   /** --switch-profile: a resume recorded under another profile continues under this one, on the same harness. */
   switchProfile?: boolean}): LaunchSession {
   const env=context.env ?? process.env,home=context.home ?? os.homedir(),snapshot=manifest.snapshot ? snapshotReference(manifest.snapshot.path,manifest.directory) : undefined;
@@ -1182,7 +1213,7 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
     if (nativeResume(context.nativeArgs)) return {};
     if (context.interactive) return fresh();
     // Claude's -c continues a conversation, so it takes no ID for a new one.
-    if (context.headless) { const id=randomUUID(); return {launch:id,...(harness==='claude' && !context.nativeArgs.some(arg=>/^-p?c$/.test(arg))?{sessionId:id}:{}),record:{...record(id),headless:true}}; }
+    if (context.headless) { const id=randomUUID(); return {launch:id,...(harness==='claude' && !context.nativeArgs.some(arg=>/^-(?:c|pc|cp)$/.test(arg))?{sessionId:id}:{}),record:{...record(id),headless:true}}; }
     return {};
   }
   if (!context.interactive) throw new Error('--resume reopens an interactive session; it cannot be combined with --exec or --print-launch');
@@ -1201,14 +1232,15 @@ export function launchSession(manifest: Manifest, harness: 'claude'|'codex', res
     const hint=saved.harness==='claude' && harness==='claude' ? `, or add --switch-profile to continue it as ${variant?`${profile}:${variant}`:profile}` : '';
     throw new Error(`Session ${resume} was launched as ${saved.profile}${saved.variant?':'+saved.variant:''} on ${saved.harness}; resume it with that profile and variant${hint}`);
   }
-  const native=saved.native_session_id ?? (harness==='claude' ? (claudeTranscriptExists(saved.id,env,home) ? saved.id : undefined) : codexSession(saved));
+  const codex=harness==='codex' && !saved.native_session_id ? codexSession(saved,home,context.telemetry) : undefined;
+  const native=saved.native_session_id ?? (harness==='claude' ? (claudeTranscriptExists(saved.id,env,home) ? saved.id : undefined) : codex?.id);
   if (!native) {
     // Nothing was said before the panel closed; start fresh under the same ID so the host keeps one handle.
     console.error(`agent-farm: no saved conversation for ${resume}; starting a new one`);
     return {...fresh(saved.id),record:{...saved,started_at:new Date().toISOString(),...(snapshot?{snapshot}:{})}};
   }
   // A resume keeps its record's snapshot; --reload (or a record from before snapshots) records the one it used now.
-  const updated={...saved,native_session_id:native,...(snapshot?{snapshot}:{})};
+  const updated={...saved,native_session_id:native,...(codex?.known?{native_session_known:true}:{}),...(snapshot?{snapshot}:{})};
   return {resume:native,report:resume,launch:saved.id,record:canonical(updated)===canonical(saved) ? undefined : updated};
 }
 /** `--resume ID --switch-profile`: the recorded conversation continues under `ref`, as a new launch with its own ID
@@ -1265,7 +1297,8 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const nativeArgs=[...(values['native-arg'] ?? []),...args.slice(separator+1)];
   // A dispatcher passes no context: its child is an agent, started through the process link its route names.
   const started=start.context ?? (route==='main' ? undefined : {entry_kind:'agent' as const,link:route.slice(route.lastIndexOf('/')+1)});
-  const session=launchSession(manifest,selected.harness,values.resume,{interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started,switchProfile:values['switch-profile']});
+  const telemetry=values.resume===undefined ? undefined : resolveTelemetry(path.resolve(configRoot ?? process.env.AGENT_FARM_CONFIG_ROOT ?? path.join(os.homedir(),'.config/agent-farm')),manifest.workspace_telemetry).directory;
+  const session=launchSession(manifest,selected.harness,values.resume,{telemetry,interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started,switchProfile:values['switch-profile']});
   // A printed launch is spawned by its consumer: it gets an ID for its children's parent token and telemetry, but no record.
   const launchId=session.launch ?? (values['print-launch'] ? randomUUID() : undefined);
   // Telemetry carries how this launch started: from its record (a resume keeps its first parent), else from the check.

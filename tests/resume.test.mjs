@@ -90,6 +90,19 @@ test('a Codex resume finds the top-level session the launch started and ignores 
  assert.equal(f.launches()[0].native_session_id,'22222222-2222-2222-2222-222222222222');assert.deepEqual(r.reported,[id]);
 });
 
+test('a Codex resume opens the launch\'s own conversation, and never one another launch has',t=>{
+ const f=fixture(t),tab=()=>f.invoke('planner').reported[0],record=id=>f.launches().find(item=>item.id===id),conversation=n=>`${n}`.repeat(8)+'-1111-4111-8111-'+`${n}`.repeat(12);
+ const say=(n,seconds=0)=>{const day=path.join(f.launches()[0].codex_home,'sessions/2026/12/03');fs.mkdirSync(day,{recursive:true});fs.writeFileSync(path.join(day,`rollout-x-${conversation(n)}.jsonl`),JSON.stringify({type:'session_meta',payload:{id:conversation(n),timestamp:new Date(Date.now()+seconds*1000).toISOString(),cwd:f.target,thread_source:'user'}})+'\n');};
+ const telemetry=(launch,...ns)=>{const folder=path.join(f.home,'.local/state/agent-farm/telemetry',launch);fs.mkdirSync(folder,{recursive:true});fs.writeFileSync(path.join(folder,'session.json'),JSON.stringify({attributes:{'agent_farm.launch.id':launch,'agent_farm.harness':'codex'}}));fs.writeFileSync(path.join(folder,'logs.jsonl'),ns.map(n=>JSON.stringify({attributes:[{key:'conversation.id',value:{stringValue:conversation(n)}}]})+'\n').join(''));};
+ const resume=id=>{const r=f.invoke('planner',['--resume',id]);assert.equal(r.status,0,r.stderr);return r.launched.argv[0]==='resume'?r.launched.argv[1]:undefined;};
+ const [a,b,c,d]=[tab(),tab(),tab(),tab()];
+ say(2,-3);telemetry(b,2);say(1);telemetry(a,1);
+ assert.equal(resume(a),conversation(1),'its telemetry names it');assert.equal(record(a).native_session_known,true);assert.equal(resume(a),conversation(1));
+ assert.equal(resume(c),undefined,'both conversations are other launches\'');
+ telemetry(d,4);say(5);assert.equal(resume(d),undefined,'its own was never written to');
+ assert.equal(resume(c),conversation(5),'without telemetry, one nobody else has');assert.equal(record(c).native_session_known,undefined);
+});
+
 test('an unrecorded ID is handed to the harness as a native session ID',t=>{
  const f=fixture(t),r=f.invoke('planner:claude',['--resume','native-session']);
  assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv[r.launched.argv.indexOf('--resume')+1],'native-session');
@@ -113,7 +126,7 @@ test('native resume arguments skip Agent Farm session IDs',t=>{
 test('a Claude launch without a tab is found by its launch ID, except when it continues a conversation',t=>{
  const f=fixture(t),r=f.invoke('planner:claude',['--exec','--','-p','Hi']);assert.equal(r.status,0,r.stderr);
  assert.equal(r.launched.argv[r.launched.argv.indexOf('--session-id')+1],f.launches()[0].id);
- for(const flag of ['-c','-pc','--continue']){const r=f.invoke('planner:claude',['--exec','--','-p',flag,'Hi']);assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv.includes('--session-id'),false,flag);}
+ for(const flag of ['-c','-pc','-cp','--continue']){const r=f.invoke('planner:claude',['--exec','--','-p',flag,'Hi']);assert.equal(r.status,0,r.stderr);assert.equal(r.launched.argv.includes('--session-id'),false,flag);}
 });
 
 test('an interactive resume never asks which variant',{skip:process.platform!=='darwin'},t=>{

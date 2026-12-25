@@ -1,3 +1,5 @@
+import {envFile} from './history-secrets.js';
+
 export interface Message{role:'user'|'assistant'|'tool';at:string;text:string}
 type Data=Record<string,any>;
 const object=(value:unknown):value is Data=>!!value&&typeof value==='object'&&!Array.isArray(value);
@@ -30,7 +32,7 @@ export function messagesOf(line:string):{agent:'claude'|'codex';at:string;model?
   else if(part.type==='tool_use'){
    add('tool',`${part.name}: ${words(part.input)}`);
    // Claude writes this line before the file is there.
-   if(/\.env[\w.-]*$/.test(part.input?.file_path))env+=`${part.input.content??part.input.new_string??''}\n`;
+   if(envFile.test(String(part.input?.file_path).split(/[\\/]/).pop()!))env+=`${part.input.content??part.input.new_string??''}\n`;
   }
   else if(part.type==='tool_result')add('tool',textOf(part.content));
  }

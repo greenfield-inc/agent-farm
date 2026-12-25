@@ -7,7 +7,7 @@ import {historySignIn,readSignIn,sessionOf} from './history.js';
 import {Secrets} from './history-secrets.js';
 import {messagesOf,type Message} from './history-transcript.js';
 import {Registry,registryAddress} from './publish.js';
-import {launchRecords,resolveTelemetry,savedSessions,type LaunchRecord,type SavedSession} from './runtime.js';
+import {codexConversations,launchRecords,resolveTelemetry,savedSessions,type LaunchRecord,type SavedSession} from './runtime.js';
 
 const pack=promisify<Buffer,Buffer>(gzip);
 const pieceLimit=8*1024*1024,fileLimit=25*1024*1024,longestText=100_000;
@@ -26,7 +26,7 @@ interface Remote extends Facts{computer:string;conversations:Array<Facts&{id:str
 /** How far a transcript has been read: the byte, the messages before it, and what it says about itself. */
 interface Read{offset:number;count:number;agent?:string;model?:string;started_at?:string}
 /** What this process remembers about a Session. Losing it costs only reading again. */
-interface Memory{organization:string;service:string;rule:string;again:boolean;failures:number;ended?:number;leftOut:string[];remote?:Remote;asked:number;waitUntil:number;finished:boolean;told?:string;reads:Map<string,Read>;files:Map<string,number>;used:number;behind?:boolean}
+interface Memory{organization:string;service:string;rule:string;again:boolean;failures:number;ended?:number;leftOut:string[];remote?:Remote;asked:number;waitUntil:number;finished:boolean;complete:boolean;told?:string;reads:Map<string,Read>;files:Map<string,number>;used:number;behind?:boolean}
 
 class Refused extends Error{constructor(readonly status:number,message:string,readonly retryAfter=0){super(message);}}
 /** The rule for this Session changed, or the person signed out, so nothing more is sent under the old one. */
@@ -56,7 +56,7 @@ export function readPiece(file:string,offset:number,limit=pieceLimit):Buffer|und
 
 /** Sends the Sessions session-history.json lists. It keeps nothing on disk: the service says what it has. */
 export class Sender{
- private memories=new Map<string,Memory>();private records=new Map<string,{changed:number;record:LaunchRecord}>();private owned=new Map<string,LaunchRecord[]>();private telemetry=new Map<string,{launch:string;read:number;conversations:Set<string>}>();
+ private memories=new Map<string,Memory>();private records=new Map<string,{changed:number;record:LaunchRecord}>();private owned=new Map<string,LaunchRecord[]>();private telemetry=new Map<string,{launch:string;codex:boolean;read:number;conversations:Set<string>}>();
  private found=new Map<string,{file?:string;again:number}>();private secrets:Secrets;private waitUntil=0;private behindUntil=0;
  constructor(private readonly root:string,private readonly tell:(line:object)=>void=()=>{},private readonly env:NodeJS.ProcessEnv=process.env,private readonly home=os.homedir()){this.secrets=new Secrets(env);}
 
@@ -68,24 +68,27 @@ export class Sender{
   const signIn=readSignIn(this.root);if(!sessions.length||!signIn)return;
   this.readRecords();this.readTelemetry();this.owned=new Map();
   for(const {record} of this.records.values()){const owner=sessionOf(sessions,record.id,id=>this.records.get(id)?.record);if(owner)this.owned.set(owner.id,[...(this.owned.get(owner.id)??[]),record]);}
+  if([...this.owned.values()].flat().some(record=>record.harness==='codex'))for(const [folder,item] of this.telemetry)if(item.codex)item.read=codexConversations(path.join(this.store(),folder,'logs.jsonl'),item.conversations,item.read);
   for(const session of sessions){
    const rule=JSON.stringify(session);let memory=this.memories.get(session.id);
    const again=fs.existsSync(againFile(this.root,session));
    // Another service or organization, or saved again after it was deleted: nothing from before counts.
-   if(!memory||memory.organization!==session.organization||memory.service!==signIn.registry||(again&&!memory.again)){memory={organization:session.organization,service:signIn.registry,rule,again,failures:0,leftOut:[],asked:0,waitUntil:0,finished:false,reads:new Map(),files:new Map(),used:0};this.memories.set(session.id,memory);}
+   if(!memory||memory.organization!==session.organization||memory.service!==signIn.registry||(again&&!memory.again)){memory={organization:session.organization,service:signIn.registry,rule,again,failures:0,leftOut:[],asked:0,waitUntil:0,finished:false,complete:false,reads:new Map(),files:new Map(),used:0};this.memories.set(session.id,memory);}
    // A new name or another worker: what was read and sent still counts.
-   if(memory.rule!==rule)Object.assign(memory,{rule,waitUntil:0,finished:false});
+   if(memory.rule!==rule)Object.assign(memory,{rule,waitUntil:0,finished:false,complete:false});
    memory.ended=session.ended_at?memory.ended??Date.now():undefined;
    if(memory.finished||Date.now()<memory.waitUntil)continue;
    if(memory.behind&&Date.now()<this.behindUntil){more=true;continue;}
    memory.used=0;const began=Date.now();
    try{
-    const all=whole||!!memory.behind;await this.session(session,memory,all);memory.failures=0;memory.behind=false;
+    // Everything is looked at until one whole round went well: "saved" is said only from then on.
+    const all=whole||!memory.complete;await this.session(session,memory,all);memory.failures=0;memory.behind=false;memory.complete=true;
     // Agents write their last words and telemetry as they close, so an ended Session is looked at for a minute more.
     if(all&&memory.ended!==undefined&&began-memory.ended>=60_000)memory.finished=true;
     if([...memory.remote!.conversations,...memory.remote!.records].some(item=>item.first))this.say(session,memory,'waiting','The beginning isn\'t saved. Delete this Session at the service, then run agent-farm history again');
     else this.say(session,memory,'saved');
    }catch(error){
+    memory.complete=false;
     if(error instanceof Later){more=memory.behind=true;this.behindUntil=Math.max(Date.now(),this.behindUntil)+memory.used/bytesPerSecond*1000;this.say(session,memory,'sending');continue;}
     memory.remote=undefined;
     if(error instanceof Stopped)continue;
@@ -139,11 +142,11 @@ export class Sender{
   const add=(file:string|undefined,kind:string,name:string)=>{if(file&&!transcripts.has(file))transcripts.set(file,{kind,name,ended_at:session.ended_at??null});};
   for(const agent of session.agents){
    const record=agent.launch?this.records.get(agent.launch)?.record:undefined;
-   if(record)for(const file of this.transcripts(record))add(file,agent.kind,agent.name);
+   if(record)for(const file of this.transcripts(session,record))add(file,agent.kind,agent.name);
    for(const file of agent.transcripts??[])add(file,agent.kind,agent.name);
   }
-  for(const record of own)if(!session.agents.some(agent=>agent.launch===record.id))for(const file of this.transcripts(record))add(file,'worker',record.profile);
-  memory.leftOut=own.filter(record=>record.harness==='codex'&&!this.codexNames(record).length&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
+  for(const record of own)if(!session.agents.some(agent=>agent.launch===record.id))for(const file of this.transcripts(session,record))add(file,'worker',record.profile);
+  memory.leftOut=own.filter(record=>record.harness==='codex'&&!this.codexNames(session,record).all&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
 
   const lead=[...transcripts.keys()][0];
   const facts=async()=>{
@@ -251,12 +254,12 @@ export class Sender{
  private store(){return resolveTelemetry(this.root,undefined,this.env,this.home).directory;}
  private readTelemetry(){
   const store=this.store();let folders:string[];try{folders=fs.readdirSync(store);}catch{return;}
-  for(const folder of folders)if(!this.telemetry.has(folder))try{this.telemetry.set(folder,{launch:String(JSON.parse(fs.readFileSync(path.join(store,folder,'session.json'),'utf8')).attributes['agent_farm.launch.id']),read:0,conversations:new Set()});}catch{/* not written yet */}
+  for(const folder of folders)if(!this.telemetry.has(folder))try{const {attributes}=JSON.parse(fs.readFileSync(path.join(store,folder,'session.json'),'utf8'));this.telemetry.set(folder,{launch:String(attributes['agent_farm.launch.id']),codex:attributes['agent_farm.harness']!=='claude',read:0,conversations:new Set()});}catch{/* not written yet */}
  }
  /** The conversations a launch wrote, where that is certain. */
- private transcripts(record:LaunchRecord):string[]{
+ private transcripts(session:SavedSession,record:LaunchRecord):string[]{
   if(record.harness==='claude')return this.find(record,record.id,()=>this.claudeTranscript(record));
-  return this.codexNames(record).flatMap(id=>this.find(record,id,()=>this.codexTranscript(record,id)));
+  return this.codexNames(session,record).ids.flatMap(id=>this.find(record,id,()=>this.codexTranscript(record,id)));
  }
  /** One not found is looked for again, less often as the launch gets older. */
  private find(record:LaunchRecord,id:string,look:()=>string|undefined):string[]{
@@ -268,17 +271,15 @@ export class Sender{
   const projects=path.join(record.claude_home??this.env.CLAUDE_CONFIG_DIR??path.join(this.home,'.claude'),'projects'),name=(record.native_session_id??record.id)+'.jsonl';
   try{return fs.readdirSync(projects).map(folder=>path.join(projects,folder,name)).find(file=>fs.existsSync(file));}catch{return undefined;}
  }
- /** Codex names its own conversations. Its record holds the name once it was resumed, and Codex puts it in every event it
-  *  reports to the launch's own telemetry. Without either, which conversation is the launch's isn't known. */
- private codexNames(record:LaunchRecord):string[]{
-  const names=new Set(record.native_session_id?[record.native_session_id]:[]);
-  for(const [folder,item] of this.telemetry){
-   if(item.launch!==record.id)continue;
-   for(let piece;(piece=readPiece(path.join(this.store(),folder,'logs.jsonl'),item.read));item.read+=piece.length)
-    for(const [,id] of piece.toString('latin1').matchAll(/"key":"conversation\.id","value":\{"stringValue":"([0-9a-f-]{36})"/g))item.conversations.add(id!);
-   for(const id of item.conversations)names.add(id);
-  }
-  return [...names];
+ /** The conversations known to be a Codex launch's: Codex names them in every event it reports to the launch's own
+  *  telemetry, and a resume records one that was. Left out are one a resume only guessed, and one that a launch outside
+  *  this Session names too. `all` is false when any was left out, or none is known. */
+ private codexNames(session:SavedSession,record:LaunchRecord):{ids:string[];all:boolean}{
+  const inside=new Set([...session.agents.map(agent=>agent.launch),...(this.owned.get(session.id)??[]).map(item=>item.id)]),named=new Set(record.native_session_id?[record.native_session_id]:[]);
+  for(const item of this.telemetry.values())if(item.launch===record.id)for(const id of item.conversations)named.add(id);
+  const elsewhere=(id:string)=>[...this.records.values()].some(({record:other})=>other.native_session_id===id&&!inside.has(other.id))||[...this.telemetry.values()].some(item=>item.conversations.has(id)&&!inside.has(item.launch));
+  const ids=[...named].filter(id=>(id!==record.native_session_id||record.native_session_known)&&!elsewhere(id));
+  return {ids,all:ids.length>0&&ids.length===named.size};
  }
  private codexTranscript(record:LaunchRecord,id:string){
   const sessions=path.join(record.codex_home??'','sessions');let name:string|undefined;
@@ -332,14 +333,14 @@ export async function historyCommand(args:string[]){
  if(action!=='send')throw new Error(usage);
  // Agents come first.
  try{os.setPriority(10);}catch{/* not allowed here */}
- let waiting=false;
- const sender=new Sender(root,line=>{waiting=(line as {state:string}).state==='waiting';console.log(JSON.stringify(line));});
+ const states=new Map<string,string>();
+ const sender=new Sender(root,line=>{const {session,state}=line as {session:string;state:string};states.set(session,state);console.log(JSON.stringify(line));});
  const pause=(time:number)=>new Promise(resolve=>setTimeout(resolve,time));
- if(!values.follow){for(let wait;(wait=await sender.pass())!==undefined;)await pause(wait);if(waiting)process.exitCode=1;return;}
+ if(!values.follow){for(let wait;(wait=await sender.pass())!==undefined;)await pause(wait);if([...states.values()].some(state=>state!=='saved'))process.exitCode=1;return;}
  // The program that started this holds its input open, so this ends when that program does.
  process.stdin.resume().once('end',()=>process.exit()).once('close',()=>process.exit()).once('error',()=>process.exit());
  for(let turn=0;;turn++){
-  // Conversations every 5 seconds; files and telemetry every 30.
+  // Conversations every 5 seconds; files and telemetry every 30, once everything was saved.
   await pause(Math.min(5000,await sender.pass(turn%6===0).catch(()=>undefined)??5000));
  }
 }

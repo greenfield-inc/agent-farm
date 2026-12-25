@@ -125,9 +125,37 @@ test('a Codex conversation is sent when it is known to be the launch\'s, and is 
 });
 
 test('a resumed or named Codex conversation is sent',async t=>{
- const f=await fixture(t),codex={harness:'codex',codex_home:codexHome(f)};f.launch(uuid(1),{...codex,native_session_id:uuid(9)});f.launch(uuid(2),codex);rollout(f,uuid(9),'Resumed');
+ const f=await fixture(t),codex={harness:'codex',codex_home:codexHome(f)};f.launch(uuid(1),{...codex,native_session_id:uuid(9),native_session_known:true});f.launch(uuid(2),codex);rollout(f,uuid(9),'Resumed');
  f.rule(f.session({agents:[{kind:'orchestrator',name:'Lead',launch:uuid(1)},{kind:'worker',name:'Fixer',launch:uuid(2),transcripts:[rollout(f,uuid(8),'Named')]}]}));await finish(f.sender());
  assert.deepEqual([...f.saved().conversations.keys()],[uuid(9),uuid(8)]);assert.equal(f.told.at(-1).left_out,undefined);
+});
+
+test('a Codex conversation that a resume guessed, or that a launch outside the Session has too, is left out',async t=>{
+ const f=await fixture(t),codex={harness:'codex',codex_home:codexHome(f)};for(const id of [8,9])rollout(f,uuid(id),'Text');f.rule(f.session());
+ const sent=async()=>{f.service.state.sessions.clear();await finish(f.sender());assert.deepEqual(f.told.at(-1).left_out,f.saved().conversations.size?undefined:[uuid(1)]);return [...f.saved().conversations.keys()];};
+ f.launch(uuid(1),{...codex,native_session_id:uuid(8)});telemetry(f,uuid(20),uuid(1),names(uuid(8)));assert.deepEqual(await sent(),[],'guessed, and named since only because it was resumed');
+ f.launch(uuid(1),{...codex,native_session_id:uuid(8),native_session_known:true});assert.deepEqual(await sent(),[uuid(8)]);
+ telemetry(f,uuid(21),uuid(2),names(uuid(8)));assert.deepEqual(await sent(),[],'another launch\'s telemetry names it');
+ telemetry(f,uuid(21),uuid(2),names(uuid(9)));f.launch(uuid(2),{...codex,native_session_id:uuid(8)});assert.deepEqual(await sent(),[],'another launch\'s record names it');
+ f.rule(f.session({agents:[1,2].map(id=>({kind:'worker',name:'W'+id,launch:uuid(id)}))}));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(8)),'in the same Session it is fine');
+});
+
+for(const state of ['new','saved again','at another service','after an error'])test(`a Session ${state} is called saved only when its files and telemetry are there too`,async t=>{
+ const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);let service=f.service;
+ f.claude(uuid(1),said('user','One'));f.write(path.join(f.folder,'why.md'),'Why');telemetry(f,uuid(20),uuid(1));f.rule(f.session());const sender=f.sender();
+ if(state!=='new')await finish(sender);
+ if(state==='saved again'){f.service.state.sessions.clear();f.service.state.deleted.add('acme/pay');await again(f);}
+ if(state==='at another service'){service=await standIn();t.after(service.close);f.write(path.join(f.root,'history-sign-in.json'),JSON.stringify({registry:service.url,token:'stand-in-token'}));}
+ if(state==='after an error'){f.write(path.join(f.folder,'more.md'),'More');f.service.state.trouble={'acme/pay':[500,{error:'Down'}]};later=40_000;await sender.pass(true);assert.equal(f.told.at(-1).state,'waiting');f.service.state.trouble={};later=100_000;}
+ const before=f.told.length;await sender.pass(false);const saved=service.state.sessions.get('acme/pay');
+ assert.deepEqual([...saved.files.keys()],state==='after an error'?['why.md','more.md']:['why.md']);assert.equal(saved.records.size,2);if(state==='new'||state==='after an error')assert.deepEqual(f.told.slice(before).map(line=>line.state),['saved']);
+});
+
+test('send without --follow exits with 1 while any Session waits',async t=>{
+ const f=await fixture(t);f.claude(uuid(1),said('user','One'));f.launch(uuid(2));f.claude(uuid(2),said('user','Two'));f.rule(f.session(),f.session({id:'other',agents:[{kind:'orchestrator',name:'Lead',launch:uuid(2)}]}));
+ const send=()=>new Promise(resolve=>spawn(process.execPath,[cli,'history','send','--config-root',f.root],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}}).once('close',resolve));
+ f.service.state.trouble={'acme/pay':[500,{error:'Down'}]};assert.equal(await send(),1);assert.equal(f.saved('acme/other').conversations.size,1);
+ f.service.state.trouble={};assert.equal(await send(),0);
 });
 
 for(const ended_at of [null,at])test(`${ended_at?'an ended':'a running'} Session saved again comes back whole while the sender runs`,async t=>{
@@ -208,6 +236,11 @@ test('a value written to an .env file since the last look is hidden the first ti
  // Claude's transcript has what it writes before the file does.
  fs.appendFileSync(file,JSON.stringify({type:'assistant',timestamp:at,message:{role:'assistant',content:[{type:'tool_use',name:'Write',input:{file_path:'/x/.env.local',content:'SHOP=third-value-3\n'}}]}})+'\n');await finish(sender);
  assert.equal(f.texts(uuid(1)).length,4);assert.doesNotMatch(Buffer.concat(f.service.state.requests.map(item=>item.bytes)).toString(),/-value-/);
+});
+
+test('an example .env file that Claude writes holds no secrets',async t=>{
+ const f=await fixture(t),write=name=>JSON.stringify({type:'assistant',timestamp:at,message:{role:'assistant',content:[{type:'tool_use',name:'Write',input:{file_path:'/x/'+name,content:'AUTH_PROVIDER=github-example\n'}}]}})+'\n';
+ f.claude(uuid(1),write('.env.example'),said('user','Use github-example'));f.rule(f.session());await finish(f.sender());assert.equal(f.texts(uuid(1)).at(-1),'Use github-example');
 });
 
 test('hiding takes a moment on 8 MB of one long word',()=>{
