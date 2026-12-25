@@ -28,3 +28,4 @@ Native Claude/Codex CLI launcher. Node 22.15+, pnpm 11, TypeScript. This reposit
 - [docs/operations.md](docs/operations.md): permissions, credentials, isolation limits
 - `plugins/<name>/README.md`: per-plugin guides
 - [registry/README.md](registry/README.md): the profile registry service
+- [history/README.md](history/README.md): the Session history service
