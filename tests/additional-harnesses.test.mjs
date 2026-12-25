@@ -131,7 +131,9 @@ test('OpenCode OAuth uses its real mcp auth command; agy login and global skills
 });
 
 test('new harnesses have native resume passthrough, explicit Agent Farm resume errors, and no Codex telemetry injection',t=>{
- assert.equal(nativeResume(['--conversation','abc'],'agy'),true);assert.equal(nativeResume(['--session','abc'],'opencode'),true);assert.equal(nativeResume(['-c','model=x'],'opencode'),false);
+  assert.equal(nativeResume(['--conversation','abc'],'agy'),true);assert.equal(nativeResume(['--session','abc'],'opencode'),true);
+  assert.equal(nativeResume(['-c'],'agy'),true);assert.equal(nativeResume(['-c'],'opencode'),true);assert.equal(nativeResume(['-c','model=x'],'opencode'),true);assert.equal(nativeResume(['-c','model=x'],'codex'),false);
+  assert.equal(nativeResume(['-r=abc'],'agy'),true);assert.equal(nativeResume(['-s=abc'],'opencode'),true);
  for(const [harness,flag] of [['agy','--conversation'],['opencode','--session']]){
   const f=fixture(t,harness);
   const resumed=f.invoke(['--explain','--resume','native-id']);assert.equal(resumed.status,1);assert.match(resumed.stderr,new RegExp(`--resume.*${harness}|${harness}.*--resume`));

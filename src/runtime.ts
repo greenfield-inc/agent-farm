@@ -776,8 +776,9 @@ function writeLaunchRecord(record: LaunchRecord, home = os.homedir()) {
 }
 /** Native arguments that already choose a conversation; Agent Farm then leaves session identity to the harness. */
 export function nativeResume(nativeArgs: string[],harness: Harness='claude'): boolean {
-  const flags=['--resume','-r','--continue','--session-id','--fork-session',...(harness==='agy'?['--conversation']:harness==='opencode'?['--session','-s']:[])];
-  return nativeArgs[0]==='resume' || nativeArgs.some(arg=>flags.includes(arg) || arg.startsWith('--resume=') || arg.startsWith('--session-id=') || (harness==='agy'&&arg.startsWith('--conversation=')) || (harness==='opencode'&&arg.startsWith('--session=')));
+  const additional=harness==='agy'||harness==='opencode';
+  const flags=['--resume','-r','--continue','--session-id','--fork-session',...(additional?['-c']:[]),...(harness==='agy'?['--conversation']:harness==='opencode'?['--session','-s']:[])];
+  return nativeArgs[0]==='resume' || nativeArgs.some(arg=>flags.includes(arg) || arg.startsWith('--resume=') || arg.startsWith('--session-id=') || (harness==='agy'&&(arg.startsWith('--conversation=')||arg.startsWith('-r='))) || (harness==='opencode'&&(arg.startsWith('--session=')||arg.startsWith('-s='))));
 }
 function claudeTranscriptExists(id: string, env: NodeJS.ProcessEnv, home: string): boolean {
   const projects=path.join(env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude'),'projects');
