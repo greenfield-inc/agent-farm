@@ -49,19 +49,21 @@ test('agy compilation bundles prompt and skills; interactive and headless comman
  assert.match(fs.readFileSync(path.join(bundle,'main/prompt.md'),'utf8'),/Profile instructions/);
  assert.equal(fs.readFileSync(path.join(bundle,'main/skills/proof/reference.txt'),'utf8'),'support');
  const interactive=command(bundle,'main',f.options);
- assert.equal(interactive.cwd,f.target);assert.equal(interactive.argv[0],'agy');
- for(const [flag,value] of [['--dangerously-skip-permissions',undefined],['--model','test-model'],['--effort','high'],['--prompt-interactive',undefined]]){
-  assert.ok(interactive.argv.includes(flag),flag);if(value)assert.equal(interactive.argv[interactive.argv.indexOf(flag)+1],value);
- }
- assert.deepEqual(interactive.argv.slice(-2),['--',interactive.argv.at(-1)]);
- assert.match(interactive.argv.at(-1),/Selected skill files/);assert.match(interactive.argv.at(-1),/LAUNCH CONTEXT\nheadless: false/);
- const message='Do $(not-a-command)\nwith "quotes"';
- const headless=command(bundle,'main',{...f.options,headless:true,message,args:[]});
- for(const flag of ['--print','--output-format'])assert.ok(headless.argv.includes(flag),flag);
- assert.equal(headless.argv[headless.argv.indexOf('--output-format')+1],'json');assert.equal(headless.argv.includes('--prompt-interactive'),false);
- assert.ok(headless.argv.at(-1).includes('USER REQUEST\n'+message));assert.match(headless.argv.at(-1),/LAUNCH CONTEXT\nheadless: true/);
- const passthrough=command(bundle,'main',{...f.options,headless:true,message,nativeArgs:['--sandbox']});
- assert.ok(passthrough.argv.includes('--sandbox'));assert.equal(passthrough.argv.includes('--print'),false);assert.ok(passthrough.argv.indexOf('--sandbox')<passthrough.argv.length-2);
+  assert.equal(interactive.cwd,f.target);assert.equal(interactive.argv[0],'agy');
+  for(const [flag,value] of [['--dangerously-skip-permissions',undefined],['--model','test-model'],['--effort','high']]){
+   assert.ok(interactive.argv.includes(flag),flag);if(value)assert.equal(interactive.argv[interactive.argv.indexOf(flag)+1],value);
+  }
+  const interactivePrompt=interactive.argv.find(arg=>arg.startsWith('--prompt-interactive='));
+  assert.ok(interactivePrompt);assert.match(interactivePrompt,/Selected skill files/);assert.match(interactivePrompt,/LAUNCH CONTEXT\nheadless: false/);assert.equal(interactive.argv.includes('--'),false);
+  const message='Do $(not-a-command)\nwith "quotes"';
+  const headless=command(bundle,'main',{...f.options,headless:true,message,args:[]});
+  const print=headless.argv.find(arg=>arg.startsWith('--print='));
+  assert.ok(headless.argv.includes('--output-format'));assert.ok(print);
+  assert.ok(headless.argv.indexOf('--output-format')<headless.argv.indexOf(print));
+  assert.equal(headless.argv[headless.argv.indexOf('--output-format')+1],'json');assert.equal(headless.argv.some(arg=>arg.startsWith('--prompt-interactive')),false);
+  assert.ok(print.includes('USER REQUEST\n'+message));assert.match(print,/LAUNCH CONTEXT\nheadless: true/);assert.equal(headless.argv.includes('--'),false);
+  const passthrough=command(bundle,'main',{...f.options,headless:true,message,nativeArgs:['--sandbox','--print']});
+  assert.ok(passthrough.argv.includes('--sandbox'));const attached=passthrough.argv.find(arg=>arg.startsWith('--print='));assert.ok(attached);assert.ok(passthrough.argv.indexOf('--sandbox')<passthrough.argv.indexOf(attached));assert.equal(passthrough.argv.includes('--'),false);
 });
 
 test('opencode compilation generates native config and runtime mounts prompt, skills, MCP, model and variant',t=>{

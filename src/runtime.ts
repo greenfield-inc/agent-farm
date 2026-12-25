@@ -1091,12 +1091,22 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
   } else if (agent.harness==='agy') {
     argv=['agy','--dangerously-skip-permissions','--model',launch.model.name];
     if(launch.model.reasoning)argv.push('--effort',launch.model.reasoning);
-    if(defaultHeadless)argv.push('--print','--output-format','json');
-    else if(!options.headless && !nativeArgs.some(arg=>['--print','--prompt','-p'].includes(arg)))argv.push('--prompt-interactive');
+    const prompt=agyPrompt(agent,directory,instructions)+(options.message===undefined?'': '\n\nUSER REQUEST\n'+options.message);
+    const extra=[...nativeArgs],promptFlags=['--print','--prompt','-p','--prompt-interactive','-i'];
+    const promptAt=extra.findIndex(arg=>promptFlags.some(flag=>arg===flag||arg.startsWith(flag+'=')));
+    if(promptAt>=0){
+      const arg=extra[promptAt]!,flag=promptFlags.find(flag=>arg===flag||arg.startsWith(flag+'='))!;
+      extra[promptAt]=arg===flag ? flag+'='+prompt : arg+'\n\n'+prompt;
+    } else if(defaultHeadless) {
+      argv.push('--output-format','json');
+      extra.push('--print='+prompt);
+    } else if(!options.headless) {
+      extra.push('--prompt-interactive='+prompt);
+    } else {
+      extra.push('--print='+prompt);
+    }
     if(options.resume)argv.push('--conversation',options.resume);
-    argv.push(...nativeArgs);
-    const prompt=agyPrompt(agent,directory,instructions)+(options.message===undefined?'':'\n\nUSER REQUEST\n'+options.message);
-    argv.push('--',prompt);
+    argv.push(...extra);
   } else {
     prepareOpencode(resolved,options);
     argv=['opencode',...(defaultHeadless?['run','--format','json']:[]),'--auto','--pure','--model',launch.model.name,'--agent','agent-farm'];

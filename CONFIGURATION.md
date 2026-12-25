@@ -256,24 +256,29 @@ harnesses use these mappings, verified against `agy` 1.6.4 and `opencode` 1.19.6
 accepts exactly `none`, `low`, `medium`, `high`, `xhigh`, or `max`. Launches always
 pass `--dangerously-skip-permissions`.
 
-An interactive launch uses `agy --prompt-interactive -- PROMPT`. `--exec` uses
-`agy --print --output-format json -- PROMPT`. PROMPT is one literal argument
-holding the resolved instructions, paths of selected `SKILL.md` files, and
-`LAUNCH CONTEXT`. With `--message`, it also has a `USER REQUEST` section holding
-that message byte for byte. Compilation writes the base form at
+An interactive launch uses `agy --prompt-interactive=PROMPT`. `--exec` uses
+`agy --output-format json --print=PROMPT`. The value is attached with `=`, so a
+prompt starting with `-` is never parsed as another option. PROMPT is one literal
+argument holding the resolved instructions, paths of selected `SKILL.md` files,
+and `LAUNCH CONTEXT`. With `--message`, it also has a `USER REQUEST` section
+holding that message byte for byte. Compilation writes the base form at
 `<route>/prompt.md` and bundles skill files in their usual `<route>/skills/`
-folder. Explicit native arguments replace the default print/TUI mode flags as
-they do for the other harnesses.
+folder. Explicit native arguments may select another mode; Agent Farm attaches
+the prompt to their `--print`, `--prompt`, or `--prompt-interactive` flag, or
+supplies the default mode flag when none is present.
 
 The installed `agy` CLI has no per-launch system-prompt or isolated MCP-config
 flag that Agent Farm can use. Instructions and skills therefore travel through
-its documented prompt modes. A profile with agent or workspace MCP connections,
-or enabled telemetry agent access, is refused rather than launched without those
-tools. `agy` also does not support Agent Farm host-provider overrides,
-`--inherit-mcp`, global skill mounting, or native child agents; use `opencode`,
-`claude`, or `codex` where those features are required, and `mode: process` for
-children. Native `agy --conversation ID` resume is available as a passthrough;
-Agent Farm's own `--resume` and `--print-acp` preparation are unsupported.
+its documented prompt modes. It reads the user-global
+`~/.gemini/config/mcp_config.json`, including servers added with `agy mcp add`,
+and Agent Farm cannot exclude those servers from a launch. A profile with agent
+or workspace MCP connections, or enabled telemetry agent access, is refused
+rather than launched without those tools. `agy` also does not support Agent Farm
+host-provider overrides, `--inherit-mcp`, global skill mounting, or native child
+agents; use `opencode`, `claude`, or `codex` where those features are required,
+and `mode: process` for children. Native `agy --conversation ID` resume is
+available as a passthrough; Agent Farm's own `--resume` and `--print-acp`
+preparation are unsupported.
 
 ### OpenCode (`opencode`)
 
