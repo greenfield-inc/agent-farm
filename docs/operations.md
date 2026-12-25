@@ -6,11 +6,12 @@ syntax, see [CONFIGURATION.md](../CONFIGURATION.md). For releases, see
 
 ## Launch permissions
 
-Every launch runs Codex with `--yolo` and Claude with
-`--dangerously-skip-permissions`, including headless runs and generated process
-children. There is no setting to turn this off. Codex bypasses approval prompts
-and sandboxing; Claude bypasses permission checks. Agent Farm does not modify
-native global permission settings.
+Every launch runs Codex with `--yolo`, Claude and `agy` with
+`--dangerously-skip-permissions`, and OpenCode with `--auto`, including headless
+runs and generated process children. There is no setting to turn this off. Codex
+bypasses approval prompts and sandboxing; Claude and `agy` bypass permission
+checks; OpenCode auto-approves permissions that are not explicitly denied. Agent
+Farm does not modify native global permission settings.
 
 Codex launches also pass `-c check_for_update_on_startup=false`, so a Codex tab
 never opens on Codex's "Update available" screen. Update Codex yourself, for
@@ -23,10 +24,11 @@ a bundle with the current behavior.
 
 ## Authentication and MCP connections
 
-Remote workspace connections use native Claude/Codex authentication. Local stdio
-servers use their service's own CLI or application login. Agent Farm has no
-OAuth credential store of its own. Native credentials stay outside plugin
-sources and generated bundles.
+Remote workspace connections use native Claude/Codex/OpenCode authentication.
+`agy` profiles with MCP connections are refused because no isolated per-launch
+configuration is available. Local stdio servers use their service's own CLI or
+application login. Agent Farm has no OAuth credential store of its own. Native
+credentials stay outside plugin sources and generated bundles.
 
 MCP servers are registered under `orchestra_<connection>` names so that native
 OAuth credentials created before Agent Farm became a standalone tool keep
@@ -49,10 +51,12 @@ repository's `.mcp.json` without its approval prompt, because launches run with
 
 ### MCP sign-ins before launch
 
-Before each launch (`run`, `--exec`, `--print-launch` and `--print-acp`; not
-`--explain`), Agent Farm asks the native harness whether it holds a sign-in for
-every `auth: native` connection the agent would get. It never reads or prints a
-token:
+Before each Claude or Codex launch (`run`, `--exec`, `--print-launch` and
+`--print-acp`; not `--explain`), Agent Farm asks the native harness whether it
+holds a sign-in for every `auth: native` connection the agent would get.
+OpenCode's state is reported unknown without probing credentials and its
+connection stays in the launch; `agy` MCP profiles are refused. Agent Farm never
+reads or prints a token:
 
 - Codex: `codex mcp list --json` with the connections passed as `-c` overrides,
   against the original Codex home. Codex looks in its credential store before the
