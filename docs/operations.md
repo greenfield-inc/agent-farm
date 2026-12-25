@@ -56,9 +56,11 @@ repository's `.mcp.json` without its approval prompt, because launches run with
 Before each Claude or Codex launch (`run`, `--exec`, `--print-launch` and
 `--print-acp`; not `--explain`), Agent Farm asks the native harness whether it
 holds a sign-in for every `auth: native` connection the agent would get.
-OpenCode's state is reported unknown without probing credentials and its
-connection stays in the launch; `agy` MCP profiles are refused. Agent Farm never
-reads or prints a token:
+OpenCode reads its local `mcp-auth.json` (under `XDG_DATA_HOME`, or
+`~/.local/share` by default) and matches the launch's server URL without a
+network request. No matching tokens means the connection is left out; an
+unreadable auth store reports `unknown` and keeps it. `agy` MCP profiles are
+refused. Agent Farm never prints a token or copies one into a launch bundle:
 
 - Codex: `codex mcp list --json` with the connections passed as `-c` overrides,
   against the original Codex home. Codex looks in its credential store before the

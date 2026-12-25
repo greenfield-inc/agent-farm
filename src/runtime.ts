@@ -637,8 +637,26 @@ export const nativeConnections=(connections: Record<string,Connection>)=>Object.
  *  reports `unknown`, and a launch keeps the connection. */
 export const nativeSignIns: SignInCheck=(harness,connections,env,home)=>{
   const entries=nativeConnections(connections),result: Record<string,SignInState>=Object.fromEntries(entries.map(([key])=>[key,'unknown']));
-  if (!entries.length || (harness!=='claude' && harness!=='codex')) return result;
+  if (!entries.length || (harness!=='claude' && harness!=='codex' && harness!=='opencode')) return result;
   try {
+    if (harness==='opencode') {
+      const file=path.join(env.XDG_DATA_HOME ?? path.join(home,'.local/share'),'opencode','mcp-auth.json');
+      let stored: unknown;
+      try { stored=JSON.parse(fs.readFileSync(file,'utf8')); } catch (error) {
+        if ((error as NodeJS.ErrnoException).code!=='ENOENT') return result;
+        for (const [key] of entries) result[key]='missing';
+        return result;
+      }
+      if (!stored || typeof stored!=='object' || Array.isArray(stored)) return result;
+      for (const [key,value] of entries) {
+        const auth=(stored as Record<string,unknown>)[connectionName(key)];
+        const valid=!!auth && typeof auth==='object' && !Array.isArray(auth)
+          && (auth as {serverUrl?:unknown}).serverUrl===('url' in value ? value.url : undefined)
+          && !!(auth as {tokens?:unknown}).tokens && typeof (auth as {tokens?:unknown}).tokens==='object';
+        result[key]=valid ? 'signed-in' : 'missing';
+      }
+      return result;
+    }
     if (harness==='codex') {
       const codexHome=nativeCodexHome(env,home);fs.mkdirSync(codexHome,{recursive:true,mode:0o700});
       const [file,...args]=nativeCommand(['codex',...entries.flatMap(([key,value])=>['-c',`mcp_servers.${connectionName(key)}=${toml(codexConnection(value))}`]),'mcp','list','--json'],env);

@@ -1808,8 +1808,10 @@ usually opens one browser sign-in per harness. Add `--harness claude`, `codex`,
 or `opencode` to sign in for one harness only, without checking first. `agy` is
 rejected because its MCP commands include no OAuth login/auth operation. Claude
 and Codex launches check these sign-ins first and leave out a connection that is
-not signed in. OpenCode reports unknown until its native auth flow is used and
-keeps the connection; see
+not signed in. OpenCode checks its local `mcp-auth.json` (under
+`XDG_DATA_HOME`, or `~/.local/share` by default) without a network request, matching
+the connection name and server URL; a connection with no matching tokens is left
+out. An unreadable auth store reports `unknown` and keeps the connection; see
 [operations](docs/operations.md#mcp-sign-ins-before-launch).
 `agent-farm doctor` lists the missing ones for the current directory's workspace.
 Stable server names and URLs reuse credentials across repositories. Changing an endpoint or connection name can require another
