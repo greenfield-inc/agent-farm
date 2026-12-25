@@ -229,7 +229,11 @@ test('supervisor forwards termination, records it, and exits with the same signa
 });
 
 test('argument redaction retains known metadata and removes arbitrary content',()=>{
- assert.deepEqual(redactArgs(['exec','--model','model','--api-key=secret','-c','token="secret"','--append-system-prompt','private','--','private']),['exec','--model','model','--api-key=[REDACTED]','-c','[REDACTED]','--append-system-prompt','[REDACTED]','--','[REDACTED]']);
+  assert.deepEqual(redactArgs(['exec','--model','model','--api-key=secret','-c','token="secret"','--append-system-prompt','private','--','private']),['exec','--model','model','--api-key=[REDACTED]','-c','[REDACTED]','--append-system-prompt','[REDACTED]','--','[REDACTED]']);
+  assert.deepEqual(
+    redactArgs(['--prompt','--my-secret','--print=--my-secret','--prompt-interactive=--my-secret','-i','--another-secret','-p','-third-secret']),
+    ['--prompt','[REDACTED]','--print=[REDACTED]','--prompt-interactive=[REDACTED]','-i','[REDACTED]','-p','[REDACTED]']
+  );
 });
 
 test('a workspace-selected directory collects parent and child telemetry outside the host default',t=>{

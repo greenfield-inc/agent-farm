@@ -29,15 +29,17 @@ export function redactArgs(argv:string[]):string[] {
   const result:string[]=[];
   const visible=new Set(['--model','--effort','--variant','--cd','--plugin-dir','--mcp-config','--output-format','--resume','--conversation','--session','--max-turns','--max-budget-usd']);
   const switches=new Set(['exec','run','resume','--yolo','--auto','--pure','--json','--print','-p','--prompt-interactive','--verbose','--skip-git-repo-check','--dangerously-skip-permissions','--strict-mcp-config']);
+  const promptValues=new Set(['--prompt','--print','-p','--prompt-interactive','-i']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i]!;
     if(arg==='--') {result.push('--',...argv.slice(i+1).map(()=>hidden));break;}
     if(arg==='-c'||arg==='--config') {result.push(arg,hidden);i++;continue;}
+    if(promptValues.has(arg)) {result.push(arg,hidden);i++;continue;}
     if(arg.startsWith('-')) {
       const equal=arg.indexOf('=');
-      if(equal>=0) {const key=arg.slice(0,equal);result.push(key+'='+(visible.has(key)&&!sensitive.test(key)&&!content.test(key)?arg.slice(equal+1):hidden));continue;}
+      if(equal>=0) {const key=arg.slice(0,equal);result.push(key+'='+(visible.has(key)&&!promptValues.has(key)&&!sensitive.test(key)&&!content.test(key)?arg.slice(equal+1):hidden));continue;}
       result.push(arg);
-      if(!switches.has(arg) && argv[i+1]!==undefined && !argv[i+1]!.startsWith('-')) result.push(visible.has(arg)?argv[++i]!: (i++,hidden));
+      if(!switches.has(arg) && argv[i+1]!==undefined && !argv[i+1]!.startsWith('-')) result.push(visible.has(arg)?argv[++i]!:(i++,hidden));
     } else result.push(switches.has(arg)?arg:hidden);
   }
   return result;
