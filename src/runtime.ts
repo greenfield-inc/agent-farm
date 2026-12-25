@@ -30,6 +30,11 @@ export function opencodeConnection(value: Connection): Record<string,unknown> {
     ...(value.auth==='bearer_env' ? {headers:{Authorization:'Bearer {env:'+value.env_var+'}'}} : {})}
     : {type:'local',command:[value.command,...value.args],environment:{...Object.fromEntries(value.env_vars.map(key=>[key,'{env:'+key+'}'])),...value.env}};
 }
+/** Inherited OpenCode config sources are neutralized in launches and native auth probes. */
+export function opencodeIsolation(home=os.homedir()): Record<string,string> {
+  const xdg=path.join(home,'.cache/agent-farm/opencode-empty-config');
+  return {XDG_CONFIG_HOME:xdg,OPENCODE_CONFIG_DIR:xdg,OPENCODE_CONFIG_CONTENT:'{}'};
+}
 /** An MCP endpoint compared loosely: scheme, host (both lower-cased by URL) and path without a trailing slash or query. */
 function mcpEndpoint(text: string): string|undefined {
   try { const url=new URL(text); return url.protocol+'//'+url.host+url.pathname.replace(/\/+$/,''); } catch { return undefined; }
@@ -1016,14 +1021,15 @@ function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string
   const native=config.agent['agent-farm']!;
   if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
   if(resolved.access)config.mcp={...config.mcp,[telemetryServerName]:opencodeConnection(resolved.telemetryConnection)};
-  const content=JSON.stringify(config,null,2)+'\n',home=options.home ?? os.homedir();
-  const file=path.join(home,'.cache/agent-farm/opencode',hash(content).slice(0,24)+'.json'),xdg=path.join(home,'.cache/agent-farm/opencode-empty-config');
+  const home=options.home ?? os.homedir();
+  const content=JSON.stringify(config,null,2)+'\n',isolated=opencodeIsolation(home);
+  const file=path.join(home,'.cache/agent-farm/opencode',hash(content).slice(0,24)+'.json');
   Object.assign(resolved.envOverrides,{
-    OPENCODE_CONFIG:file,XDG_CONFIG_HOME:xdg,OPENCODE_DISABLE_PROJECT_CONFIG:'1',
-    OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
+    OPENCODE_CONFIG:file,...isolated,
+    OPENCODE_DISABLE_PROJECT_CONFIG:'1',OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
   });
   if(options.prepare!==false){
-    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.mkdirSync(xdg,{recursive:true,mode:0o700});
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.mkdirSync(isolated.XDG_CONFIG_HOME!,{recursive:true,mode:0o700});
     if(!fs.existsSync(file)){fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600});fs.renameSync(file+'.'+process.pid,file);}
   }
   return file;

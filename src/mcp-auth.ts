@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {resolveWorkspace} from './workspaces.js';
-import {claudeProbeDirectory,codexConnection,connectionName,findExecutable,hash,loginHint,nativeCodexHome,nativeConnections,nativeSignIns,opencodeConnection,toml,type Connection,type Harness,type SignInCheck,type SignInState} from './runtime.js';
+import {claudeProbeDirectory,codexConnection,connectionName,findExecutable,hash,loginHint,nativeCodexHome,nativeConnections,nativeSignIns,opencodeConnection,opencodeIsolation,toml,type Connection,type Harness,type SignInCheck,type SignInState} from './runtime.js';
 interface LoginOptions {home?:string;env?:NodeJS.ProcessEnv;noWorkspace?:boolean}
 function nativeConnection(root: string, directory: string, connection: string, options: LoginOptions): Connection {
   const value=resolveWorkspace(root,{directory,home:options.home,noWorkspace:options.noWorkspace}).connections[connection];
@@ -27,7 +27,9 @@ export function loginCommand(root: string, directory: string, connection: string
     return {argv:['codex','-c',`mcp_servers.${name}=${toml(codexConnection(value))}`,'mcp','login',name],cwd:directory,env};
   }
   if(harness==='opencode'){
-    env.OPENCODE_CONFIG=opencodeProbeConfig(connection,value,options.home);env.OPENCODE_DISABLE_PROJECT_CONFIG='1';
+    env.OPENCODE_CONFIG=opencodeProbeConfig(connection,value,options.home);
+    Object.assign(env,opencodeIsolation(options.home),{OPENCODE_DISABLE_PROJECT_CONFIG:'1'});
+    fs.mkdirSync(env.OPENCODE_CONFIG_DIR!,{recursive:true,mode:0o700});
     return {argv:['opencode','--pure','mcp','auth',name],cwd:directory,env};
   }
   if(harness==='agy')throw new Error('agy native MCP OAuth login is not supported: its CLI has no login/auth MCP subcommand; use its mcp add command for non-OAuth servers or choose another harness');

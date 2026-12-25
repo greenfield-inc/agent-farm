@@ -300,19 +300,21 @@ The generated config mounts selected bundle skills through `skills.paths` and
 translates MCP connections to OpenCode `local`/`remote` entries. Bearer and stdio
 credentials remain `{env:VARIABLE}` references. `opencode --pure mcp auth NAME`
 provides native OAuth through `agent-farm mcp login`; the login gets a private
-config under `~/.cache/agent-farm/mcp-login/` and never puts a token in it.
+config under `~/.cache/agent-farm/mcp-login/`, the same isolated config
+environment as a launch, and never puts a token in it.
 
-OpenCode launches are strict by construction: `XDG_CONFIG_HOME` selects the empty
-private `~/.cache/agent-farm/opencode-empty-config/`,
-`OPENCODE_DISABLE_PROJECT_CONFIG=1`, and external Claude/`~/.agents` skill scans are
-disabled with `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and
-`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. This prevents user/project config from
-adding tools or agents. `--inherit-mcp` and Agent Farm host-provider overrides
-are therefore explicitly unsupported. Native child agents and Agent Farm-managed
-`--resume`/`--print-acp` are also unsupported; use `mode: process` and native
-`opencode --session ID` passthrough instead. Unlike `agy`, OpenCode global skills
-are supported at `~/.config/opencode/skills` (or the corresponding directory
-under `XDG_CONFIG_HOME`).
+OpenCode launches are strict by construction: `XDG_CONFIG_HOME` and
+`OPENCODE_CONFIG_DIR` select the empty private
+`~/.cache/agent-farm/opencode-empty-config/`, `OPENCODE_CONFIG_CONTENT` is `{}`,
+`OPENCODE_DISABLE_PROJECT_CONFIG=1`, and external Claude/`~/.agents` skill scans
+are disabled with `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and
+`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. This prevents inherited user, project, or
+inline config from adding tools or agents. `--inherit-mcp` and Agent Farm
+host-provider overrides are therefore explicitly unsupported. Native child
+agents and Agent Farm-managed `--resume`/`--print-acp` are also unsupported; use
+`mode: process` and native `opencode --session ID` passthrough instead. Unlike
+`agy`, OpenCode global skills are supported at `~/.config/opencode/skills` (or the
+corresponding directory under `XDG_CONFIG_HOME`).
 
 ## Profiles
 

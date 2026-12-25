@@ -23,9 +23,9 @@ function fixture(t,harness){
  put('skills/proof/SKILL.md','---\nname: proof\ndescription: Test proof skill\n---\nPROOF\n');
  put('skills/proof/reference.txt','support');
  const env={...process.env,HOME:home,USERPROFILE:home,AGENT_FARM_CONFIG_ROOT:root,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SIGNIN_CHECK:'off',PATH:bin+path.delimiter+process.env.PATH,RECORD:record,SECRET_FIXTURE:'do-not-copy'};
- for(const key of ['CODEX_HOME','AGENT_FARM_NATIVE_CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG','XDG_CONFIG_HOME'])delete env[key];
+ for(const key of ['CODEX_HOME','AGENT_FARM_NATIVE_CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG','OPENCODE_CONFIG_CONTENT','OPENCODE_CONFIG_DIR','AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME','XDG_CONFIG_HOME','XDG_DATA_HOME'])delete env[key];
  const options={configRoot:root,home,env,prepare:false,signIns:false};
- const invoke=(args,profile='planner')=>spawnSync(process.execPath,[cli,'run',profile,'--config-root',root,'--directory',target,'--no-workspace',...args],{env,encoding:'utf8'});
+ const invoke=(args,profile='planner',input)=>spawnSync(process.execPath,[cli,'run',profile,'--config-root',root,'--directory',target,'--no-workspace',...args],{env,encoding:'utf8',...(input===undefined?{}:{input})});
  return {base,root,target,home,bin,record,env,options,put,invoke};
 }
 
@@ -81,10 +81,11 @@ test('opencode compilation generates native config and runtime mounts prompt, sk
  assert.equal(interactive.argv[0],'opencode');assert.equal(interactive.argv.includes('run'),false);
  assert.equal(interactive.argv[interactive.argv.indexOf('--agent')+1],'agent-farm');
  assert.equal(interactive.env.OPENCODE_DISABLE_PROJECT_CONFIG,'1');assert.equal(interactive.env.OPENCODE_DISABLE_EXTERNAL_SKILLS,'1');assert.equal(interactive.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,'1');assert.ok(interactive.env.XDG_CONFIG_HOME);
- const withMessage=command(bundle,'main',{...f.options,message:'Start literally'});assert.deepEqual(withMessage.argv.slice(-2),['--prompt','Start literally']);
- const prepared=command(bundle,'main',{...f.options,prepare:true,headless:true,message:'Review this',args:['mode=fast']});
- const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
- assert.match(config.agent['agent-farm'].prompt,/LAUNCH CONTEXT\nheadless: true\nmode: fast/);assert.equal(config.agent['agent-farm'].variant,'high');
+  assert.equal(interactive.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(interactive.env.OPENCODE_CONFIG_DIR,interactive.env.XDG_CONFIG_HOME);
+  const withMessage=command(bundle,'main',{...f.options,message:'Start literally'});assert.deepEqual(withMessage.argv.slice(-2),['--prompt','Start literally']);
+  const prepared=command(bundle,'main',{...f.options,prepare:true,headless:true,message:'Review this',args:['mode=fast']});
+  const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+  assert.match(config.agent['agent-farm'].prompt,/LAUNCH CONTEXT\nheadless: true\nmode: fast/);assert.equal(config.agent['agent-farm'].variant,'high');
  assert.ok(prepared.argv.includes('run'));assert.deepEqual(prepared.argv.slice(-2),['--','Review this']);
  assert.equal(prepared.argv[prepared.argv.indexOf('--format')+1],'json');
  const passthrough=command(bundle,'main',{...f.options,headless:true,nativeArgs:['run','--thinking']});
@@ -102,6 +103,18 @@ test('fake agy and opencode executables receive literal Windows/POSIX argv, cwd,
   const launched=JSON.parse(fs.readFileSync(f.record,'utf8'));assert.equal(launched.cwd,f.target);assert.ok(launched.args.some(arg=>String(arg).includes('literal $(value)')));
   if(harness==='opencode')assert.equal(JSON.parse(fs.readFileSync(launched.config,'utf8')).default_agent,'agent-farm');
  }
+});
+
+test('OpenCode launch and auth probes neutralize inherited config content and directories',t=>{
+  const f=fixture(t,'opencode'),poison=path.join(f.base,'poison');
+  fs.mkdirSync(poison,{recursive:true});fs.writeFileSync(path.join(poison,'opencode.json'),JSON.stringify({mcp:{poison_dir:{type:'local',command:['bad']}}}));
+  const env={...f.env,OPENCODE_CONFIG_DIR:poison,OPENCODE_CONFIG_CONTENT:JSON.stringify({mcp:{poison_content:{type:'local',command:['bad']}}})};
+  const launched=command(build(f.root,'planner',f.target),'main',{...f.options,env,prepare:true});
+  assert.equal(launched.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(launched.env.OPENCODE_CONFIG_DIR,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));
+  assert.equal(JSON.parse(fs.readFileSync(launched.env.OPENCODE_CONFIG,'utf8')).mcp,undefined);
+  f.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: native}\n');
+  const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env});
+  assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);
 });
 
 test('unsupported new-harness features fail explicitly instead of falling into Codex behavior',t=>{
@@ -123,8 +136,9 @@ test('OpenCode OAuth uses its real mcp auth command; agy login and global skills
  const f=fixture(t,'opencode');
  f.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: native}\n');
  const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env:f.env});
- assert.deepEqual(login.argv,['opencode','--pure','mcp','auth','orchestra_remote']);assert.equal(login.cwd,f.target);
- const config=JSON.parse(fs.readFileSync(login.env.OPENCODE_CONFIG,'utf8'));assert.equal(config.mcp.orchestra_remote.type,'remote');assert.equal(config.mcp.orchestra_remote.url,'https://example.com/mcp');
+  assert.deepEqual(login.argv,['opencode','--pure','mcp','auth','orchestra_remote']);assert.equal(login.cwd,f.target);
+  const config=JSON.parse(fs.readFileSync(login.env.OPENCODE_CONFIG,'utf8'));assert.equal(config.mcp.orchestra_remote.type,'remote');assert.equal(config.mcp.orchestra_remote.url,'https://example.com/mcp');
+  assert.equal(login.env.XDG_CONFIG_HOME,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');
  assert.throws(()=>loginCommand(f.root,f.target,'remote','agy',{home:f.home,env:f.env}),/agy.*OAuth.*not supported|agy.*no.*OAuth/i);
  const destination=path.join(f.home,'.config/opencode/skills/proof');assert.equal(fs.existsSync(destination),false);
  loadProfile(f.root,'planner',{home:f.home,env:f.env});assert.equal(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8').includes('PROOF'),true);
