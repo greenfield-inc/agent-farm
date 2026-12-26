@@ -66,17 +66,77 @@ test('link mistakes fail validation with the link named',t=>{
  assert.throws(()=>validatePlugin(f.source),/Launch link x of team\/lead names team\/writer, which does not resolve: Missing skill team\/nope required by team\/writer/);
 });
 
-test('the children block gives each launch link a command with --parent and the config root',t=>{
+const promptOf=launch=>launch.argv[launch.argv.indexOf('--append-system-prompt')+1];
+/** A path as the links block prints it: forward slashes on Windows. */
+const printed=text=>process.platform==='win32'?quoteArgument(text.replaceAll('\\','/')):quoteArgument(text);
+/** The links block of a prompt: the shared command and each listed name with its variants, read the way an agent would. */
+function linksBlock(prompt){
+ assert.ok(prompt.startsWith('Launch links. '),prompt.slice(0,200));
+ const block=prompt.slice(0,prompt.indexOf('\n\n')),lines=block.split('\n'),at=lines.findIndex(line=>line.startsWith('Names '));
+ const names=lines.slice(at+1).map(line=>{const m=/^- ([^\s:]+(?::[a-z]+)?)(?: \(([^)]*)\))?(?:, your (\S+) link)?(?:: (.*))?$/.exec(line);assert.ok(m,line);return {name:m[1],variants:m[2]?.split(', ')??[],alias:m[3],description:m[4]};});
+ return {block,command:lines[at-1],names};
+}
+
+test('the links block prints one shared command, then one line per link, above the agent text',t=>{
  const f=fixture(t),bundle=build(f.root,'team/lead',f.target);
- const launch=command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'abc-123',cli:['/opt/agent-farm']});
- const prompt=launch.argv[launch.argv.indexOf('--append-system-prompt')+1];
- assert.ok(prompt.includes(`reviewer: /opt/agent-farm run team/reviewer --config-root ${quoteArgument(f.root)} --parent team/lead@abc-123 (Reviews a PR); variants claude, codex, default claude: append :codex`),prompt);
+ const launch=command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'abc-123',cli:['/opt/agent-farm']}),prompt=promptOf(launch);
+ const {block,command:shared,names}=linksBlock(prompt);
+ assert.equal(shared,`/opt/agent-farm run NAME --config-root ${printed(f.root)} --parent team/lead@abc-123`);
+ assert.equal(block.split('--parent').length,2,'the command is printed once');
+ assert.deepEqual(names,[
+  {name:'team/reviewer',variants:['claude','codex'],alias:undefined,description:'Reviews a PR'},
+  {name:'team/implementer:codex',variants:[],alias:'builder',description:undefined}]);
+ // Links first, then the agent's own text, its bundled children, and LAUNCH CONTEXT last.
+ const order=['Launch links. ','\n\nLead.','\nBundled children (','\n\nLAUNCH CONTEXT\n'].map(part=>prompt.indexOf(part));
+ assert.ok(order.every((at,i)=>at>=0&&(i===0||at>order[i-1])),String(order));
+ assert.match(prompt,/LAUNCH CONTEXT\nheadless: false$/);
+ assert.match(prompt,/helper: node "[^"]+dispatch[\\/]helper"/);
+ assert.equal(launch.env.AGENT_FARM_PARENT,'team/lead@abc-123');assert.equal(launch.env.AGENT_FARM_CLI,'["/opt/agent-farm"]');
  assert.equal(quoteArgument('C:\\Users\\me\\config'),'C:\\Users\\me\\config');
  // Literal in the shell: no $(…), backticks or $name expand.
  assert.equal(quoteArgument('/a b/$(touch x)/it\'s','linux'),"'/a b/$(touch x)/it'\\''s'");assert.equal(quoteArgument('C:\\a b\\it\'s','win32'),"'C:\\a b\\it''s'");
- assert.match(prompt,/builder: \/opt\/agent-farm run team\/implementer:codex --config-root \S+ --parent team\/lead@abc-123$/m);
- assert.match(prompt,/helper: node "[^"]+dispatch[\\/]helper"/);
- assert.equal(launch.env.AGENT_FARM_PARENT,'team/lead@abc-123');assert.equal(launch.env.AGENT_FARM_CLI,'["/opt/agent-farm"]');
+});
+
+test('an agent without links gets its own text first and no links block',t=>{
+ const f=fixture(t),prompt=promptOf(command(build(f.root,'team/writer',f.target),'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id'}));
+ assert.equal(prompt,'Writer.\n\nLAUNCH CONTEXT\nheadless: false');
+});
+
+test('a default variant other than the first is listed first, and any: true names its plugin',t=>{
+ const f=fixture(t);
+ f.put('agents/reviewer.yaml','variants:\n  claude: {agent: reviewer-claude}\n  codex: {agent: reviewer-codex}\ndefault: codex\n');installPlugin(f.source,f.root);
+ const text=name=>promptOf(command(build(f.root,name,f.target),'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:['af']}));
+ assert.match(text('team/lead'),/^- team\/reviewer \(codex, claude\): Reviews a PR$/m);
+ assert.match(text('team/scout'),/^- team\/<agent>, any agent in team$/m);
+});
+
+test('on Windows the printed command survives Git Bash: forward slashes, and .cmd when only that file exists',{skip:process.platform!=='win32'},t=>{
+ const f=fixture(t),dir=path.join(f.base,'cmd-only'),bare=path.join(dir,'agent-farm');fs.mkdirSync(dir);fs.writeFileSync(bare+'.cmd','');
+ const shared=()=>linksBlock(promptOf(command(build(f.root,'team/lead',f.target),'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:[bare]}))).command;
+ assert.ok(shared().startsWith(printed(bare+'.cmd')+' run NAME '),shared());assert.equal(shared().includes('\\'),false);
+ fs.writeFileSync(bare,'');assert.ok(shared().startsWith(printed(bare)+' run NAME '),shared());
+});
+
+test('the greenfield orchestrator\'s links block is short, and every listed worker and variant resolves from its command',t=>{
+ const f=fixture(t);installPlugin(fileURLToPath(new URL('../plugins/greenfield',import.meta.url)),f.root);
+ const profile='greenfield/orchestrator:claude',parent=profile+'@f729d5bd-f26c-4662-b77d-701b995a7038';
+ const bundle=f.invoke([profile,'--build']);assert.equal(bundle.status,0,bundle.stderr);
+ const launch=command(bundle.stdout.trim(),'main',{prepare:false,home:f.home,configRoot:f.root,launchId:parent.split('@')[1],cli:[process.execPath,cli]});
+ const {block,command:shared,names}=linksBlock(promptOf(launch));
+ const links=JSON.parse(fs.readFileSync(path.join(bundle.stdout.trim(),'manifest.json'),'utf8')).nodes.main.links;
+ assert.deepEqual(names.map(n=>n.name),Object.values(links).map(l=>l.agent));assert.ok(names.length>=9);
+ // The size that matters is a real Session's, whose paths are longer than this fixture's: swap in a command that long.
+ const session='C:/Users/someone/.pane/bin/agent-farm-launch/agent-farm.cmd run NAME --config-root C:/Users/someone/.pane/agent-farm --snapshot C:/Users/someone/.pane/sessions/__orchestration_session_00000000-0000-0000-0000-000000000000__/.agent-farm/snapshots/000000000000000000000000 --parent '+parent;
+ const size=Buffer.byteLength(block.replace(shared,session));assert.ok(size<2500,String(size));
+ // Run the printed words themselves, not a rebuilt command: only NAME changes.
+ const words=shared.match(/'[^']*'|\S+/g).map(word=>word.replace(/^'|'$/g,''));assert.equal(words[0],process.platform==='win32'?process.execPath.replaceAll('\\','/'):process.execPath);
+ const start=name=>spawnSync(words[0],[...words.slice(1).map(word=>word==='NAME'?name:word),'--directory',f.target,'--no-workspace','--explain'],{encoding:'utf8',env:f.env});
+ for(const {name,variants} of names)for(const [i,wanted] of [name,...variants.map(v=>name+':'+v)].entries()){
+  const r=start(wanted);assert.equal(r.status,0,wanted+r.stderr);
+  const expected=i===0&&variants.length?name+':'+variants[0]:wanted;
+  assert.ok(JSON.parse(r.stdout).trace_identity.startsWith(expected+'@'),wanted);
+ }
+ const refused=start('greenfield/business');assert.equal(refused.status,1);assert.match(refused.stderr,/greenfield\/business is not one of greenfield\/orchestrator:claude's links/);
 });
 
 test('an unlisted name is refused before any harness starts, naming the links; with no parent it runs',t=>{
@@ -188,8 +248,8 @@ test('an alias wins over another link to the same agent, and duplicate targets p
  f.put('agents/lead.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  fast: {agent: writer, mode: launch, model: {reasoning: low}, description: Quick writer}\n  careful: {agent: writer, mode: launch, model: {reasoning: high}}\n  writer: {agent: writer, mode: launch, model: {reasoning: medium}}\n---\nLead.\n');installPlugin(f.source,f.root);
  const parent='team/lead@abc',effort=name=>JSON.parse(f.invoke([name,'--explain','--parent',parent]).stdout).launch.model.reasoning;
  assert.deepEqual([effort('fast'),effort('careful'),effort('writer'),effort('team/writer')],['low','high','medium','low']);
- const bundle=build(f.root,'team/lead',f.target),prompt=(l=>l.argv[l.argv.indexOf('--append-system-prompt')+1])(command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:['af']}));
- assert.match(prompt,/^fast: af run fast /m);assert.match(prompt,/^careful: af run careful /m);
+ const bundle=build(f.root,'team/lead',f.target),prompt=promptOf(command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:['af']}));
+ assert.match(prompt,/^- fast: Quick writer$/m);assert.match(prompt,/^- careful$/m);
  // The link's description replaces the agent's on the launched entry.
  const built=f.invoke(['fast','--build','--parent',parent]);assert.equal(built.status,0,built.stderr);
  assert.equal(JSON.parse(fs.readFileSync(path.join(built.stdout.trim(),'manifest.json'),'utf8')).nodes.main.description,'Quick writer');

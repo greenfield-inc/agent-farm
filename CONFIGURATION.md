@@ -475,21 +475,33 @@ the token can't say which one started the parent. Precedence, highest first: a c
 the profile or set preset, the agent's own setting. A name matching a process
 link runs the parent's compiled route headless, exactly as its dispatcher does.
 
-Agents see the exact command for each link in their instructions, after the
-bundled children:
+An agent's instructions start with its links: the shared command once, then one
+line per link. The agent's own text follows, and `LAUNCH CONTEXT` stays last. An
+agent with no links gets no such block.
 
 ```text
-Launch links (start each with its command, …):
-planner: "/usr/local/bin/agent-farm" run greenfield/planner --snapshot /work/session/.agent-farm/snapshots/9c41… --parent greenfield/orchestrator:claude@3f2a… (Writes the plan); variants claude, codex, default claude: append :codex to the name for the other
+Launch links. Start an agent with this command, changing only NAME to a name below, … Any other name is refused:
+/usr/local/bin/agent-farm run NAME --snapshot /work/session/.agent-farm/snapshots/9c41… --parent greenfield/orchestrator:claude@3f2a…
+Names (variants in brackets, default first; pick one as NAME:VARIANT):
+- greenfield/planner (claude, codex): Writes the plan
+- greenfield/implementer:codex, your builder link
+- other-plugin/reviewer
+- greenfield/<agent>, any agent in greenfield
 ```
+
+A name with no variant runs the default, and a name with no brackets takes none.
+A line says `your <alias> link` when the alias differs from the agent's name.
+When two links name the same agent, each line gives its alias as the name instead,
+so the right link's settings apply.
 
 The command uses the CLI that started this launch (passed on to children in
 `AGENT_FARM_CLI`), `--config-root` when it isn't the default, and `--snapshot`
 with the launch's snapshot folder as an absolute path; a path that
-needs quoting is single-quoted, literal in a POSIX shell and in PowerShell. When
-two links name the same agent, each line runs its alias instead, so the right
-link's settings apply. A host that
-opens a tab for a child runs that line as the tab's command.
+needs quoting is single-quoted, literal in a POSIX shell and in PowerShell. On
+Windows its paths use forward slashes, because Git Bash drops unquoted
+backslashes, and it names `agent-farm.cmd` when the CLI's folder has no
+extension-free `agent-farm`. A host that opens a tab for a child runs the command,
+with the name filled in, as the tab's command.
 
 **Not a security boundary.** An agent with a shell can unset
 `AGENT_FARM_PARENT` or leave out `--parent`. The check catches wrong and stale

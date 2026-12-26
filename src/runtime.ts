@@ -644,12 +644,17 @@ export function shellArgument(text: string, placeholder: string, platform=proces
   if (/^[\w@+=:,./~\\-]+$/.test(text)) return text;
   return /["%!$`]/.test(text) ? placeholder : '"'+text+'"';
 }
-/** What a bundled child is told to read: its instructions, then its skill files and references. */
 /** A command-line word as a person would paste it: bare when safe, else double-quoted. */
 export function quoteArgument(text: string, platform=process.platform): string {
   if (/^[\w@+=:,./~\\-]+$/.test(text)) return text;
   // Single quotes are literal in a POSIX shell and in PowerShell; only the quote itself needs escaping.
   return platform==='win32' ? `'${text.replace(/'/g,"''")}'` : `'${text.replace(/'/g,"'\\''")}'`;
+}
+/** A path in a printed command, for any shell. Git Bash drops unquoted backslashes, and Windows takes either slash. */
+function printedPath(text: string): string { return quoteArgument(process.platform==='win32' ? text.replaceAll('\\','/') : text); }
+/** The program to print. Git Bash doesn't try .cmd on its own, so name that file when it is the only one there. */
+function launcherFile(program: string): string {
+  return process.platform==='win32' && path.isAbsolute(program) && !fs.existsSync(program) && fs.existsSync(program+'.cmd') ? program+'.cmd' : program;
 }
 /** What a bundled child is told to read: its instructions, then its skill files and references. */
 export function childPrompt(bundle: string, childRoute: string, child: Agent): string {
@@ -877,16 +882,25 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
     instructions+=Object.entries(agent.children).map(([alias,childRoute])=>manifest.nodes[childRoute]!.mode==='native' ? `${alias}: native subagent (${manifest.nodes[childRoute]!.description ?? alias}). Use native delegation and follow-up tools.` : `${alias}: node "${path.join(directory,'dispatch',alias)}"`).join('\n');
   }
   const links=Object.entries(selected.links ?? {});
+  let linksBlock='';
   if (links.length) {
     const defaultRoot=path.join(options.home ?? os.homedir(),'.config/agent-farm');
-    const run=[...(cli ?? ["agent-farm"]).map(a=>quoteArgument(a)),'run'].join(' '),suffix=[...(configRoot===defaultRoot ? [] : ['--config-root',quoteArgument(configRoot)]),...(manifest.snapshot ? ['--snapshot',quoteArgument(manifest.snapshot.path)] : []),'--parent',token ?? parentToken(launchRef(manifest,route),'<launch-id>')].join(' ');
-    instructions+='\nLaunch links (start each with its command, as a host tab or with --exec --message "…" in the background; a name not listed here is refused):\n';
-    instructions+=links.map(([alias,link])=>link.any
-      ? `${alias}: any agent in ${link.plugin}: ${run} ${link.plugin}/<agent> ${suffix}${link.description?` (${link.description})`:''}`
-      : `${alias}: ${run} ${links.filter(([,other])=>other.agent===link.agent).length>1 ? alias : link.agent+(link.variant?':'+link.variant:'')} ${suffix}${link.description?` (${link.description})`:''}${!link.variant && link.variants ? `; variants ${link.variants.join(', ')}, default ${link.default_variant}: append :${link.variants.find(v=>v!==link.default_variant) ?? link.default_variant} to the name for the other` : ''}`).join('\n');
+    const [program,...programArgs]=cli ?? ['agent-farm'];
+    const shared=[printedPath(launcherFile(program!)),...programArgs.map(printedPath),'run','NAME',...(configRoot===defaultRoot ? [] : ['--config-root',printedPath(configRoot)]),...(manifest.snapshot ? ['--snapshot',printedPath(manifest.snapshot.path)] : []),'--parent',token ?? parentToken(launchRef(manifest,route),'<launch-id>')].join(' ');
+    const lines=links.map(([alias,link])=>{
+      if (link.any) return `- ${link.plugin}/<agent>, any agent in ${link.plugin}${link.description?`: ${link.description}`:''}`;
+      // Two links to one agent run by alias, so the right link's settings apply.
+      const shares=links.filter(([,other])=>other.agent===link.agent).length>1,name=shares ? alias : link.agent+(link.variant?':'+link.variant:'');
+      const variants=!link.variant && link.variants ? [link.default_variant!,...link.variants.filter(v=>v!==link.default_variant)] : [];
+      // The agent's text calls a link by its alias, so say it when the name doesn't.
+      const called=shares || link.agent!.slice(link.agent!.indexOf('/')+1)===alias ? '' : `, your ${alias} link`;
+      return `- ${name}${variants.length?` (${variants.join(', ')})`:''}${called}${link.description?`: ${link.description}`:''}`;
+    });
+    linksBlock=['Launch links. Start an agent with this command, changing only NAME to a name below, as a host tab or with --exec --message "…" in the background. Keep every flag. Any other name is refused:',shared,'Names (variants in brackets, default first; pick one as NAME:VARIANT):',...lines].join('\n');
   }
   const context=['LAUNCH CONTEXT',`headless: ${launch.headless}`,...Object.entries(launch.arguments).map(([key,value])=>`${key}: ${value}`)].join('\n');
-  instructions=[instructions,context].filter(Boolean).join('\n\n');
+  // Links first: a harness that cuts long instructions cuts the end.
+  instructions=[linksBlock,instructions,context].filter(Boolean).join('\n\n');
   if (agent.harness==='claude') {
     // A headless Claude (a process child, --exec, or native `-- --print`/`-p`) inherits its caller's host variables
     // but is not that terminal's conversation, so the plugin's SessionStart hook skips it.
