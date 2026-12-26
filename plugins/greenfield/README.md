@@ -1,6 +1,6 @@
 # greenfield
 
-Greenfield ships three profiles, Orchestrator, Business and SEO, plus linked and standalone agents. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
+Greenfield ships three profiles, Orchestrator, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
 
 `greenfield` is the default plugin: `agent-farm init` and a bare `agent-farm plugin install` install it.
 
@@ -18,17 +18,16 @@ A profile is what you start a Session with. Greenfield has three, each with a ti
 | `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Astra 6.3 high | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
 | `seo` | SEO | Opus 5.6 medium | Runs the SEO loop for a product or URL through the five SEO roles: checks access, takes due read-backs first, and hands back a reviewed ranked page, draft PRs and the next due date. Claude only. See [SEO loop](#seo-loop) |
 
-Other roles run as agents. Some are available only through a standalone launch. A profile's agent starts a linked agent with the command Agent Farm lists for that link in its instructions, which carries `--parent`; Agent Farm refuses a name the parent has no link for (see [Launch links](../../CONFIGURATION.md#launch-links)). `agent-farm profiles list --json` prints each profile's tree. The links:
+Every other role is an agent that a profile links to. A profile's agent starts a linked agent with the command Agent Farm lists for that link in its instructions, which carries `--parent`; Agent Farm refuses a name the parent has no link for (see [Launch links](../../CONFIGURATION.md#launch-links)). `agent-farm profiles list --json` prints each profile's tree. The links:
 
 | Agent | Linked from |
 | --- | --- |
 | `planner`, `implementer`, `reviewer` | orchestrator, seo, customer-insights-loop; `planner` also from planning-and-prioritization, `reviewer` from both implementers, `implementer` from both reviewers |
-| `qa-and-fix`, `bug-reporter`, `simplify-and-refactor`, `ui-polish`, `ui-motion` | orchestrator |
-| `product-researcher` | orchestrator, business |
-| `planning-and-prioritization` | business |
+| `qa-and-fix`, `bug-reporter`, `simplify-and-refactor`, `audits`, `code-smell-fixes`, `codebase-audit`, `ui-polish`, `ui-motion`, `customer-insights-loop` | orchestrator |
+| `product-researcher`, `planning-and-prioritization` | orchestrator, business |
 | `seo-strategist`, `seo-writer`, `seo-reviewer`, `seo-measurer`, `seo-investigator` | seo; `seo-writer` also from seo-strategist, and `seo-strategist` and `seo-writer` from seo-reviewer |
 
-`orchestrator` and `orchestrator:codex` share nine launch links and two process helpers, `advisor` and `copy-editor`. Run `audits`, `code-smell-fixes`, `codebase-audit` and `customer-insights-loop` directly.
+`orchestrator` and `orchestrator:codex` link the same 14 agents, plus their `advisor` and `copy-editor` process helpers.
 
 ## Agents
 

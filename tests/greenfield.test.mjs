@@ -102,7 +102,7 @@ test('every greenfield Codex role runs gpt-6.3-astra on standard speed (no ultra
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield 0.1.6 has exactly three profiles and nine orchestrator links, the two orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('greenfield 0.1.6 has exactly three profiles and 14 orchestrator links, the two orchestrators link the same agents, and no removed name or old variant survives',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
  assert.deepEqual(profiles,['business','orchestrator','seo']);
  for(const [name,title] of [['orchestrator','Orchestrator'],['business','Business'],['seo','SEO']]){
@@ -115,7 +115,7 @@ test('greenfield 0.1.6 has exactly three profiles and nine orchestrator links, t
  assert.deepEqual(orchestrator,links('orchestrator:codex'));
  // Each alias names the greenfield agent of the same name.
  const same=aliases=>Object.fromEntries(aliases.map(alias=>[alias,'greenfield/'+alias]));
- assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','ui-polish','ui-motion','product-researcher']));
+ assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','audits','code-smell-fixes','codebase-audit','ui-polish','ui-motion','customer-insights-loop','product-researcher','planning-and-prioritization']));
  for(const profile of ['orchestrator:claude','orchestrator:codex']){
   const {nodes}=resolveProfile(root,profile);
   assert.deepEqual(Object.keys(nodes.main.children).sort(),['advisor','copy-editor']);

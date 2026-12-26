@@ -56,6 +56,18 @@ subagents:
     agent: simplify-and-refactor
     mode: launch
     description: "The optional simplify checkpoint on a finished PR, before QA and review."
+  audits:
+    agent: audits
+    mode: launch
+    description: "Audits a codebase or product area."
+  code-smell-fixes:
+    agent: code-smell-fixes
+    mode: launch
+    description: "Hunts confusing code and opens small fix PRs and issues."
+  codebase-audit:
+    agent: codebase-audit
+    mode: launch
+    description: "Audits a whole codebase and publishes one visual map."
   ui-polish:
     agent: ui-polish
     mode: launch
@@ -64,10 +76,18 @@ subagents:
     agent: ui-motion
     mode: launch
     description: "Improves an app's motion and feel and proves it with before and after videos."
+  customer-insights-loop:
+    agent: customer-insights-loop
+    mode: launch
+    description: "Turns usage data into a batch of reviewed PRs."
   product-researcher:
     agent: product-researcher
     mode: launch
     description: "Product and market research."
+  planning-and-prioritization:
+    agent: planning-and-prioritization
+    mode: launch
+    description: "Sweeps every source on a topic and ranks the open items."
 ---
 
 You are the orchestrator. Workers do the project work: investigation, options and plans; implementation; review findings. Your part is to triage and relay questions and approvals, as the coordination rules above say. Use `copy-editor` for a clarity pass on user-facing drafts.
