@@ -414,12 +414,10 @@ default: claude
 
 Each variant accepts exactly the fields above (`agent`, `model`, `args`). A
 profile with `variants` has no top-level `agent`, `model`, or `args`, and
-`default` must name one of its variants. The only variant names are `claude`,
-`codex`, `agy`, and `opencode`, and each must point at an agent of that harness:
-a `claude` variant that names a Codex agent, or a variant named anything else
-(such as `opus`), fails to resolve and fails `plugin validate`. Variants still
-point at separate agent files, because instructions are tuned per harness; the
-profile only groups them.
+`default` must name one of its variants. Variants named `claude`, `codex`, `agy` or `opencode` must point at an agent
+of the matching harness. Profiles also accept the experimental `neon` variant
+for an `agy` agent. Agent variant sets accept only harness names. Other names
+(such as `opus`) and mismatched harnesses fail resolution and `plugin validate`.
 
 Select a variant with `NAME:VARIANT`, for example `agent-farm run
 greenfield/planner:codex`. `agent-farm run` with a name and no variant launches

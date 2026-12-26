@@ -33,14 +33,16 @@ function definition(context:Namespace,file:string):Record<string,unknown>{
 }
 
 
-/** The variant names Agent Farm accepts; each must name an agent of that harness. */
+/** Agent variant sets use harness names. Profiles also accept Neon for Antigravity. */
 export const variantNames=harnessNames;
+const profileVariantNames=[...variantNames,'neon'];
 /** The YAML file of an agent variant set (an agent YAML that holds variants), or undefined for a single agent. */
 export function variantSetFile(context:Namespace,agent:string):string|undefined{const file=agentFile(context.root,agent);if(!file.endsWith('.yaml')||!fs.existsSync(file))return undefined;return read(file).variants!==undefined?file:undefined;}
 /** Reads a variants table (a profile's or a variant set's) and picks the requested variant or the default. */
-function selectVariant(definition:Record<string,unknown>,shown:string,requested?:string){
+function selectVariant(definition:Record<string,unknown>,shown:string,requested?:string,isProfile=false){
  fields(definition,['variants','default']);const table=mapping(definition.variants),variants=Object.keys(table);if(!variants.length)throw new Error(`${shown} declares no variants`);
-  for(const name of variants)if(!(variantNames as readonly string[]).includes(name))throw new Error(`${shown} has a variant named ${name}; variant names are claude or codex, agy, or opencode`);
+ const allowed:readonly string[]=isProfile?profileVariantNames:variantNames;
+ for(const name of variants)if(!allowed.includes(name))throw new Error(`${shown} has a variant named ${name}; variant names are ${allowed.join(', ')}`);
  if(typeof definition.default!=='string'||!variants.includes(definition.default))throw new Error(`${shown} default must name one of its variants: ${variants.join(', ')}`);
  const variant=requested??definition.default;if(!variants.includes(variant))throw new Error(`${shown} has no variant ${variant}; choose ${variants.join(' or ')}`);
  const entry=mapping(table[variant]);if(typeof entry.agent!=='string')throw new Error(`${shown} variant ${variant} requires an agent`);return {variants,default:definition.default,variant,entry};
@@ -89,7 +91,7 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
  let display:ProfileDisplay|undefined;
  if(selectedProfileFile||setFile){profileDefinition=selectedProfileFile?(options.profileDocument??read(selectedProfileFile)):read(setFile!);
   if(selectedProfileFile){const {title,description,photo,...rest}=profileDefinition;display=profileDisplay({title,description,photo},selectedProfileFile,`Profile ${shown}`);profileDefinition=rest;}
-  if(profileDefinition.variants!==undefined){const chosen=selectVariant(profileDefinition,selectedProfileFile?`Profile ${shown}`:`Agent ${shown}`,variantRequest);variants=chosen.variants;defaultVariant=chosen.default;variant=chosen.variant;profileDefinition=chosen.entry;}
+  if(profileDefinition.variants!==undefined){const chosen=selectVariant(profileDefinition,selectedProfileFile?`Profile ${shown}`:`Agent ${shown}`,variantRequest,!!selectedProfileFile);variants=chosen.variants;defaultVariant=chosen.default;variant=chosen.variant;profileDefinition=chosen.entry;}
   else if(variantRequest!==undefined)throw new Error(`Profile ${shown} has no variants`);
   fields(profileDefinition,['agent','model','args']);if(profileDefinition.model!==undefined){profileModel=mapping(profileDefinition.model);fields(profileModel,['name','reasoning','speed']);}if(profileDefinition.args!==undefined)profileArguments=profileDefinition.args;if(profileDefinition.model!==undefined||profileDefinition.args!==undefined)preset=variant?`${entryName}:${variant}`:entryName;}
  if(options.linkModel&&Object.keys(options.linkModel).length){profileModel={...profileModel,...options.linkModel};preset??=variant?`${entryName}:${variant}`:entryName;}
@@ -128,7 +130,8 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
    fields(binding,['agent','description','harness','model','mode','variant']);if(typeof binding.agent!=='string')throw new Error(`Child ${alias} requires an agent name`);if(binding.variant!==undefined&&typeof binding.variant!=='string')throw new Error(`Child ${alias} variant must be text`);const {agent:unused,mode:unusedMode,variant:pinned,...childOverrides}=binding;if(childOverrides.model!==undefined)childOverrides.reasoning_effort=undefined;const childRoute=route+'/children/'+alias;node.children[alias]=childRoute;visit(binding.agent,context,[...trail,identity],childRoute,childOverrides,merged,childMode,undefined,pinned as string|undefined);const childNode=nodes[childRoute]!;if(childMode==='native'&&childNode.harness!==node.harness)throw new Error('Native children must use the parent harness; use mode: process for cross-harness children');if(childMode==='native'&&Object.keys(childNode.children).length)throw new Error('Nested native child definitions are not supported yet; use process mode');}
  }
  if(profileDefinition)visit(profileDefinition.agent,selected,[],'main');else visit(entryName,selected,[],'main');
- if(variant&&nodes.main!.harness!==variant)throw new Error(`${selectedProfileFile?'Profile':'Agent'} ${shown} variant ${variant} names ${nodes.main!.harness} agent ${nodes.main!.qualified_name}; a ${variant} variant must name a ${variant} agent`);
+ const expectedHarness=variant==='neon'?'agy':variant;
+ if(variant&&nodes.main!.harness!==expectedHarness)throw new Error(`${selectedProfileFile?'Profile':'Agent'} ${shown} variant ${variant} names ${nodes.main!.harness} agent ${nodes.main!.qualified_name}; a ${variant} variant must name ${expectedHarness==='agy'?'an':'a'} ${expectedHarness} agent`);
  const profile=selected.plugin?`${selected.plugin}/${entryName}`:entryName,cross_plugin_dependencies=[...dependencyMap].sort(([a],[b])=>a.localeCompare(b)).map(([plugin,value])=>({plugin,version:value.version,references:[...value.references].sort()}));return {nodes,profile,profile_name:entryName,...(display?{display}:{}),entry_kind:selectedProfileFile?'profile':'agent',...(setFile?{set_file:setFile}:{}),...(variant?{variant,variants,default_variant:defaultVariant}:{}),profile_file:selectedProfileFile,plugin:selected.plugin,plugin_version:selected.version,namespace_root:selected.root,cross_plugin_dependencies};
 }
 

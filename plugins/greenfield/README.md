@@ -14,7 +14,7 @@ A profile is what you start a Session with. Greenfield has three, each with a ti
 
 | Profile | Title | Entry model | What it does |
 | --- | --- | --- | --- |
-| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` | Orchestrator | Opus 5.6 medium / Sol 6.2 medium ultrafast | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
+| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` / `orchestrator:neon` | Orchestrator | Opus 5.6 medium / Sol 6.2 medium ultrafast / Gemini 4 Neon high (experimental) | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
 | `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Sol 6.2 medium ultrafast | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
 | `seo` | SEO | Opus 5.6 medium | Runs the SEO loop for a product or URL through the five SEO roles: checks access, takes due read-backs first, and hands back a reviewed ranked page, draft PRs and the next due date. Claude only. See [SEO loop](#seo-loop) |
 
@@ -27,7 +27,7 @@ Every other role is an agent that a profile links to. A profile's agent starts a
 | `product-researcher`, `planning-and-prioritization` | orchestrator, business |
 | `seo-strategist`, `seo-writer`, `seo-reviewer`, `seo-measurer`, `seo-investigator` | seo; `seo-writer` also from seo-strategist, and `seo-strategist` and `seo-writer` from seo-reviewer |
 
-`orchestrator` and `orchestrator:codex` link the same 14 agents, plus their `advisor` process child.
+All three orchestrator variants link the same 14 agents, plus their `advisor` process child.
 
 ## Agents
 
@@ -162,6 +162,8 @@ An orchestrator passes the planner its source as `source` and a status JSON path
 Compare runs using the same approved feature, current-code validation, reviewer rubric, model/effort, costs, active elapsed time, and human intervention time. Record the resolved trace identity `greenfield/<profile or agent>[:<variant>]@<version>`; the earlier multi-worker benchmark is not the new workflow.
 
 ## Orchestration
+
+Run `agent-farm run greenfield/orchestrator:neon` to try Gemini 4 Neon on Antigravity. It routes implementation and UI polish to Claude and PR reviews to Codex. Workers keep their configured models.
 
 Launch the Codex coordinator with `agent-farm run greenfield/orchestrator:codex --directory /absolute/coordination`. It starts its links as `:codex` by default: `planner:codex`, `implementer:codex`, `bug-reporter:codex`, `qa-and-fix:codex` and `simplify-and-refactor:codex`, each on Sol 6.2 medium ultrafast, and `reviewer:codex` on Sol 6.2 low ultrafast. Its advisor runs Sol 6.2 medium ultrafast too. Explicit user model or variant overrides take precedence. `implementer:codex` keeps its cross-vendor second opinion (Opus 5.6). Codex bug intake uses Sol 6.2 medium ultrafast for investigation and QA. Shared skills are reused. `greenfield/orchestrator` still defaults to Claude.
 

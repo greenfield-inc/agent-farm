@@ -81,7 +81,7 @@ test('every greenfield Codex role runs gpt-6.2-sol ultrafast, low for review rol
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agent, the two orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agent, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
  assert.deepEqual(profiles,['business','orchestrator','seo']);
  for(const [name,title] of [['orchestrator','Orchestrator'],['business','Business'],['seo','SEO']]){
@@ -92,6 +92,7 @@ test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agen
  const links=ref=>{const main=resolveProfile(root,ref).nodes.main;return Object.fromEntries(Object.entries(main.links??{}).map(([alias,link])=>[alias,link.agent]));};
  const orchestrator=links('orchestrator:claude');
  assert.deepEqual(orchestrator,links('orchestrator:codex'));
+ assert.deepEqual(orchestrator,links('orchestrator:neon'));
  // Each alias names the greenfield agent of the same name.
  const same=aliases=>Object.fromEntries(aliases.map(alias=>[alias,'greenfield/'+alias]));
  assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','audits','code-smell-fixes','codebase-audit','ui-polish','ui-motion','customer-insights-loop','product-researcher','planning-and-prioritization']));
@@ -107,14 +108,27 @@ test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agen
  for(const {resolved} of all)for(const link of Object.values(resolved.nodes.main.links??{}))assert.equal(link.any,undefined);
  const agentFiles=fs.readdirSync(path.join(root,'agents')).filter(file=>file.endsWith('.md')).map(file=>file.replace(/\.md$/,''));
  assert.deepEqual(agentFiles.filter(agent=>!reached.has(agent)),[]);
- // The removed names are gone, and only claude and codex name variants.
+ // The removed names are gone, and only the orchestrator offers Neon.
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
  for(const file of walk(root)){
   const relative=path.relative(root,file);assert.doesNotMatch(relative,/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
-  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok(['claude','codex'].includes(variant),relative+': '+variant);}
+  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||['claude','codex'].includes(variant),relative+': '+variant);}
  }
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
+});
+
+test('experimental Neon orchestrator compiles and explains with high Antigravity effort',t=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-neon-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ fs.cpSync(root,home,{recursive:true});
+ const ref='greenfield/orchestrator:neon';
+ const {nodes}=resolveProfile(home,ref);
+ assert.deepEqual([nodes.main.harness,nodes.main.model,nodes.main.reasoning_effort],['agy','gemini-4-neon-high','high']);
+ assert.equal(nodes[nodes.main.children.advisor].mode,'process');
+ const result=spawnSync(process.execPath,[fileURLToPath(new URL('../dist/cli.js',import.meta.url)),'run',ref,'--config-root',home,'--directory',home,'--no-workspace','--explain'],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SNAPSHOT:''}});
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(JSON.parse(result.stdout).launch.model.name,'gemini-4-neon-high');
 });
 
 test('bug-reporter, orchestrator and the Claude planner\'s Socrates run Opus 5.6',()=>{
