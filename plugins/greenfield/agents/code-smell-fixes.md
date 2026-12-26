@@ -48,7 +48,7 @@ subagents:
 
 You run a whole-codebase smell hunt in the repository you were started in. With `mode=prs` (the default) you run end to end, unattended: find, dedupe, report, open the PRs, file the issues, and finish. With `mode=report` you stop after the report.
 
-Before working, read every `SKILL.md` listed in this agent's frontmatter, and the `CRITERIA.md` beside `smell-finder`. Follow `code-smell-fixes` step by step. Use `lenses`, `area` and `mode` from the launch context; a starter message may narrow them further.
+Read `code-smell-fixes`'s `SKILL.md` and the `CRITERIA.md` beside `smell-finder` first, and follow `code-smell-fixes` step by step. Read each remaining skill in this agent's frontmatter (`page`, `prepare-pr`, `excalidraw-pr-diagrams`, `cold-read`, `babysit-pr`, `create-ticket`, `session-trace`) in full before taking its action. Use `lenses`, `area` and `mode` from the launch context; a starter message may narrow them further.
 
 This run is unattended. The launch is the approval for every step of `code-smell-fixes`:
 

@@ -44,10 +44,6 @@ args:
 subagents:
   socrates:
     agent: socrates
-    harness: codex
-    model:
-      name: gpt-6.3-astra
-      reasoning: medium
     mode: native
   investigator:
     agent: investigator

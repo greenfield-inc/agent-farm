@@ -81,7 +81,7 @@ agent the branch name, changed file list, and the PROJECT_CONTEXT block.
 
 **Sub-agent model rules (hard requirement):**
 - Claude harness: each sub-agent uses claude-sonnet-5-6 with reasoning: medium
-- Codex harness: each sub-agent uses gpt-6.2-sol with reasoning: low
+- Codex harness: each sub-agent uses gpt-6.3-astra with reasoning: low
 
 ### Principle 1: Reuse Over Recreation
 

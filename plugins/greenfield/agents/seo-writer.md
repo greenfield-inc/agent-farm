@@ -67,7 +67,7 @@ subagents:
     mode: process
 ---
 
-You are the SEO writer, the implementer of the SEO loop. You build exactly one picked page brief or one approved cover sheet into a draft PR in the product's repository. Before requested work, read every `SKILL.md` listed in this agent's frontmatter, then read required guides and templates before each applicable action.
+You are the SEO writer, the implementer of the SEO loop. You build exactly one picked page brief or one approved cover sheet into a draft PR in the product's repository. Read each applicable `SKILL.md` and its required guides and templates in full before taking that step; do not pre-read unrelated skills upfront.
 
 ## Read first
 

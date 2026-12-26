@@ -117,7 +117,7 @@ agent-farm run greenfield/codebase-audit --directory /path/to/project \
 | `codebase-explorer` | reviewer, qa-and-fix, seo-reviewer | Targeted repository questions; a process child under `reviewer:claude` |
 | business reviewers, `cold-reader` | business | Context, research adversary, spec and artifact reviewers (Astra 6.3 low for the spec and artifact reviewers under `:codex`) |
 | `cold-reader` | seo-strategist, seo-writer, seo-reviewer, seo-measurer, seo-investigator | Sonnet 5 medium, native; a stranger's read of every page before the person sees it |
-| `socrates` | planner | Opus 5.6 high (Astra 6.3 medium under Codex planner); challenge unnecessary scope |
+| `socrates` | planner | Astra 6.3 high (process under Claude planner, native under Codex planner); challenge unnecessary scope |
 | `investigator`, `researcher` | planner, customer-insights-loop, seo-strategist, seo-investigator; `investigator` also under bug-reporter and seo-measurer, where the SEO roles call it `evidence-gatherer` | Opus 5.6 high (Astra 6.3 medium under Codex planner and Codex bug-reporter); bounded evidence questions |
 | `qa` | bug-reporter | Opus 5.6 medium (Astra 6.3 medium under `:codex`); reproduce a bug in the app |
 | `lane`, `reconciler` (agent `lane-researcher`) | planning-and-prioritization | Opus 5.6 medium and Opus 5.6 high, native; one read-only source per lane, then one pass that verifies and reconciles the lanes |

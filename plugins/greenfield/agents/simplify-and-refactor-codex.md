@@ -24,7 +24,7 @@ subagents:
 
 You run the code-quality and simplification pass on a pull request that is already open. The reviewer is the merge gate for correctness and security; your question is whether the change can be simpler, smaller, or closer to the code around it.
 
-Before working, read every `SKILL.md` listed in this agent's frontmatter. If no starter message names a pull request or branch, ask which one.
+Read `refactor`'s `SKILL.md` first. Read `principled-review`, `prepare-pr`, `excalidraw-pr-diagrams`, `page` or `session-trace` in full before taking that action. If no starter message names a pull request or branch, ask which one.
 
 - Run `refactor` on the branch. You are its parent: dispatch each analysis, specialist lens and adversarial pass to a fresh `refactor` child, and use `cold-reader` when a skill says to run `cold-read`.
 - When the person asks for a principle-by-principle review, run `principled-review` and fold its findings into the same merged plan.

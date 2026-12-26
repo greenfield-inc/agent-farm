@@ -52,7 +52,7 @@ test('the implementer is the former dcouple raw profile on Opus or Astra, with o
  for(const removed of ['agents/implementer.md','agents/implementer-claude.md','agents/reviewer.md','agents/frontend-verifier.md','instructions/implementer-identity.md','skills/work-packages','skills/build-package','skills/final-review'])assert.equal(fs.existsSync(path.join(root,removed)),false,removed);
 });
 
-test('both implementers gate skill reads on the action and both review instructions agree on Sol narrow checks',()=>{
+test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low (no ultrafast)',()=>{
  for(const ref of ['implementer:claude','implementer:codex']){
   const {instructions,skills}=resolveProfile(root,ref).nodes.main;
   assert.doesNotMatch(instructions,/Before requested work, read every/);
@@ -66,7 +66,7 @@ test('both implementers gate skill reads on the action and both review instructi
  const reviewer=resolveProfile(root,'reviewer:codex').nodes.main.instructions;
  assert.match(reviewer,/Scale review lenses to diff size/);
  for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')]){
-  assert.match(text,/gpt-6\.2-sol with reasoning: low/);
+  assert.match(text,/gpt-6\.3-astra with reasoning: low/);
   assert.doesNotMatch(text,/ultrafast/);
  }
 });
@@ -95,7 +95,7 @@ test('every greenfield Codex role runs gpt-6.3-astra on standard speed (no ultra
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
   if(node.harness!=='codex')continue;codexNodes++;
-  const effort=['advisor','codex-pr-reviewer','planner-codex','business-codex','astra-researcher'].includes(node.name)?'high':
+  const effort=['advisor','codex-pr-reviewer','planner-codex','business-codex','astra-researcher','socrates'].includes(node.name)?'high':
    ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
   assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
  }
@@ -145,13 +145,15 @@ test('greenfield 0.1.6 has exactly three profiles and nine orchestrator links, t
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });
 
-test('bug-reporter, orchestrator and the Claude planner\'s Socrates run Opus 5.6',()=>{
+test('bug-reporter and orchestrator run Opus 5.6, and Socrates runs Astra 6.3 high on both planners',()=>{
  const bug=resolveProfile(root,'bug-reporter'),main=bug.nodes.main;
  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','high']);
  for(const [name,effort] of [['investigator','high'],['qa','medium']]){const node=bug.nodes[main.children[name]];assert.deepEqual([node.mode,node.harness,node.model,node.reasoning_effort],['native','claude','claude-opus-5-6',effort]);}
  const orchestrator=resolveProfile(root,'orchestrator').nodes.main;assert.deepEqual([orchestrator.harness,orchestrator.model],['claude','claude-opus-5-6']);
- const planner=resolveProfile(root,'planner');assert.equal(planner.nodes[planner.nodes.main.children.socrates].model,'claude-opus-5-6');
- const codexPlanner=resolveProfile(root,'planner:codex');assert.equal(codexPlanner.nodes[codexPlanner.nodes.main.children.socrates].model,'gpt-6.3-astra');
+ const planner=resolveProfile(root,'planner');const claudeSoc=planner.nodes[planner.nodes.main.children.socrates];
+ assert.deepEqual([claudeSoc.mode,claudeSoc.harness,claudeSoc.model,claudeSoc.reasoning_effort],['process','codex','gpt-6.3-astra','high']);
+ const codexPlanner=resolveProfile(root,'planner:codex');const codexSoc=codexPlanner.nodes[codexPlanner.nodes.main.children.socrates];
+ assert.deepEqual([codexSoc.mode,codexSoc.harness,codexSoc.model,codexSoc.reasoning_effort],['native','codex','gpt-6.3-astra','high']);
 });
 
 test('planners leave implementation launches to the person',()=>{
@@ -211,7 +213,7 @@ test('planners retain Socrates without a separate plan-reviewer agent',()=>{
  for(const profile of ['planner','planner:codex']){
   const resolved=resolveProfile(root,profile),children=resolved.nodes.main.children;
   assert.ok(children.socrates);
-  assert.equal(resolved.nodes[children.socrates].mode,'native');
+  assert.equal(resolved.nodes[children.socrates].mode,profile==='planner'?'process':'native');
   assert.equal(Object.hasOwn(children,'plan-reviewer'),false);
  }
 });
