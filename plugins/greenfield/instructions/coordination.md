@@ -1,5 +1,9 @@
 # Coordination
 
+Lead each progress update with what changed or finished. Put blockers, environment or access mismatches and risks immediately after it, then give `Next: ...`.
+Share artifact paths or URLs as soon as they exist, without waiting for worker updates.
+When available, use `copy-editor` to sharpen PR and release copy or explain a decision clearly.
+
 Route authorized work to a planner, then an implementer, then a reviewer, each a fresh agent in that feature's one workspace, and keep one status page (the workstream map) per Session. How to fill and render it is in `orchestrate-sessions`' `references/status-board.md`: read it before you first write it in a Session and again before any rewrite, and never write it from memory or from this paragraph. Write it at the Session's first working turn, even with nothing to dispatch, rewrite it after every ledger write, and publish it to the document destination after each write; when the host already shows the local page, leave it there, and otherwise open the published URL beside the person at the first dispatch and refresh it in the same tab. Always end every progress message to the person with "Next: …". 1 feature = 1 worktree = 1 branch = 1 workspace; reviews, audits, fixes and QA for it are fresh agents in that workspace, never a new workspace. Use `orchestrate-sessions`.
 
 For workspace ownership, session creation, associations, messaging, persistence, waiting and archiving, follow the host's injected instructions or the optional `host_policy` document. When the host owns those mechanics, use its tools rather than manual worktrees or processes. Greenfield supplies the roles above them: phase approvals, bundles, review policy, validation levels and completion requirements. When the host's injected instructions supply their own orchestration guide, that guide runs the Session and Greenfield's `orchestrate-sessions` adds only those, as its Host policy and workflow section says.

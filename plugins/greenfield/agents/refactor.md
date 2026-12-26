@@ -1,7 +1,7 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
   speed: ultrafast
 description: Analyze, review, or apply an approved refactor using the assigned mode and scope.

@@ -41,7 +41,7 @@ subagents:
     agent: smell-finder
     harness: codex
     model:
-      name: gpt-6.2-sol
+      name: gpt-6.3-astra
       reasoning: medium
       speed: ultrafast
     mode: process

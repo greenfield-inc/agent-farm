@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-fable-5-2
+  name: claude-opus-5-6
   reasoning: medium
 description: "Audit a whole codebase for polish and publish one visual map: architecture, scores per part, a timeline, your priorities checked against the code, and 50 verified opportunities."
 instructions_files:

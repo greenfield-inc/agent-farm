@@ -62,8 +62,8 @@ subagents:
     agent: pr-reviewer
     harness: codex
     model:
-      name: gpt-6.2-sol
-      reasoning: low
+      name: gpt-6.3-astra
+      reasoning: medium
       speed: ultrafast
     mode: process
 ---

@@ -1,8 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
-  reasoning: medium
+  name: gpt-6.3-astra
+  reasoning: high
   speed: ultrafast
 instructions_files:
   - ../instructions/standing-rules.md
@@ -47,7 +47,7 @@ subagents:
     agent: socrates
     harness: codex
     model:
-      name: gpt-6.2-sol
+      name: gpt-6.3-astra
       reasoning: medium
       speed: ultrafast
     mode: native

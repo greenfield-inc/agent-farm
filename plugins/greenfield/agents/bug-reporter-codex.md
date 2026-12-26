@@ -1,7 +1,7 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
   speed: ultrafast
 instructions_files:
@@ -21,7 +21,7 @@ subagents:
     agent: investigator
     harness: codex
     model:
-      name: gpt-6.2-sol
+      name: gpt-6.3-astra
       reasoning: medium
       speed: ultrafast
     mode: native
@@ -29,7 +29,7 @@ subagents:
     agent: qa
     harness: codex
     model:
-      name: gpt-6.2-sol
+      name: gpt-6.3-astra
       reasoning: medium
       speed: ultrafast
     mode: native
