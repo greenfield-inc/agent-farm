@@ -896,7 +896,7 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
       const called=shares || link.agent!.slice(link.agent!.indexOf('/')+1)===alias ? '' : `, your ${alias} link`;
       return `- ${name}${variants.length?` (${variants.join(', ')})`:''}${called}${link.description?`: ${link.description}`:''}`;
     });
-    linksBlock=['Launch links. Start an agent with this command, changing only NAME to a name below, as a host tab or with --exec --message "…" in the background. Keep every flag. Any other name is refused:',shared,'Names (variants in brackets, default first; pick one as NAME:VARIANT):',...lines].join('\n');
+    linksBlock=['Launch links. Start an agent with this command, changing only NAME to a name below: as a host tab, or in the background with --exec --message "…" added at the end. Keep every flag. Any other name is refused:',shared,'Names (variants in brackets, default first; pick one as NAME:VARIANT):',...lines].join('\n');
   }
   const context=['LAUNCH CONTEXT',`headless: ${launch.headless}`,...Object.entries(launch.arguments).map(([key,value])=>`${key}: ${value}`)].join('\n');
   // Links first: a harness that cuts long instructions cuts the end.

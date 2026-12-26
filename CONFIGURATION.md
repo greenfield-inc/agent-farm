@@ -480,7 +480,7 @@ line per link. The agent's own text follows, and `LAUNCH CONTEXT` stays last. An
 agent with no links gets no such block.
 
 ```text
-Launch links. Start an agent with this command, changing only NAME to a name below, … Any other name is refused:
+Launch links. Start an agent with this command, changing only NAME to a name below: … Any other name is refused:
 /usr/local/bin/agent-farm run NAME --snapshot /work/session/.agent-farm/snapshots/9c41… --parent greenfield/orchestrator:claude@3f2a…
 Names (variants in brackets, default first; pick one as NAME:VARIANT):
 - greenfield/planner (claude, codex): Writes the plan
