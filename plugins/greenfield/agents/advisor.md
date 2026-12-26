@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: high
-  speed: ultrafast
 description: Give cross-model judgment on taste, architecture, audio evidence or a risky next step.
 ---
 

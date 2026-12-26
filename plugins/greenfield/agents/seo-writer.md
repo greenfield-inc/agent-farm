@@ -64,7 +64,6 @@ subagents:
     model:
       name: gpt-6.3-astra
       reasoning: medium
-      speed: ultrafast
     mode: process
 ---
 

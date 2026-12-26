@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: high
-  speed: ultrafast
 skills:
   - deep-dive
   - deep-dive-refresh

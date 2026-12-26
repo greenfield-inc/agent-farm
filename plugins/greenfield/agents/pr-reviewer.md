@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 description: Review the current PR using the bundled review skill and CRITERIA.md.
 skills:
   - review

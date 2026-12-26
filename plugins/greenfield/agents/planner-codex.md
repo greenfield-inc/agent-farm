@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: high
-  speed: ultrafast
 instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/planner-documents.md
@@ -49,7 +48,6 @@ subagents:
     model:
       name: gpt-6.3-astra
       reasoning: medium
-      speed: ultrafast
     mode: native
   investigator:
     agent: investigator

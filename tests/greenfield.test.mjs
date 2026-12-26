@@ -52,27 +52,29 @@ test('the implementer is the former dcouple raw profile on Opus or Astra, with o
  for(const removed of ['agents/implementer.md','agents/implementer-claude.md','agents/reviewer.md','agents/frontend-verifier.md','instructions/implementer-identity.md','skills/work-packages','skills/build-package','skills/final-review'])assert.equal(fs.existsSync(path.join(root,removed)),false,removed);
 });
 
-test('both implementers gate skill reads on the action and both review instructions agree on Astra',()=>{
+test('both implementers gate skill reads on the action and both review instructions agree on Sol narrow checks',()=>{
  for(const ref of ['implementer:claude','implementer:codex']){
   const {instructions,skills}=resolveProfile(root,ref).nodes.main;
   assert.doesNotMatch(instructions,/Before requested work, read every/);
   const gates=instructions.split('## Just-in-time action gates')[1].split('Use the skills whenever')[0];
   assert.match(gates,/Do not pre-read skills/);
   assert.match(gates,/MUST read .* in full/);
-  for(const skill of ['prepare-pr','excalidraw-pr-diagrams','tdd','quick-verify','ui-motion','investigate','machine-resources','ios-simulators','android-emulators','create-ticket','refactor','handoff','ui-mockup','research-web']){
+  for(const skill of ['prepare-pr','excalidraw-pr-diagrams','tdd','quick-verify','ui-motion','investigate','machine-resources','ios-simulators','android-emulators','create-ticket','refactor','handoff','ui-mockup','research-web','architecture-diagram','swarm','session-trace']){
    assert.ok(skills.includes(skill)&&gates.includes('`'+skill+'`'),ref+' '+skill);
   }
  }
  const reviewer=resolveProfile(root,'reviewer:codex').nodes.main.instructions;
  assert.match(reviewer,/Scale review lenses to diff size/);
- for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')])
-  assert.match(text,/gpt-6\.3-astra with reasoning: medium.*ultrafast/);
+ for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')]){
+  assert.match(text,/gpt-6\.2-sol with reasoning: low/);
+  assert.doesNotMatch(text,/ultrafast/);
+ }
 });
 
-test('the reviewer is the former dcouple reviewer, with its Codex variant on Astra 6.3 high ultrafast and one reconciled COMMENT review under an orchestrator',()=>{
+test('the reviewer is the former dcouple reviewer, with its Codex variant on Astra 6.3 high (standard speed) and one reconciled COMMENT review under an orchestrator',()=>{
  const claude=resolveProfile(root,'reviewer').nodes.main,codex=resolveProfile(root,'reviewer:codex').nodes.main;
  assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','high']);
- assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','high']);assert.equal(codex.speed,'ultrafast');
+ assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','high']);assert.equal(codex.speed,undefined);
  for(const agent of ['claude-pr-reviewer','codex-pr-reviewer']){
   const text=fs.readFileSync(path.join(root,'agents',agent+'.md'),'utf8');
   assert.match(text,/## Launched by an orchestrator/);assert.doesNotMatch(text,/dcouple/);
@@ -89,13 +91,13 @@ test('agents moved from dcouple resolve from greenfield, and the dropped ones do
  assert.ok(qa.nodes.main.skills.includes('pr-test-automation'));
 });
 
-test('every greenfield Codex role runs gpt-6.3-astra ultrafast, with role-specific reasoning',()=>{
+test('every greenfield Codex role runs gpt-6.3-astra on standard speed (no ultrafast), with role-specific reasoning',()=>{
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
   if(node.harness!=='codex')continue;codexNodes++;
   const effort=['advisor','codex-pr-reviewer','planner-codex','business-codex','astra-researcher'].includes(node.name)?'high':
    ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
-  assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,'ultrafast'],`${profile} ${node.name}`);
+  assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
  }
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
@@ -434,7 +436,7 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
  assert.match(main.instructions,/Preserve explicit user model overrides/);
  assert.match(main.instructions,/links as `:codex`: append `:codex` to the name in each link's command/);
  const launch=command(build(root,'orchestrator:codex',target),'main',{prepare:false});
- assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(launch.argv.includes('service_tier="ultrafast"'));
+ assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(!launch.argv.includes('service_tier="ultrafast"'));
  assert.ok(main.skills.includes('orchestrate-sessions'));
  const skill=fs.readFileSync(path.join(root,'skills/orchestrate-sessions/SKILL.md'),'utf8');
  assert.match(skill,/Use the orchestrator agent's worker routing defaults/);

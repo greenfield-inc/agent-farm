@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/coordination.md

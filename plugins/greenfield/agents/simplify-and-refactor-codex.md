@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 description: "Ask of an open pull request: can this be simpler? Plans the cleanup, then applies only what you approve."
 instructions_files:
   - ../instructions/standing-rules.md

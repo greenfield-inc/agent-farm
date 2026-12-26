@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 description: Answer one question the codebase cannot, from outside sources, with citations. Never recommends a design.
 skills:
   - research-web

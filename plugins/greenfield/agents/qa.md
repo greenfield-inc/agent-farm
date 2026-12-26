@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 description: Drive the running application to prove journeys, capture screenshots for visual checks, read back external effects, or reproduce a bug. Reports a verdict with evidence. Never fixes code.
 skills:
   - verify-app

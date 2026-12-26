@@ -3,7 +3,6 @@ harness: codex
 model:
   name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 instructions_files:
   - ../instructions/standing-rules.md
 skills:
@@ -23,7 +22,6 @@ subagents:
     model:
       name: gpt-6.3-astra
       reasoning: medium
-      speed: ultrafast
     mode: native
   qa:
     agent: qa
@@ -31,7 +29,6 @@ subagents:
     model:
       name: gpt-6.3-astra
       reasoning: medium
-      speed: ultrafast
     mode: native
 ---
 
