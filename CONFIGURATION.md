@@ -329,9 +329,8 @@ override and declared launch `args`:
 ```yaml
 agent: implementer
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 args:
   mode: fast
 ```
@@ -436,7 +435,7 @@ gets no hint. Only the interactive menu (bare `agent-farm`) asks which variant
 to launch. The
 menu and `profiles list` show each variant with its model and reasoning,
 default first: `greenfield/orchestrator (claude: claude-opus-5-6 medium ·
-codex: gpt-6.2-sol medium ultrafast)`. `run`, `inspect`, `load`, and `set
+codex: gpt-6.3-astra medium)`. `run`, `inspect`, `load`, and `set
 global` all accept `NAME:VARIANT`; `unload` and `unset global` also take it,
 and remove whichever variant of that profile is loaded.
 
@@ -492,7 +491,7 @@ the same schema and rules as [profile variants](#variants):
 # agents/reviewer.yaml
 variants:
   claude: { agent: claude-pr-reviewer }
-  codex:  { agent: codex-pr-reviewer, model: { name: gpt-6.2-sol, reasoning: low, speed: ultrafast } }
+  codex:  { agent: codex-pr-reviewer, model: { name: gpt-6.3-astra, reasoning: low } }
 default: claude
 ```
 
@@ -1698,7 +1697,7 @@ source of each model field. `--explain`, `--print-launch` and `--print-acp` add 
 launch metadata, including any flag sources and `ad hoc` override marker.
 
 `greenfield/implementer` has two variants: `claude` (the default, Claude Opus
-5.5) and `codex` (GPT-6.2 Sol at medium effort on the ultrafast speed). See the
+5.6) and `codex` (GPT-6.3 Astra at medium effort). See the
 [Greenfield guide](plugins/greenfield/README.md#orchestration) for Codex worker
 routing.
 
