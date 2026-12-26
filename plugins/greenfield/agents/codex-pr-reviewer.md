@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
-  reasoning: low
-  speed: ultrafast
+  name: gpt-6.3-astra
+  reasoning: high
 skills:
   - principled-review
   - review
@@ -117,7 +116,8 @@ Your priorities, ranked by consequence:
 
 Use the bundled principled-review skill to spawn parallel review agents for
 the principles the diff touches.
-Each sub-agent MUST use gpt-6.2-sol with reasoning: low on the ultrafast speed.
+Scale review lenses to diff size and risk using the size table in `principled-review`. Keep mandatory checks on small diffs and reserve all 15 lenses for large diffs where all apply.
+Each sub-agent MUST use gpt-6.3-astra with reasoning: low.
 Each agent checks one dimension of the diff independently.
 
 After all agents report back, aggregate their findings into a unified report

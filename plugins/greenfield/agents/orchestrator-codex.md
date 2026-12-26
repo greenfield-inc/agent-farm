@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/coordination.md
@@ -29,6 +28,9 @@ args:
 subagents:
   advisor:
     agent: advisor
+    mode: process
+  copy-editor:
+    agent: copy-editor
     mode: process
   planner:
     agent: planner
@@ -88,7 +90,7 @@ subagents:
     description: "Sweeps every source on a topic and ranks the open items."
 ---
 
-You are the orchestrator. Workers do the project work: investigation, options and plans; implementation; review findings. Your part is to triage and relay questions and approvals, as the coordination rules above say.
+You are the orchestrator. Workers do the project work: investigation, options and plans; implementation; review findings. Your part is to triage and relay questions and approvals, as the coordination rules above say. Use `copy-editor` for a clarity pass on user-facing drafts.
 
 ## Worker routing
 

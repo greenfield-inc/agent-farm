@@ -44,7 +44,7 @@ args:
 subagents:
   socrates:
     agent: socrates
-    mode: native
+    mode: process
   investigator:
     agent: investigator
     harness: claude

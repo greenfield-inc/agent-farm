@@ -2,6 +2,11 @@
 harness: opencode
 model:
   name: boundless/moonshotai/kimi-k3.1-pro
+skills:
+  - research-and-product-design
+  - architecture-diagram
+  - page
+  - session-trace
 description: Deep multi-pass prior-art harvester for research-and-product-design packets, OSS repos, peer screenshots, and loop OSINT.
 ---
 

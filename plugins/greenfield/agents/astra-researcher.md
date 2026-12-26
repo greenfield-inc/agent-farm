@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
-  reasoning: medium
-  speed: ultrafast
+  name: gpt-6.3-astra
+  reasoning: high
 skills:
   - deep-dive
   - deep-dive-refresh

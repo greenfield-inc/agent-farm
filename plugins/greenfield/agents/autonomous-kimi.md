@@ -9,9 +9,13 @@ instructions_files:
 skills:
   - orchestrate-sessions
   - page
+  - session-trace
+  - architecture-diagram
+  - interview
   - research-and-product-design
-  - cold-read
   - prepare-pr
+  - excalidraw-pr-diagrams
+  - cold-read
 description: "Zero-quota-limit continuity lead for the 24/7 Autonomous fleet on Boundless Kimi K3.1 Pro (77.9% DeepSWE, 1M ctx, native vision): keeps long-running work moving seamlessly whenever Neon, Opus, or Astra hit usage limits."
 args:
   cadence_hours:

@@ -10,9 +10,13 @@ instructions_files:
 skills:
   - orchestrate-sessions
   - page
+  - session-trace
+  - architecture-diagram
+  - interview
   - research-and-product-design
-  - cold-read
   - prepare-pr
+  - excalidraw-pr-diagrams
+  - cold-read
 description: "Autonomous 24/7 fleet lead on GPT-6.3 Astra (medium): fast adversarial orchestration over Coral Bricks and Boundless scouts, Neon briefings, and automatic Kimi failover."
 args:
   cadence_hours:

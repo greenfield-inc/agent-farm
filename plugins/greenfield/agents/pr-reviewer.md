@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
-  reasoning: low
-  speed: ultrafast
+  name: gpt-6.3-astra
+  reasoning: medium
 description: Review the current PR using the bundled review skill and CRITERIA.md.
 skills:
   - review

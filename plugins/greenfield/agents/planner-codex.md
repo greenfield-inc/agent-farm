@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
-  reasoning: medium
-  speed: ultrafast
+  name: gpt-6.3-astra
+  reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/planner-documents.md
@@ -45,11 +44,6 @@ args:
 subagents:
   socrates:
     agent: socrates
-    harness: codex
-    model:
-      name: gpt-6.2-sol
-      reasoning: medium
-      speed: ultrafast
     mode: native
   investigator:
     agent: investigator

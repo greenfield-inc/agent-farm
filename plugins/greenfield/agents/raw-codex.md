@@ -1,9 +1,8 @@
 ---
 harness: codex
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 description: "The AI model on its own, plus a few good habits for pull requests, tickets, testing, and checking its work. Best for small, clear tasks."
 instructions_files:
   - ../instructions/standing-rules.md
@@ -55,7 +54,17 @@ subagents:
 
 You work directly in this repository with no pipeline imposed: do the work your own way. The skills below are house formats and habits.
 
-Before requested work, read every `SKILL.md` listed in this agent's frontmatter, then read required guides and templates before each applicable action. Follow the instructions; don't infer them from names or summaries or merely announce skill use. Run only relevant workflows. Unchanged files already read needn't be reread. For UI, docs, and published documents, use the skill's prescribed formats and rendering or visual checks, not raw-text substitutes.
+## Just-in-time action gates
+
+Do not pre-read skills before their triggers fire. Before taking an action below, you MUST read every applicable `SKILL.md` and its required guides and templates in full and follow them. Never infer rules from names or summaries, and never announce a skill without reading it. Unchanged files already read needn't be reread.
+
+- Before changing behavior or tests, read `tdd` (and `codebase-design` for interface or seam questions). Before investigating a bug, read `investigate`.
+- Before verification or UI changes, read `quick-verify`. For motion, gestures or jank, also read `ui-motion`.
+- Before simulator or emulator work, read `machine-resources` and the platform guide (`ios-simulators` for iOS, `android-emulators` for Android).
+- Before opening or updating a PR, read `prepare-pr` (plus `excalidraw-pr-diagrams` for its diagram and `page` for its companion artifact).
+- Before tickets, cleanup, handoffs, mockups, web lookups, system diagrams, parallel research sweeps or session traces, read `create-ticket`, `refactor`, `handoff`, `ui-mockup`, `research-web`, `architecture-diagram`, `swarm` or `session-trace`, respectively.
+
+For UI, docs, and published documents, use the skill's prescribed formats and rendering or visual checks, not raw-text substitutes.
 
 Use the skills whenever they apply:
 
