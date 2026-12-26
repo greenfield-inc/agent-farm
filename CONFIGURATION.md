@@ -489,7 +489,9 @@ Names (variants in brackets, default first; pick one as NAME:VARIANT):
 - greenfield/<agent>, any agent in greenfield
 ```
 
-A name with no variant runs the default, and a name with no brackets takes none.
+A name with no variant runs the default, and an agent
+with no brackets has no variants. An `any: true` line stands for any agent in that
+plugin, with any of its variants.
 A line says `your <alias> link` when the alias differs from the agent's name.
 When two links name the same agent, each line gives its alias as the name instead,
 so the right link's settings apply.
@@ -497,11 +499,12 @@ so the right link's settings apply.
 The command uses the CLI that started this launch (passed on to children in
 `AGENT_FARM_CLI`), `--config-root` when it isn't the default, and `--snapshot`
 with the launch's snapshot folder as an absolute path; a path that
-needs quoting is single-quoted, literal in a POSIX shell and in PowerShell. On
-Windows its paths use forward slashes, because Git Bash drops unquoted
-backslashes, and it names `agent-farm.cmd` when the CLI's folder has no
-extension-free `agent-farm`. A host that opens a tab for a child runs the command,
-with the name filled in, as the tab's command.
+needs quoting is single-quoted, literal in a POSIX shell. On Windows its paths use
+forward slashes, because Git Bash drops unquoted backslashes, and double quotes,
+which Git Bash, PowerShell and cmd all read (single quotes when the path has a
+character that double quotes expand). It also names `agent-farm.cmd` when the
+CLI's folder has no extension-free `agent-farm`. A host that opens a tab for a
+child runs the command, with the name filled in, as the tab's command.
 
 **Not a security boundary.** An agent with a shell can unset
 `AGENT_FARM_PARENT` or leave out `--parent`. The check catches wrong and stale

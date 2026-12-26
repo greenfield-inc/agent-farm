@@ -651,7 +651,12 @@ export function quoteArgument(text: string, platform=process.platform): string {
   return platform==='win32' ? `'${text.replace(/'/g,"''")}'` : `'${text.replace(/'/g,"'\\''")}'`;
 }
 /** A path in a printed command, for any shell. Git Bash drops unquoted backslashes, and Windows takes either slash. */
-function printedPath(text: string): string { return quoteArgument(process.platform==='win32' ? text.replaceAll('\\','/') : text); }
+export function printedPath(text: string): string {
+  if (process.platform!=='win32') return quoteArgument(text);
+  const slashed=text.replaceAll('\\','/'),quoted=quoteArgument(slashed);
+  // cmd has no single quotes, so use double ones unless a shell would expand something inside them.
+  return quoted===slashed || /["%!$`]/.test(text) ? quoted : `"${slashed}"`;
+}
 /** The program to print. Git Bash doesn't try .cmd on its own, so name that file when it is the only one there. */
 function launcherFile(program: string): string {
   return process.platform==='win32' && path.isAbsolute(program) && !fs.existsSync(program) && fs.existsSync(program+'.cmd') ? program+'.cmd' : program;

@@ -3,11 +3,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {spawnSync} from 'node:child_process';
+import {spawnSync,execFile} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolveProfile,build} from '../dist/compiler.js';
 import {validatePlugin,installPlugin} from '../dist/plugins.js';
-import {command,quoteArgument} from '../dist/runtime.js';
+import {command,printedPath,quoteArgument} from '../dist/runtime.js';
 import {writeHarness} from './harness.mjs';
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 
@@ -67,8 +67,6 @@ test('link mistakes fail validation with the link named',t=>{
 });
 
 const promptOf=launch=>launch.argv[launch.argv.indexOf('--append-system-prompt')+1];
-/** A path as the links block prints it: forward slashes on Windows. */
-const printed=text=>process.platform==='win32'?quoteArgument(text.replaceAll('\\','/')):quoteArgument(text);
 /** The links block of a prompt: the shared command and each listed name with its variants, read the way an agent would. */
 function linksBlock(prompt){
  assert.ok(prompt.startsWith('Launch links. '),prompt.slice(0,200));
@@ -81,7 +79,7 @@ test('the links block prints one shared command, then one line per link, above t
  const f=fixture(t),bundle=build(f.root,'team/lead',f.target);
  const launch=command(bundle,'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'abc-123',cli:['/opt/agent-farm']}),prompt=promptOf(launch);
  const {block,command:shared,names}=linksBlock(prompt);
- assert.equal(shared,`/opt/agent-farm run NAME --config-root ${printed(f.root)} --parent team/lead@abc-123`);
+ assert.equal(shared,`/opt/agent-farm run NAME --config-root ${printedPath(f.root)} --parent team/lead@abc-123`);
  assert.equal(block.split('--parent').length,2,'the command is printed once');
  assert.deepEqual(names,[
   {name:'team/reviewer',variants:['claude','codex'],alias:undefined,description:'Reviews a PR'},
@@ -113,11 +111,19 @@ test('a default variant other than the first is listed first, and any: true name
 test('on Windows the printed command survives Git Bash: forward slashes, and .cmd when only that file exists',{skip:process.platform!=='win32'},t=>{
  const f=fixture(t),dir=path.join(f.base,'cmd-only'),bare=path.join(dir,'agent-farm');fs.mkdirSync(dir);fs.writeFileSync(bare+'.cmd','');
  const shared=()=>linksBlock(promptOf(command(build(f.root,'team/lead',f.target),'main',{prepare:false,home:f.home,configRoot:f.root,launchId:'id',cli:[bare]}))).command;
- assert.ok(shared().startsWith(printed(bare+'.cmd')+' run NAME '),shared());assert.equal(shared().includes('\\'),false);
- fs.writeFileSync(bare,'');assert.ok(shared().startsWith(printed(bare)+' run NAME '),shared());
+ assert.ok(shared().startsWith(printedPath(bare+'.cmd')+' run NAME '),shared());assert.equal(shared().includes('\\'),false);
+ fs.writeFileSync(bare,'');assert.ok(shared().startsWith(printedPath(bare)+' run NAME '),shared());
 });
 
-test('the greenfield orchestrator\'s links block is short, and every listed worker and variant resolves from its command',t=>{
+test('on Windows a printed path with a space or an apostrophe is one word in Git Bash, PowerShell and cmd',{skip:process.platform!=='win32'},()=>{
+ assert.equal(printedPath("C:\\my dir\\it's"),`"C:/my dir/it's"`);assert.equal(printedPath('C:\\plain\\dir'),'C:/plain/dir');
+ // Double quotes would expand these, so they stay single-quoted.
+ assert.equal(printedPath('C:\\a $b\\it\'s'),"'C:/a $b/it''s'");
+ const show=`"${process.execPath.replaceAll('\\','/')}" -p "process.argv[1]" ${printedPath("C:\\my dir\\it's")}`,cmd=spawnSync(show,{shell:'cmd.exe',encoding:'utf8'}),powershell=spawnSync('powershell.exe',['-NoProfile','-Command','-'],{input:'& '+show+'\n',encoding:'utf8'});
+ assert.deepEqual([cmd.stdout.trim(),powershell.stdout.trim()],["C:/my dir/it's","C:/my dir/it's"]);
+});
+
+test('the greenfield orchestrator\'s links block is short, and every listed worker and variant resolves from its command',async t=>{
  const f=fixture(t);installPlugin(fileURLToPath(new URL('../plugins/greenfield',import.meta.url)),f.root);
  const profile='greenfield/orchestrator:claude',parent=profile+'@f729d5bd-f26c-4662-b77d-701b995a7038';
  const bundle=f.invoke([profile,'--build']);assert.equal(bundle.status,0,bundle.stderr);
@@ -129,14 +135,15 @@ test('the greenfield orchestrator\'s links block is short, and every listed work
  const session='C:/Users/someone/.pane/bin/agent-farm-launch/agent-farm.cmd run NAME --config-root C:/Users/someone/.pane/agent-farm --snapshot C:/Users/someone/.pane/sessions/__orchestration_session_00000000-0000-0000-0000-000000000000__/.agent-farm/snapshots/000000000000000000000000 --parent '+parent;
  const size=Buffer.byteLength(block.replace(shared,session));assert.ok(size<2500,String(size));
  // Run the printed words themselves, not a rebuilt command: only NAME changes.
- const words=shared.match(/'[^']*'|\S+/g).map(word=>word.replace(/^'|'$/g,''));assert.equal(words[0],process.platform==='win32'?process.execPath.replaceAll('\\','/'):process.execPath);
- const start=name=>spawnSync(words[0],[...words.slice(1).map(word=>word==='NAME'?name:word),'--directory',f.target,'--no-workspace','--explain'],{encoding:'utf8',env:f.env});
- for(const {name,variants} of names)for(const [i,wanted] of [name,...variants.map(v=>name+':'+v)].entries()){
-  const r=start(wanted);assert.equal(r.status,0,wanted+r.stderr);
-  const expected=i===0&&variants.length?name+':'+variants[0]:wanted;
-  assert.ok(JSON.parse(r.stdout).trace_identity.startsWith(expected+'@'),wanted);
- }
- const refused=start('greenfield/business');assert.equal(refused.status,1);assert.match(refused.stderr,/greenfield\/business is not one of greenfield\/orchestrator:claude's links/);
+ const words=shared.match(/'[^']*'|"[^"]*"|\S+/g).map(word=>word.replace(/^['"]|['"]$/g,''));assert.equal(words[0],process.platform==='win32'?process.execPath.replaceAll('\\','/'):process.execPath);
+ const start=name=>new Promise(done=>execFile(words[0],[...words.slice(1).map(word=>word==='NAME'?name:word),'--directory',f.target,'--no-workspace','--explain'],{encoding:'utf8',env:f.env},(error,stdout,stderr)=>done({status:error?error.code:0,stdout,stderr})));
+ const queue=names.flatMap(({name,variants})=>[{wanted:name,expected:variants.length?name+':'+variants[0]:name},...variants.map(v=>({wanted:name+':'+v,expected:name+':'+v}))]);
+ // Four launches at a time: each is its own process.
+ await Promise.all(Array.from({length:4},async()=>{for(let next;(next=queue.shift());){
+  const r=await start(next.wanted);assert.equal(r.status,0,next.wanted+r.stderr);
+  assert.ok(JSON.parse(r.stdout).trace_identity.startsWith(next.expected+'@'),next.wanted);
+ }}));
+ const refused=await start('greenfield/business');assert.equal(refused.status,1);assert.match(refused.stderr,/greenfield\/business is not one of greenfield\/orchestrator:claude's links/);
 });
 
 test('an unlisted name is refused before any harness starts, naming the links; with no parent it runs',t=>{

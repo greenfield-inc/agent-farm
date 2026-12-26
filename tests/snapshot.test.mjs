@@ -49,7 +49,7 @@ function fixture(t){
 function linkLine(prompt,alias){
  const lines=prompt.split('\n'),line=lines.find(l=>l.startsWith('- ')&&l.includes(`, your ${alias} link`));assert.ok(line,`no ${alias} line in:\n${prompt}`);
  const shared=lines.find(l=>l.includes(' run NAME '));assert.ok(shared,prompt);
- const words=[...shared.matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map(m=>m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);
+ const words=[...shared.matchAll(/'((?:[^']|'\\'')*)'|"([^"]*)"|(\S+)/g)].map(m=>m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]??m[3]);
  return words.slice(words.indexOf('run')+1).map(word=>word==='NAME'?line.slice(2).split(/[ ,]/)[0]:word);
 }
 const option=(words,name)=>words[words.indexOf(name)+1];
