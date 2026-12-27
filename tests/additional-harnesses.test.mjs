@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {build,resolveProfile} from '../dist/compiler.js';
-import {acpLaunch,command,nativeResume} from '../dist/runtime.js';
+import {acpLaunch,command,nativeCommand,nativeResume} from '../dist/runtime.js';
 import {loginCommand} from '../dist/mcp-auth.js';
 import {loadProfile,unloadProfile} from '../dist/user-skills.js';
 import {harnessTelemetry} from '../dist/telemetry.js';
@@ -207,4 +207,19 @@ test('agy spills large prompts over 16 KiB to a cache file to avoid Windows ENAM
   const saved=fs.readFileSync(match[1],'utf8');
   assert.ok(saved.includes(longText));
   assert.ok(saved.includes('USER REQUEST\nDo the thing'));
+});
+
+test('nativeCommand runs a Windows .cmd shim directly when it wraps a native .exe binary instead of Node JS',t=>{
+  const dir=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-win-cmd-')));
+  t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+  const exePath=path.join(dir,'bin','opencode.exe'),jsPath=path.join(dir,'bin','tool.js');
+  fs.mkdirSync(path.dirname(exePath),{recursive:true});
+  fs.writeFileSync(exePath,'MZ');
+  fs.writeFileSync(jsPath,'console.log(1);');
+  const exeCmd=path.join(dir,'opencode.cmd'),jsCmd=path.join(dir,'tool.cmd');
+  fs.writeFileSync(exeCmd,'@ECHO off\r\n"%dp0%\\bin\\opencode.exe" %*\r\n',{mode:0o755});
+  fs.writeFileSync(jsCmd,'@ECHO off\r\nnode "%dp0%\\bin\\tool.js" %*\r\n',{mode:0o755});
+  const env={PATH:dir,PATHEXT:'.CMD;.EXE'};
+  assert.deepEqual(nativeCommand(['opencode.cmd','run','--model','boundless/moonshotai/kimi-k3.1-pro'],env),[exePath,'run','--model','boundless/moonshotai/kimi-k3.1-pro']);
+  assert.deepEqual(nativeCommand(['tool.cmd','--version'],env),[process.execPath,jsPath,'--version']);
 });
