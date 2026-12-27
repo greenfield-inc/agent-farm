@@ -482,10 +482,13 @@ start: Missing native harness: claude. Try another variant: agent-farm run
 greenfield/planner:codex`. Once the harness has started it replaces Agent
 Farm's process, so a harness that exits on its own (for example, not signed in)
 gets no hint. Only the interactive menu (bare `agent-farm`) asks which variant
-to launch. The
-menu and `profiles list` show each variant with its model and reasoning,
-default first: `greenfield/orchestrator (claude: claude-opus-5-6 medium ·
-codex: gpt-6.3-astra medium)`. `run`, `inspect`, `load`, and `set
+to launch. The menu and `profiles list` show the default first, with the
+model and reasoning for each variant. The list marks it with `[default]`.
+`run NAME --explain` reports the selected `variant` and its `variant_source`.
+The source is `default` for a bare name, `flag` for an explicit `:VARIANT`,
+or `link` for a variant pinned by a launch link.
+
+`run`, `inspect`, `load`, and `set
 global` all accept `NAME:VARIANT`; `unload` and `unset global` also take it,
 and remove whichever variant of that profile is loaded.
 

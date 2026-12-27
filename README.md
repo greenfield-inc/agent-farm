@@ -114,7 +114,8 @@ which one you want.
 default and prints the commands for the others. Add the variant name to run
 another, as in `greenfield/planner:codex`. If a variant fails to start, the
 error names the other variants to try. `agent-farm profiles list` shows every
-variant with its model. Resuming with
+variant with its model and marks the default. Add `--explain` to a run
+command to see which variant it selects and why. Resuming with
 `--resume ID` reopens the variant that started the session,
 and a host that runs Agent Farm in its own terminals can use it to restore them
 ([details](CONFIGURATION.md#resuming-a-session)).

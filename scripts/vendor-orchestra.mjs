@@ -59,7 +59,54 @@ const EXTRA_SKILLS=[
  {from:'parsa/.codex/skills/hillclimb',to:'codex-hillclimb',harness:'codex'},
 ];
 
+const PLAYWRIGHT=`  playwright:
+    type: mcp
+    command: npx
+    args: ["-y", "@playwright/mcp@latest"]`;
+
 const PATCHES=[
+ ...['references/orchestra/claude-agents/frontend-verifier.md','skills/frontend-verifier/SKILL.md'].flatMap(file=>[
+  {
+   why:'the verifier checks the required drivers in its own session before starting the app',
+   file,
+   from:'## Tooling',
+   to:`## Tooling
+
+Before starting the app or leasing a simulator, probe the driver selected
+for each requested platform in your own session. Discover deferred tools
+by name. Check the actions and capture tools each journey needs.
+
+- For Playwright MCP, call \`browser_snapshot\` and close the probe with
+  \`browser_close\`. Agent Farm may prefix these with \`mcp__orchestra_playwright__\`.
+- For local Playwright, launch a browser, open a blank page and close it.
+- For XcodeBuildMCP, call \`list_sims\` and check for \`session_set_defaults\`,
+  \`snapshot_ui\`, \`tap\` and \`screenshot\`.
+- For another driver allowed by the dispatch, prove it can drive the UI
+  and capture evidence.
+
+If no allowed driver works for a platform, immediately mark its checks
+as blocked. Name each missing tool or failed probe, the affected checks
+and what to connect before retrying. Continue independent checks on working
+platforms. If nothing can run, return the report now with no captures and
+a verdict of \`fail\` for QA or \`could not reproduce\` for reproduction.`,
+  },
+  {
+   why:'UI verification requires a working driver',
+   file,
+   from:`If no driver for the platform is
+connected, fall back to scripts and logs - and say which route you took.`,
+   to:'Use scripts and logs only to supplement UI evidence.',
+  },
+  {
+   why:'the dispatch selects the allowed browser driver',
+   file,
+   from:`For a browser-required \`/do\` QA drive, Playwright is a prerequisite: never
+fall back to scripts, logs, or another browser surface as proof of browser
+criteria. Prove readiness with \`browser_snapshot\`, then close that probe so
+the journey starts with uncontaminated state.`,
+   to:file.startsWith('skills/') ? 'For Codex `/do`, use the local Playwright setup in the dispatch.' : 'Browser-required `/do` QA needs Playwright MCP.',
+  },
+ ]),
  {
   why:'iOS simulator QA points to the bundled ios-simulators skill',
   file:'references/orchestra/verification-methods.md',
@@ -189,26 +236,26 @@ instead of failing.`,
   to:'The daemon supplies `ORCHESTRA_BROWSER_EVIDENCE_DIR` for the current attempt; on a local run the dispatch supplies the evidence directory, run id, and attempt id instead.',
  },
  {
-  why:'codex dispatches run gpt-6.2-sol on the ultrafast tier (Agent Farm default; upstream still names gpt-6.1-sol)',
+  why:'the dispatch description names the model Agent Farm uses',
   file:'skills/codex/SKILL.md',
-  from:`description: Dispatches one Codex (GPT-6.1 Sol) sub-agent`,
+  from:`description: Dispatches one Codex (GPT-5.6) sub-agent`,
   to:`description: Dispatches one Codex (GPT-6.2 Sol, ultrafast) sub-agent`,
  },
  {
   why:'codex dispatches run gpt-6.2-sol on the ultrafast tier',
   file:'skills/codex/SKILL.md',
-  from:`agent CLI; each dispatch is a fresh GPT-6.1 Sol session that knows nothing about`,
+  from:`agent CLI; each dispatch is a fresh GPT-5.6 session that knows nothing about`,
   to:`agent CLI; each dispatch is a fresh GPT-6.2 Sol session (ultrafast tier) that knows nothing about`,
  },
  {
   why:'codex role efforts: reviewers low, every other role medium, all on gpt-6.2-sol ultrafast',
   file:'skills/codex/SKILL.md',
-  from:`| \`implementer\` | \`gpt-6.1-sol\` / \`medium\` | \`--yolo\` | persistent - resume for fix rounds |
-| \`backend-verifier\` | \`gpt-6.1-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
-| \`plan-reviewer\` | \`gpt-6.1-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
-| \`code-reviewer\` | \`gpt-6.1-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
-| \`code-researcher\` | \`gpt-6.1-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
-| \`investigator\` | \`gpt-6.1-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
+  from:`| \`implementer\` | \`gpt-5.6-sol\` / \`medium\` | \`--yolo\` | persistent - resume for fix rounds |
+| \`backend-verifier\` | \`gpt-5.6-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
+| \`plan-reviewer\` | \`gpt-5.6-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
+| \`code-reviewer\` | \`gpt-5.6-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
+| \`code-researcher\` | \`gpt-5.6-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
+| \`investigator\` | \`gpt-5.6-sol\` / \`low\` | \`--yolo\` | \`--ephemeral\` |
 
 Efforts are defaults: \`medium\` for the implementer and the refactor roles, \`low\` for every other role.`,
   to:`| \`implementer\` | \`gpt-6.2-sol\` / \`medium\` | \`--yolo\` | persistent - resume for fix rounds |
@@ -223,7 +270,7 @@ Every role runs on Codex's \`ultrafast\` service tier. Efforts are defaults: \`l
  {
   why:'codex dispatch command selects gpt-6.2-sol on the ultrafast tier',
   file:'skills/codex/SKILL.md',
-  from:`  codex exec -m gpt-6.1-sol -c model_reasoning_effort="<effort>" --yolo \\`,
+  from:`  codex exec -m gpt-5.6-sol -c model_reasoning_effort="<effort>" --yolo \\`,
   to:`  codex exec -m gpt-6.2-sol -c model_reasoning_effort="<effort>" -c service_tier="ultrafast" --yolo \\`,
  },
  {
@@ -233,14 +280,14 @@ Every role runs on Codex's \`ultrafast\` service tier. Efforts are defaults: \`l
   to:`  codex exec resume --last -m gpt-6.2-sol -c model_reasoning_effort="medium" -c service_tier="ultrafast" --yolo -o <owner dir>/<name>.md \\`,
  },
  ...[
-  ['backend-verifier','dispatched you (GPT-6.1 Sol, effort `low`) with numbered','dispatched you (GPT-6.2 Sol, effort `medium`) with numbered'],
-  ['implementer','dispatched you (GPT-6.1 Sol, effort `low`) with an','dispatched you (GPT-6.2 Sol, effort `medium`) with an'],
-  ['investigator','dispatched you (GPT-6.1 Sol, effort `low`) with a','dispatched you (GPT-6.2 Sol, effort `medium`) with a'],
-  ['code-researcher','dispatched you (GPT-6.1 Sol,\neffort `low`)','dispatched you (GPT-6.2 Sol,\neffort `medium`)'],
-  ['code-reviewer','dispatched you (GPT-6.1 Sol, effort `low` by default)','dispatched you (GPT-6.2 Sol, effort `low` by default)'],
-  ['plan-reviewer','dispatched you (GPT-6.1 Sol, effort `low` by default)','dispatched you (GPT-6.2 Sol, effort `low` by default)'],
-  ['refactor-deep','dispatched you (GPT-6.1 Sol, effort','dispatched you (GPT-6.2 Sol, effort'],
-  ['refactor-simple','dispatched you (GPT-6.1 Sol, effort','dispatched you (GPT-6.2 Sol, effort'],
+  ['backend-verifier','dispatched you (GPT-5.6, effort `low`) with numbered','dispatched you (GPT-6.2 Sol, effort `medium`) with numbered'],
+  ['implementer','dispatched you (GPT-5.6, effort `low`) with an','dispatched you (GPT-6.2 Sol, effort `medium`) with an'],
+  ['investigator','dispatched you (GPT-5.6, effort `low`) with a','dispatched you (GPT-6.2 Sol, effort `medium`) with a'],
+  ['code-researcher','dispatched you (GPT-5.6,\neffort `low`)','dispatched you (GPT-6.2 Sol,\neffort `medium`)'],
+  ['code-reviewer','dispatched you (GPT-5.6, effort `low` by default)','dispatched you (GPT-6.2 Sol, effort `low` by default)'],
+  ['plan-reviewer','dispatched you (GPT-5.6, effort `low` by default)','dispatched you (GPT-6.2 Sol, effort `low` by default)'],
+  ['refactor-deep','dispatched you (GPT-5.6, effort','dispatched you (GPT-6.2 Sol, effort'],
+  ['refactor-simple','dispatched you (GPT-5.6, effort','dispatched you (GPT-6.2 Sol, effort'],
  ].map(([skill,from,to])=>({why:`the ${skill} role names its gpt-6.2-sol dispatch and effort`,file:`skills/${skill}/SKILL.md`,from,to})),
  {
   why:'codex-do runs its implementer at medium effort',
@@ -257,10 +304,10 @@ Every role runs on Codex's \`ultrafast\` service tier. Efforts are defaults: \`l
 \`medium\` (later fix rounds`,
  },
  {
-  why:'model prices say codex dispatches moved to gpt-6.2-sol, whose ultrafast rates are not recorded yet',
+  why:'the price table identifies the former Codex dispatch model',
   file:'references/orchestra/model-prices.md',
-  from:"| `gpt-6.1-sol` (codex dispatches) |",
-  to:"| `gpt-6.1-sol` (former codex dispatch model; dispatches now run `gpt-6.2-sol` on the ultrafast tier, whose rates are not recorded here yet) |",
+  from:"| `gpt-5.6-sol` (codex dispatches) |",
+  to:"| `gpt-5.6-sol` (former Codex dispatch model) |",
  }
 ];
 
@@ -311,7 +358,8 @@ try{
   const text=fs.readFileSync(path.join(plugin,'references/orchestra/claude-agents',role+'.md'),'utf8'),match=/^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text);
   if(!match)throw new Error(`Missing frontmatter: claude/agents/${role}.md`);
   const meta=parse(match[1]);if(typeof meta.model!=='string'||typeof meta.description!=='string')throw new Error(`claude/agents/${role}.md needs a model and a description`);
-  write(`agents/${role}.md`,`---\nharness: claude\nmodel: ${meta.model}\ndescription: ${JSON.stringify(meta.description.trim())}\nreferences: orchestra\n---\n${match[2].replace(/^\n+/,'')}`);
+  const connections=role==='frontend-verifier' ? `connections:\n${PLAYWRIGHT}\n` : '';
+  write(`agents/${role}.md`,`---\nharness: claude\nmodel: ${meta.model}\ndescription: ${JSON.stringify(meta.description.trim())}\nreferences: orchestra\n${connections}---\n${match[2].replace(/^\n+/,'')}`);
  }
  const subagents=roles.map(role=>`  ${role}:\n    agent: ${role}\n    mode: native\n`).join('');
  write('agents/overseer.md',`---
@@ -326,10 +374,7 @@ connections:
     type: mcp
     url: https://mcp.linear.app/mcp
     auth: native
-  playwright:
-    type: mcp
-    command: npx
-    args: ["-y", "@playwright/mcp@latest"]
+${PLAYWRIGHT}
 subagents:
 ${subagents}---
 ${OVERSEER}`);
@@ -382,10 +427,10 @@ Skills with the same name in \`~/.claude/skills\` or \`~/.codex/skills\` are sti
 `);
 
  const checksums={};
- const walk=dir=>{for(const item of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,item.name);if(item.isDirectory())walk(file);else checksums[path.relative(plugin,file)]=createHash('sha256').update(fs.readFileSync(file)).digest('hex');}};
+ const walk=dir=>{for(const item of fs.readdirSync(dir,{withFileTypes:true})){const file=path.join(dir,item.name);if(item.isDirectory())walk(file);else checksums[path.relative(plugin,file).split(path.sep).join('/')]=createHash('sha256').update(fs.readFileSync(file)).digest('hex');}};
  for(const section of ['agents','profiles','references','skills'])walk(path.join(plugin,section));
  const lines=Object.keys(checksums).sort().map(key=>`  ${key}: ${checksums[key]}`);
- write('plugin.yaml',`name: orchestra\nversion: 0.1.11\ncli_major: 0\nsource:\n  repository: https://github.com/dcouple/orchestra\n  commit: ${commit}\nchecksums:\n${lines.join('\n')}\n`);
+ write('plugin.yaml',`name: orchestra\nversion: 0.1.12\ncli_major: 0\nsource:\n  repository: https://github.com/dcouple/orchestra\n  commit: ${commit}\nchecksums:\n${lines.join('\n')}\n`);
  console.log(`Vendored dcouple/orchestra@${commit.slice(0,7)} + dcouple/skills@${skillsCommit.slice(0,7)} (${EXTRA_SKILLS.length} skills): ${claudeSkills.length} Claude skills, ${codexSkills.length} Codex skills, ${roles.length} Claude agents, ${Object.keys(checksums).length} files`);
 }finally{fs.rmSync(source,{recursive:true,force:true});}
 

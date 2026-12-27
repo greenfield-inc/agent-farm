@@ -1668,7 +1668,7 @@ function launchContext(manifest: Manifest, route: string, checked?: LaunchContex
 }
 /** `start` is what `agent-farm run` checked about this launch (its entry kind, parent and link) and the CLI argv for
  *  launch-link command lines. A dispatched process child passes none; its parent then comes from AGENT_FARM_PARENT. */
-export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]; isolatedRoot?: string} = {}): ChildProcess | undefined {
+export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]; isolatedRoot?: string; variantSource?: 'default'|'flag'|'link'} = {}): ChildProcess | undefined {
   const {values,tokens}=parseArgs({args,options:{
     'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
     exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
@@ -1728,7 +1728,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   if (session.report && !values.explain && reportLine) console.error(`${reportLine}=${session.report}`);
   const metadata={workspace_source:manifest.workspace_source,telemetry:launch.telemetry,telemetry_access:launch.telemetry_access,profile:manifest.profile,...(manifest.variant?{variant:manifest.variant}:{}),plugin:manifest.plugin,plugin_version:manifest.plugin_version,trace_identity:manifest.trace_identity,cross_plugin_dependencies:manifest.cross_plugin_dependencies,...snapshotMetadata(manifest),mcp:launch.mcp};
   if (!values.explain && !values['print-launch']) for (const warning of mcpWarnings(launch.mcp)) console.error(warning);
-  if (values.explain) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,launch:launch.launch},null,2));
+  if (values.explain) console.log(JSON.stringify({...metadata,variant_source:manifest.variant ? start.variantSource : undefined,argv:launch.argv,cwd:launch.cwd,bundle,launch:launch.launch},null,2));
   else if (values['print-launch']) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,env:launch.envOverrides,launch:launch.launch},null,2));
   else {
     const db=isolatedDb ? launch.envOverrides.OPENCODE_DB : undefined;

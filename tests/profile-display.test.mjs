@@ -99,7 +99,7 @@ test('profiles list --json gives display fields, variants and a tree that stops 
  const result=spawnSync(process.execPath,[cli,'profiles','list','--json','--config-root',f.root],{encoding:'utf8'});
  assert.equal(result.status,0,result.stderr);assert.equal(JSON.parse(result.stdout).profiles.length,2);
  const text=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{encoding:'utf8'});
- assert.match(text.stdout,/^team\/lead \(claude: claude-opus-5-6 · codex: gpt-6\.2-sol\) -> lead \| plugin team 1\.0\.0/m);
+ assert.match(text.stdout,/^team\/lead \(claude \[default\]: claude-opus-5-6 · codex: gpt-6\.2-sol\) -> lead \| plugin team 1\.0\.0/m);
 });
 
 test('profiles set writes a display override for a plugin profile that survives a reinstall',t=>{
