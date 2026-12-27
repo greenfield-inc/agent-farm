@@ -63,7 +63,7 @@ Every fact comes from the Session's real state: the ledger, the workers' status 
       "q": "the question asked", "options": ["option", "option"], "chosen": "exactly one of options",
       "note": "optional one line", "when": "13:10", "ref": "where it came from, e.g. Q-1 from the planner" }
   ],
-  "sources": [ { "label": "Cover sheet (plan rev 2)", "link": "https://… | a relative path in the Session artifact", "note": "optional, e.g. approved, D-10", "group": "Plan and decisions" } ],
+  "sources": [ { "label": "Cover sheet (plan rev 2)", "link": "https://… | a path relative to the overview", "note": "optional, e.g. approved, D-10", "group": "Plan and decisions" } ],
   "links": [ { "label": "PR #1251 walkthrough", "link": "https://…", "note": "optional", "group": "PR #1251" } ]
 }
 ```

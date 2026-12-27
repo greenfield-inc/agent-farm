@@ -1062,7 +1062,7 @@ test('no Greenfield file tells an agent to publish a page when the person did no
   if(!file.endsWith('.md')||file.endsWith('publishing.md'))continue;
   for(const block of fs.readFileSync(file,'utf8').split(/\n\s*\n|\n(?=\s*(?:[-|]|\d+\.) )/)){
    const text=block.replace(/\s+/g,' ');
-   if(/\b(publish|save|store|keep|put|upload|host|sync)\w*\b[^.]{0,120}\bdocument destination|publish(ed)? (it|them|the bundle|pages|research outputs) to\b/i.test(text)&&!asked.test(text))loose.push(`${path.relative(root,file)}: ${text.slice(0,160)}`);
+   if(/\b(publish|save|store|keep|put|upload|host|sync)\w*\b[^.]{0,120}\bdocument destination|\bdocument destination\b[^.;]{0,60}\b(publish|save|store|sync|upload)|publish(ed)? (it|them|the bundle|pages|research outputs) to\b/i.test(text)&&!asked.test(text))loose.push(`${path.relative(root,file)}: ${text.slice(0,160)}`);
   }
  }
  assert.deepEqual(loose,[]);

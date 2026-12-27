@@ -1,6 +1,6 @@
 ---
 name: codebase-audit
-description: Audit a whole codebase for polish and publish one visual map of it - architecture, size and attention per part, polish scores, a timeline from first commit to today, the person's stated priorities checked against the code, and 25 verified quick wins plus 25 bigger investments. Use for "what is unpolished in X", "map this codebase", "where should I spend time on this product", "run the polish audit on <repo>", or when joining or taking stock of a product.
+description: Audit a whole codebase for polish and build one visual map of it - architecture, size and attention per part, polish scores, a timeline from first commit to today, the person's stated priorities checked against the code, and 25 verified quick wins plus 25 bigger investments. Use for "what is unpolished in X", "map this codebase", "where should I spend time on this product", "run the polish audit on <repo>", or when joining or taking stock of a product.
 ---
 
 # Codebase audit

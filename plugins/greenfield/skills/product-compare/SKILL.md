@@ -1,6 +1,6 @@
 ---
 name: product-compare
-description: "Research a product category, compare options against requirements, and publish an interactive comparison artifact with decision matrices, product images, feature checklists, day-in-the-life simulations, and hover previews. Use when the user wants to compare products for a purchase decision: 'compare X', 'help me pick a Y', 'what Z should I buy'."
+description: "Research a product category, compare options against requirements, and build an interactive comparison artifact with decision matrices, product images, feature checklists, day-in-the-life simulations, and hover previews. Use when the user wants to compare products for a purchase decision: 'compare X', 'help me pick a Y', 'what Z should I buy'."
 ---
 
 # Product Compare

@@ -9,7 +9,7 @@ Give each work item its own Git worktree and branch (`git worktree add <path> -b
 - Every later worker for the feature starts in the same worktree, never in a second one.
 - Use absolute paths for worktrees, sources and status files.
 - The worker's status file (`parent`) is how it reports. Check once after launch that it was written.
-- To send a running worker more, resume its session with the command its launch reported; if that session has ended, start a new agent of the same role in the same worktree with the message.
+- A worker started with `--exec` can't be resumed. To send it an answer or a fix, wait until it has exited, then start a new agent of the same role in the same worktree, with its status file and the message.
 
 ## Asking the person
 

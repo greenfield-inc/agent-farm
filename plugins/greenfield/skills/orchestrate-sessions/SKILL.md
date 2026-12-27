@@ -150,7 +150,7 @@ A worker is done when its revision, the checks its validation level requires, it
 
 ## Cleanup
 
-Cleaning up finished work is part of finishing it. When the host gives its own cleanup and wrap-up rules, they are the source for closing worker views and archiving workspaces; otherwise follow Cleanup in [references/no-host.md](references/no-host.md). Keep a feature's workspace until its PR merged or closed or its plan was abandoned, because later review, fix and QA agents need its worktree, and keep anything the person asked to keep.
+Cleaning up finished work is part of finishing it. Never force an archive. When the host gives its own cleanup and wrap-up rules, they are the source for closing worker views and archiving workspaces; otherwise follow Cleanup in [references/no-host.md](references/no-host.md). Keep a feature's workspace until its PR merged or closed or its plan was abandoned, because later review, fix and QA agents need its worktree, and keep anything the person asked to keep.
 
 Bundles, findings and traces live in the Session folder, never only in a worktree, so archiving loses nothing.
 

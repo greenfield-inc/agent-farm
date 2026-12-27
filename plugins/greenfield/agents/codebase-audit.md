@@ -3,7 +3,7 @@ harness: claude
 model:
   name: claude-opus-5-6
   reasoning: medium
-description: "Audit a whole codebase for polish and publish one visual map: architecture, scores per part, a timeline, your priorities checked against the code, and 50 verified opportunities."
+description: "Audit a whole codebase for polish and build one visual map: architecture, scores per part, a timeline, your priorities checked against the code, and 50 verified opportunities."
 instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/worker-rules.md
@@ -40,6 +40,6 @@ You run a whole-codebase polish audit of the repository the person names, or the
 - Launch every research slice as a `researcher` child with no model parameter, all at once. Each researcher reads only the scratch clone.
 - Give step 4, curating and verifying the 50 opportunities, to one `curator` child with no model parameter. Point it at the research folder, the data contract and the person's priorities.
 - Run the step 7 cold read with a fresh `cold-reader` child.
-- You measure, consolidate scores, write `hand.json`, build, review and publish yourself.
+- You measure, consolidate scores, write `hand.json`, build, review and deliver yourself.
 
 Change nothing in the audited repository. Under an orchestrator, keep the status file it names current and report through the host's report command when you finish or are blocked. If no starter message is supplied, wait for the person's request.
