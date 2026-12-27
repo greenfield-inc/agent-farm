@@ -1620,12 +1620,14 @@ any Session is still waiting.
 `telemetry.directory` in host settings (names the OS user, computer, folders and account;
 nothing if collection is off), and the files in the Session's folder. Left out are hidden
 files and folders, dependencies, build output, other repositories, files that are secrets
-by name (`*.pem`, `credentials.json`), links, files over 25 MiB, and files that are neither
+by name (`*.pem`, `credentials.json`, `.netrc`) or keep a browser's sign-ins (`*.har`, `storage-state.json`,
+`cookies.txt`), files whose name or folder's name holds a secret (`send` counts these as `left_out_files`), links, files over 25 MiB, and files that are neither
 text nor a picture, PDF, sound, video or font. A line over 8 MiB becomes blanks.
 
 **Secrets are hidden before anything is sent, but this can miss some.** Hidden are private
-keys (PGP's too) up to 50,000 characters, common token formats, passwords in addresses, values
-given to names such as `password` or `API_KEY`, and the values in `.env` files of the Session's
+keys (PGP's too) up to 50,000 characters, common token formats, passwords in addresses, cookies, values
+given to names such as `password` or `API_KEY` (also as `"name": …, "value": …`), sign-ins in `curl -u` and
+`.netrc` entries, and the values in `.env` files of the Session's
 folder and its launches' folders, down to two folders below them. Those files are looked at again
 before each send. A secret in an unusual form, a picture or a PDF is sent as it is. Don't save a
 Session whose contents your organization must not see.

@@ -4,7 +4,24 @@ import {secretRules} from './profile-scan.js';
 
 const gap='[\\s"\'`\\]]{0,8}(?:=>|[:=])[\\s"\'`]{0,8}';
 const named='(?:passw(?:or)?d|passphrase|secret|(?:api|access|private|auth|encryption|signing)[_-]?key)[\\w.-]{0,40}';
-type Rule={pattern:RegExp;allowed?:(match:RegExpMatchArray)=>boolean};
+/** What is hidden is the group called value, else the first group, else all of it; with `inside`, each value that finds in there. */
+type Rule={pattern:RegExp;allowed?:(match:RegExpMatchArray)=>boolean;inside?:RegExp};
+const re=(flags:string,...parts:string[])=>new RegExp(parts.join(''),flags),raw=String.raw;
+/** Names whose value is private where names and values stand apart, as in saved requests, cookies and settings lists. */
+const privateName=raw`[\w.-]{0,40}(?:api[_-]?key|(?:access|private|auth|encryption|signing)[_-]?key|token|secret|passw|pwd|credential|auth(?!or)|cookie|sess|sid|jwt|csrf|xsrf|signature)[\w.-]{0,40}`;
+/** Between a name and its value: a colon or an equals sign, and quotes, which have blanks before them where they were escaped. */
+const open=raw`\s{0,9}["']?`,is=raw`${open}\s{0,9}[:=]\s{0,20}`;
+/** What can stand between a name and its value without being in another list item. */
+const between=raw`(?:(?!\b(?:name|key|value)\b)[^{}\[\]]){1,300}`;
+/** A value in double quotes, in single ones, or in none. */
+const doubleQuoted=['"',raw`[^"\n]`],singleQuoted=["'",raw`[^'\n]`],bare=['',raw`[^\s"'${'`'},;<>(){}\[\]$*]`];
+const placeholder=/^(?:true|false|null|none|undefined|string|password|pass|x+|\*+|\.+|\d{1,6})\s*$/i;
+/** `"name": "session", "value": "ordinary-words"` can be anything; a sign-in has digits, or is long. */
+const ordinaryPair=({groups}:RegExpMatchArray)=>placeholder.test(groups!.value!)||(/sess|sid/i.test(groups!.name!)&&!/\d/.test(groups!.value!)&&groups!.value!.length<20);
+const plainWord=(match:RegExpMatchArray)=>!/\d/.test(match[1]!)||!/[A-Za-z]/.test(match[1]!);
+const awayFromCurl=({input,index}:RegExpMatchArray)=>!/\b(?:curl|https?|xh|wget)\b/.test(input!.slice(Math.max(0,index!-400),index));
+const curlUser=raw`(?<![\w-])(?:-[A-Za-z]{0,8}[uU]|-a|--(?:proxy-)?user|--auth)[\s=",]{0,9}`;
+const cookieValue=/(?:^|[\s;,"'`])(?!(?:path|domain|expires|max-age|samesite|priority|version)=)[^\s=;,"'`]{1,200}=\s{0,9}["']?([^\s;,"'`<>(){}$][^\s;,"'`]{3,})/gi;
 /** What publishing a profile refuses, and looser rules: here a wrong guess hides a word, there it stops the person. */
 const rules:Rule[]=[...secretRules,
  {pattern:/\b(?:afh_|GOCSPX-|whsec_|hf_|lin_api_|dop_v1_|ops_|AGE-SECRET-KEY-)[\w+/=-]{20,}/g},
@@ -13,8 +30,36 @@ const rules:Rule[]=[...secretRules,
  {pattern:new RegExp(`${named}["'\`\\]\\s]{0,4}(?:=>|[:=])\\s{0,5}["'\`]([^"'\`\\n]{4,500})(?=["'\`])`,'gi')},
  // password: hunter2, but not password: string
  {pattern:new RegExp(`${named}${gap}([^\\s"'\`,;<>(){}[\\]$*]{4,500})`,'gi'),allowed:match=>!/\d/.test(match[1]!)},
- {pattern:new RegExp(`(?:token|credential)[\\w.-]{0,40}${gap}([\\w+/=.~-]{16,2000})`,'gi'),allowed:match=>!/\d/.test(match[1]!)||!/[A-Za-z]/.test(match[1]!)},
+ {pattern:new RegExp(`(?:token|credential)[\\w.-]{0,40}${gap}([\\w+/=.~-]{16,2000})`,'gi'),allowed:plainWord},
  {pattern:/--?(?:password|passwd|token|secret|api-?key|access-token)(?:=|\s{1,3})["']?([^\s"'`$<>[\]-][^\s"'`<>]{3,500})/g},
+ // An address with a password and perhaps a user, with only a long token before its host, or signed
+ {pattern:/:\/\/[^\s/:@'"<>]{0,100}:((?!\$[A-Z({])[^\s/@'"<>{}]{3,200})@/gi,allowed:match=>/^(password|pass|secret|token|x+|\*+|\.+)$/i.test(match[1]!)},
+ {pattern:/:\/\/([^\s/:@'"<>${}]{16,300}):?@/g,allowed:plainWord},
+ {pattern:/[?&](?:sig|signature|x-(?:amz|goog)-signature)=([\w%+/=.~-]{16,2000})/gi},
+ // A connection string
+ {pattern:/(?<![\w-])(?:pwd|AccountKey|SharedAccessKey)=(?![/~]|[A-Za-z]:[\\/])([^\s"'`;&<>(){}$]{4,500})/gi},
+ // The same tokens as above where a name goes on in front of them, as in backup_ghp_…
+ {pattern:/(?<![A-Za-z0-9])(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|glpat-[\w-]{20,}|npm_[A-Za-z0-9]{30,}|(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Za-z0-9])|AIza[\w-]{35}|xox[abeoprs]-[A-Za-z0-9-]{10,})/g},
+ {pattern:/(?<![A-Za-z0-9])sk[-_](?:ant-|proj-|live_|test_)[A-Za-z0-9_-]{20,}/g,allowed:match=>!/\d/.test(match[0])},
+ // A name and its value apart: saved requests and cookies, settings lists, form fields. Either may come first.
+ ...[doubleQuoted,singleQuoted,bare].map(([quote,letter]):Rule=>({pattern:re('gi',raw`(?<![\w-])(?:name|key|header)${is}["']?(?<name>${privateName})`,between,raw`\bvalue${is}${quote}(?<value>${letter}{4,8000})`),allowed:ordinaryPair})),
+ ...[doubleQuoted,singleQuoted].map(([quote,letter]):Rule=>({pattern:re('gi',raw`(?<![\w-])value${is}${quote}(?<value>${letter}{4,8000})(?=${quote}\s{0,20},`,raw`[^{}\[\]]{0,200}?\b(?:name|key)${is}["']?(?<name>${privateName})${open})`),allowed:ordinaryPair})),
+ // Any cookie a browser saved, whatever its name
+ ...[doubleQuoted,singleQuoted].map(([quote,letter]):Rule=>({pattern:re('gi',raw`(?<![\w-])value${is}${quote}(${letter}{4,8000})(?=${quote}[^{}\[\]]{0,300}?\b(?:httpOnly|sameSite)\b)`),allowed:match=>placeholder.test(match[1]!)})),
+ // ["x-api-key", "…"]
+ {pattern:re('gi',raw`["']${privateName}\s{0,9}["']\s{0,5},\s{0,20}["'](?!https?:)([^\s"']{12,8000})(?=\s{0,9}["'])`),allowed:plainWord},
+ // Cookie headers, curl's -b, a cookies = {…} list, and a line of a browser's cookies.txt
+ {pattern:re('gi',raw`(?<![A-Za-z0-9])(?:set-)?cookie\]?${is}["'${'`'}]?((?:=\s{0,9}["'][^"'\n]{0,4000}["']|[^\r\n"'${'`'}]){1,8000})`),inside:cookieValue},
+ {pattern:/(?<![\w-])(?:-b|--cookie)[\s=",]{1,9}["']?([^\r\n"'`]{1,8000})/g,allowed:awayFromCurl,inside:cookieValue},
+ {pattern:re('gi',raw`(?<![A-Za-z0-9])cookies${is}\{([^{}]{1,8000})`),inside:/["'][^"'\n]{1,200}["']\s{0,5}:\s{0,9}["']([^"'\n]{4,8000})/g},
+ {pattern:/\b(?:TRUE|FALSE)\s{1,2}\/\S{0,200}\s{1,2}(?:TRUE|FALSE)\s{1,2}\d{1,12}\s{1,2}\S{1,200}\s{1,2}([^\s"']{4,8000})/g},
+ // curl -u user:password, and Basic in a header, which is the same
+ {pattern:re('g',curlUser,raw`["'][^\s:"']{0,100}:([^"'\n]{1,500})(?=["'])`),allowed:awayFromCurl},
+ {pattern:re('g',curlUser,raw`["']?[^\s:"']{0,100}:([^\s"'${'`'}$<>{}][^\s"'${'`'}]{0,500})`),allowed:awayFromCurl},
+ {pattern:re('gi',`authorization${is}`,raw`["']?Basic\s{1,5}(?![a-z]+\s)([\w+/=-]{6,2000})`)},
+ // A .netrc entry, on one line or several, and a line of a .pgpass
+ {pattern:/\b(?:machine\s{1,20}\S{1,200}|default\s{1,20}login\s{1,20}\S{1,200})\s{1,20}(?:(?:login|account)\s{1,20}\S{1,200}\s{1,20}){0,2}password\s{1,20}["']?([^\s"']{1,500})/g},
+ {pattern:/(?<![\w.*-])[\w.*-]{1,200}:(?:543\d|6432|\*):[\w.*-]{1,100}:[\w.*-]{1,100}:([^\s"']{1,500})/g},
  // A line of an .env file
  {pattern:/\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|DSN|CREDENTIALS?)=\s{0,2}["']?([^\s"'`$<>][^\s"'`<>]{3,2000})/g},
 ];
@@ -87,10 +132,11 @@ export class Secrets{
   const spans:Array<[number,number]>=[];
   // The same text with its escapes blanked, one character for one, so "\nghp_…" inside JSON starts a word.
   const view=text.replace(/\\+(?:[nrtbf]|u[0-9a-fA-F]{4})?/g,escape=>' '.repeat(escape.length));
-  for(const {pattern,allowed} of rules)for(const match of view.matchAll(pattern)){
+  for(const {pattern,allowed,inside} of rules)for(const match of view.matchAll(pattern)){
    if(allowed?.(match))continue;
-   const value=(match[1]??match[0]).trimEnd(),start=match.index+(match[1]===undefined?0:match[0].lastIndexOf(match[1]));
-   spans.push([start,start+value.length]);
+   const group=match.groups?.value??match[1],value=(group??match[0]).trimEnd(),start=match.index+(group===undefined?0:match[0].lastIndexOf(group));
+   if(!inside)spans.push([start,start+value.length]);
+   else for(const found of value.matchAll(inside)){const at=start+found.index+found[0].lastIndexOf(found[1]!);spans.push([at,at+found[1]!.trimEnd().length]);}
   }
   for(const span of privateKeys(view,oneLine))spans.push(span);
   if(this.values.size){

@@ -16,7 +16,7 @@ const pieceLimit=8*1024*1024,fileLimit=25*1024*1024,longestText=100_000;
 const turnLimit=4*pieceLimit,bytesPerSecond=3*1024*1024;
 /** Folders that are never a Session's own work. Hidden ones and other repositories are left out too. */
 const leftOut=new Set(['node_modules','bower_components','vendor','venv','__pycache__','dist','build','out','target','coverage','Pods','DerivedData']);
-const secretFile=/\.(env|pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg|age|tfvars|tfstate)$|^id_(rsa|dsa|ecdsa|ed25519)|(secret|credential|passw(or)?d|service[-_]?account|(^|[-_.])tokens?\.)(?!.*\.(md|html?)$)|^auth\.json$/i;
+const secretFile=/\.(env|pem|key|p12|pfx|jks|keystore|kdbx|ppk|asc|gpg|age|tfvars|tfstate)$|^id_(rsa|dsa|ecdsa|ed25519)|(secret|credential|passw(or)?d|service[-_]?account|(^|[-_.])tokens?\.)(?!.*\.(md|html?)$)|^auth\.json$|\.har$|storage[-_]?state.*\.json$|^cookies?\.(txt|json|sqlite)$|^[._]?(netrc|pgpass)$/i;
 /** Files that aren't text are sent only when people look at them. The rest is databases, archives and programs. */
 const media=/\.(png|jpe?g|gif|webp|ico|pdf|mp4|webm|mov|mp3|wav|m4a|woff2?)$/i;
 const identifier=/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
@@ -26,7 +26,7 @@ interface Remote extends Facts{computer:string;conversations:Array<Facts&{id:str
 /** How far a transcript has been read: the byte, the messages before it, and what it says about itself. */
 interface Read{offset:number;count:number;agent?:string;model?:string;started_at?:string}
 /** What this process remembers about a Session. Losing it costs only reading again. */
-interface Memory{organization:string;service:string;rule:string;again:boolean;failures:number;ended?:number;leftOut:string[];remote?:Remote;asked:number;waitUntil:number;finished:boolean;complete:boolean;told?:string;reads:Map<string,Read>;files:Map<string,number>;used:number;behind?:boolean}
+interface Memory{organization:string;service:string;rule:string;again:boolean;failures:number;ended?:number;leftOut:string[];hiddenNames:number;remote?:Remote;asked:number;waitUntil:number;finished:boolean;complete:boolean;told?:string;reads:Map<string,Read>;files:Map<string,number>;used:number;behind?:boolean}
 
 class Refused extends Error{constructor(readonly status:number,message:string,readonly retryAfter=0){super(message);}}
 /** The rule for this Session changed, or the person signed out, so nothing more is sent under the old one. */
@@ -73,7 +73,7 @@ export class Sender{
    const rule=JSON.stringify(session);let memory=this.memories.get(session.id);
    const again=fs.existsSync(againFile(this.root,session));
    // Another service or organization, or saved again after it was deleted: nothing from before counts.
-   if(!memory||memory.organization!==session.organization||memory.service!==signIn.registry||(again&&!memory.again)){memory={organization:session.organization,service:signIn.registry,rule,again,failures:0,leftOut:[],asked:0,waitUntil:0,finished:false,complete:false,reads:new Map(),files:new Map(),used:0};this.memories.set(session.id,memory);}
+   if(!memory||memory.organization!==session.organization||memory.service!==signIn.registry||(again&&!memory.again)){memory={organization:session.organization,service:signIn.registry,rule,again,failures:0,leftOut:[],hiddenNames:0,asked:0,waitUntil:0,finished:false,complete:false,reads:new Map(),files:new Map(),used:0};this.memories.set(session.id,memory);}
    // A new name or another worker: what was read and sent still counts.
    if(memory.rule!==rule)Object.assign(memory,{rule,waitUntil:0,finished:false,complete:false});
    memory.ended=session.ended_at?memory.ended??Date.now():undefined;
@@ -103,7 +103,7 @@ export class Sender{
   return more?Math.max(0,this.behindUntil-Date.now()):undefined;
  }
  private say(session:SavedSession,memory:Memory,state:string,reason?:string){
-  const line={session:session.id,organization:session.organization,state,...(reason?{reason}:{}),...(memory.leftOut.length?{left_out:memory.leftOut}:{})},told=JSON.stringify(line);
+  const line={session:session.id,organization:session.organization,state,...(reason?{reason}:{}),...(memory.leftOut.length?{left_out:memory.leftOut}:{}),...(memory.hiddenNames?{left_out_files:memory.hiddenNames}:{})},told=JSON.stringify(line);
   if(memory.told!==told){memory.told=told;this.tell(line);}
  }
 
@@ -227,8 +227,10 @@ export class Sender{
   }
  }
  private async files(session:SavedSession,memory:Memory){
-  const saved=new Map(memory.remote!.files.map(file=>[file.path,file]));
+  const saved=new Map(memory.remote!.files.map(file=>[file.path,file]));memory.hiddenNames=0;this.secrets.learn();
   for(const {file,name,size,changed} of sessionFiles(session.directory)){
+   // A name is sent as it is or not at all: a changed one could be another file's.
+   if(this.secrets.hide(name)!==name){memory.hiddenNames++;continue;}
    const there=saved.get(name);
    // Remembered only while the service still lists it, or when the service refused it.
    const last=memory.files.get(name);

@@ -243,6 +243,34 @@ test('token formats are hidden',()=>{
  assert.doesNotMatch(new Secrets().hide(`use SG.${'a1B2'.repeat(5)}.${'a1B2'.repeat(10)} here`),/a1B2/);
 });
 
+test('sign-ins are hidden however they are written: addresses, saved requests, cookies, curl, netrc',()=>{
+ const secrets=new Secrets(),V='aB3dE5gH7jK9mN1pQ3sT',W='hunter-2x',cookies=`{"name":"connect.id","value":"${V}","domain":"shop.example.com","path":"/","expires":-1,"httpOnly":true}`;
+ for(const text of [
+  `redis://:${V}@cache:6379`,`redis://:${W}@cache`,`amqp://app:pa$$${V}@queue/x`,`https://${V}@git.example.com/a.git`,`https://${V}:@api.example.com`,`https://files.example.com/a?se=1&sig=${V}`,`Server=db;Uid=sa;Pwd=${W};`,
+  `{"name":"x-api-key","value":"${V}"}`,`{"name":"session","value":"${V}"}`,`{"value":"${V}","name":"session"}`,`{ "name": "Authorization",\n  "value": "Bearer ${V}" }`,`{"key":"X-Auth-Token","value":"${V}","type":"text"}`,`{"name":"password","value":"${W}"}`,`{'name': 'sid', 'value': '${V}'}`,
+  `- name: DB_PASSWORD\n  value: ${W}`,`<input name="password" type="password" value="${W}">`,`name = "API_KEY"\nvalue = "${V}"`,`["x-api-key","${V}"]`,cookies,JSON.stringify({text:cookies}),JSON.stringify({text:JSON.stringify({name:'session',value:V},null,1)}),
+  `Cookie: session=${V}`,`cookie: theme=dark; sid=${W}; id=${V}`,`Set-Cookie: sid=${V}; Path=/; HttpOnly`,`{"Cookie":"a=${V}; b=${V}"}`,`{"name":"Cookie","value":"sid=${V}"}`,`document.cookie="sid=${V}"`,`curl -b 'sid=${V}' https://x`,`cookies = {"whatever": "${V}"}`,`.example.com\tTRUE\t/\tTRUE\t1790000000\tsid\t${V}`,
+  `curl -u bob:${V} https://x`,`curl -u 'bob:my pass ${V}' https://x`,`curl -u "bob:${W}" https://x`,`curl -sSu bob:${W} https://x`,`curl https://x --user bob:${W}`,`curl --user=bob:${W} x`,`curl -x p:1 --proxy-user bob:${W} x`,`curl -s \\\n  -u bob:${W} \\\n  https://x`,`["curl","-u","bob:${W}"]`,`Authorization: Basic Ym9iOng=`,
+  `machine api.example.com login bob password ${V}`,`machine api.example.com\n  login bob\n  password ${W}\n`,`machine a.example.com password ${W}`,`default login bob password ${W}`,`db.example.com:5432:shop:bob:${W}`,`backup_${key}.md`,
+ ])for(const form of [text,JSON.stringify({text})]){
+  const hidden=secrets.hide(form);assert.equal(hidden.length,form.length);if(form!==text)JSON.parse(hidden);
+  for(const value of [V,W,'my pass','Ym9i',key])assert.ok(!hidden.includes(value),`${form} became ${hidden}`);
+ }
+ // What stays readable, so that a saved Session can still be followed.
+ const kept=['http://localhost:3000/checkout','https://shop.example.com:8443/a@b','postgres://app:$DB_PASSWORD@db/shop','postgres://user:password@localhost/db','git@github.com:acme/shop.git','https://www.npmjs.com/package/@acme/checkout','see https://medium.example.com/@maya/post-12345','PWD=/srv/shop','pwd=$(git rev-parse HEAD)',
+  '{"name":"checkout","value":"twelve items"}','{"name":"author","value":"Maya Example"}','{"name":"keyboard","value":"qwerty-layout"}','{"name":"session","value":"checkout"}','{"name":"max_tokens","value":"4096"}','- name: MODE\n  value: production','- name: API_KEY\n  valueFrom:\n    secretKeyRef:\n      name: shop\n- name: MODE\n  value: production','<input name="quantity" value="1200">','["password","username","remember"]',"['client-secret','http://127.0.0.1:8081']",
+  'The cookie: it holds the theme and the language.','const cookie = document.cookie.split("; ")','cookie: theme=$THEME','Set-Cookie: Path=/; Max-Age=3600; SameSite=Strict','cookies = {}','npm run build -b main','curl -u $USER:$PASS https://x','curl -o out.json https://shop.example.com:8443/x','docker run -u 1000:1000 shop','git push -u origin HEAD:main','sort -u names.txt','Authorization: Basic credentials are used here',
+  'The machine login page asks for a password again.','the default password is set at first start','src/pay.ts:120:14:error:unused','What does the session name mean? The value: anything you like.'];
+ for(const text of kept)for(const form of [text,JSON.stringify({text})])assert.equal(secrets.hide(form),form);
+});
+
+test('a file whose name holds a secret, or that keeps sign-ins, is not sent; only the first is counted, without its name',async t=>{
+ const f=await fixture(t);for(const name of [`notes/${key}.md`,`${key}/a.md`,`backup_${key}.txt`,'plain.md','storage-state.json','storageState.json','shop.har','cookies.txt','netrc','_netrc','storage-state.md'])f.write(path.join(f.folder,name),'text');
+ f.write(path.join(f.work,'.env'),'SHOP_TOKEN=walrus-99\n');f.write(path.join(f.folder,'walrus-99.md'),'text');f.rule(f.session());await finish(f.sender());
+ assert.deepEqual([...f.saved().files.keys()].sort(),['plain.md','storage-state.md']);assert.deepEqual(f.told,[{session:'pay',organization:'acme',state:'saved',left_out:[uuid(1)],left_out_files:4}].map(({left_out:_,...line})=>line));
+ assert.ok(!JSON.stringify([f.told,f.service.state.requests.map(item=>item.route)]).includes(key));
+});
+
 test('a value written to an .env file since the last look is hidden the first time it is sent',async t=>{
  const f=await fixture(t),file=f.claude(uuid(1),said('user','One'));f.rule(f.session());const sender=f.sender();await finish(sender);
  const env=f.write(path.join(f.work,'apps/api/.env'),'SHOP=first-value-1\n');fs.appendFileSync(file,said('user','It is first-value-1'));f.write(path.join(f.folder,'a.md'),'first-value-1');await finish(sender);
@@ -258,7 +286,7 @@ test('an example .env file that Claude writes holds no secrets',async t=>{
 });
 
 test('hiding takes a moment on 8 MB of one long word',()=>{
- for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
+ for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5),'"name":"session",'.repeat(5e5),'name:'.repeat(1.6e6),'name: token '.repeat(7e5),'"value":"abcd",'.repeat(6e5),'value:'.repeat(1.3e6),'cookie:'.repeat(1.1e6),'cookie: a=b;'.repeat(7e5),'a='.repeat(4e6),'curl -u '.repeat(1e6),'-u a:'.repeat(1.6e6),'machine a login b '.repeat(4e5),'://'.repeat(2.6e6),'TRUE / TRUE 1 a '.repeat(5e5),'a:5432:'.repeat(1.1e6),'"token",'.repeat(1e6)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
 });
 
 test('only a Session\'s own work is sent as files',async t=>{
