@@ -322,7 +322,8 @@ try {
     const earlier=!values.reload&&(values.snapshot!==undefined||!!record?.snapshot||!!inherited);
     launchRoot=realRoot;
     if(!earlier)await beforeStart(realRoot,{update:!values.build&&!values.explain});
-    const isolatedRoot=values['isolated-db'] ? fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-')) : undefined;
+    // Bundle entry points compare argv with Node's resolved module path, including through temporary directory links.
+    const isolatedRoot=values['isolated-db'] ? fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'agent-farm-')) : undefined;
     if(isolatedRoot)process.once('exit',()=>fs.rmSync(isolatedRoot,{recursive:true,force:true,maxRetries:3}));
     const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,isolatedRoot??directory)
       : values.snapshot!==undefined ? openSnapshot(values.snapshot,directory)
