@@ -20,10 +20,11 @@ Run `live-qa-runner` in an isolated writable test directory without
 and real data out of reach. If no safe target runs, return `blocked` and explain
 why in `notRun`.
 
-Codex launches also pass `-c check_for_update_on_startup=false`, so a Codex tab
-never opens on Codex's "Update available" screen. Update Codex yourself, for
-example with Homebrew. ACP launches start Codex's app server, which shows no
-update screen.
+Agent Farm passes `-c check_for_update_on_startup=false` to Codex so linked
+reviewers can read their brief without waiting at the update prompt. This
+overrides `config.toml` for the launch and leaves the file unchanged. To check
+for updates in an interactive tab, append `-- -c check_for_update_on_startup=true`
+to the launch command. ACP launches use the app server, which has no update screen.
 
 Existing sessions and previously generated standalone child launchers keep the
 configuration they were built with. Launch again through Agent Farm to generate

@@ -32,7 +32,7 @@ function fixture(t){
  put('agents/scout.md','---\nharness: claude\nmodel: claude-opus-5-6\nsubagents:\n  anyone: {mode: launch, any: true}\n---\nScout.\n');
  put('profiles/lead.yaml','agent: lead\n');
  installPlugin(source,root);
- for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').appendFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},parent:process.env.AGENT_FARM_PARENT})+'\\n');\n`);
+ for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').appendFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},parent:process.env.AGENT_FARM_PARENT,argv:process.argv.slice(2)})+'\\n');\n`);
  const env={...process.env,HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SIGNIN_CHECK:'off'};
  for(const key of ['AGENT_FARM_PARENT','CODEX_HOME','AGENT_FARM_NATIVE_CODEX_HOME','CLAUDE_CONFIG_DIR','PANE_PANEL_ID','AGENT_FARM_REPORT_SESSION_ID'])delete env[key];
  const invoke=(args,extra={})=>spawnSync(process.execPath,[cli,'run',...args,'--config-root',root,'--directory',target,'--no-workspace'],{encoding:'utf8',env:{...env,...extra}});
@@ -159,6 +159,22 @@ test('an unlisted name is refused before any harness starts, naming the links; w
  assert.equal(inherited.status,1);assert.match(inherited.stderr,/parent from AGENT_FARM_PARENT/);
  assert.match(f.invoke(['team/writer','--exec','--parent','nonsense']).stderr,/Invalid parent token "nonsense"/);
  assert.match(f.invoke(['team/writer','--exec','--parent','team/gone@abc']).stderr,/Parent team\/gone \(from --parent\) does not resolve here/);
+});
+
+test('linked Codex reviewers skip startup updates before reading the brief',t=>{
+ const f=fixture(t),config=path.join(f.home,'.codex','config.toml');
+ const settings='check_for_update_on_startup = true\n';
+ fs.writeFileSync(config,settings);
+ for(const mode of [[],['--exec']]){
+  const result=f.invoke(['reviewer:codex','--parent','team/lead@abc',...mode,'--message','Review this change']);
+  assert.equal(result.status,0,result.stderr);
+  const {argv}=f.launched().at(-1);
+  assert.equal(argv[0]==='exec',mode.length>0);
+  assert.deepEqual(argv.slice(-2),['--','Review this change']);
+  const at=argv.findLastIndex(arg=>arg.startsWith('check_for_update_on_startup='));
+  assert.deepEqual(argv.slice(at-1,at+1),['-c','check_for_update_on_startup=false']);
+ }
+ assert.equal(fs.readFileSync(config,'utf8'),settings);
 });
 
 test('a listed launch runs as the link says and records its parent, even one this machine never saw',t=>{

@@ -13,7 +13,7 @@ You operate a proactive, always-on 24/7 fleet built on unlimited **Coral Bricks*
 
 For standalone OpenCode 1.19 patrols, start one `agent-farm run` per repository with one absolute `--directory` pointing to its disposable clone and `--exec --isolated-db --read-only-permissions --idle-timeout 360`. Keep linked and resumed launches on their original database.
 
-Check the effective permissions before dispatch. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. If a fetch fails or a check needs wider access, return `status: "not_run"` with `worker`, `repo`, the assigned `path` or `finding`, and a reason in `notRun`.
+Check the effective permissions before dispatch. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. If a fetch fails or a check needs wider access, return `status: "not_run"` with `worker`, `repo`, the assigned `path` or `finding`, and a nonempty array of reasons in `notRun`.
 
 ## Live QA
 
@@ -32,6 +32,7 @@ Dispatch `greenfield/live-qa-runner` with `--directory <absolute-writable-test-d
 
 ## 3. Receipts and briefings
 - For headless runs, assign one item per stream. Return one JSON object between `===RECEIPT_JSON_START===` and `===RECEIPT_JSON_END===` on stdout. Include a stable `id` and `status`. For findings include `loop`, `source` or `repo`, `commitSha` when available, `path` or a stable `finding`, evidence and next action. Live journeys use the runner's receipt fields.
+- Use optional `detail` to distinguish findings at the same path or with the same name. The ledger ignores object key order and preserves array order. Keep changing prose in `summary`.
 - Lead only, in private scratch with `page` set to the page skill directory, run `node "$page/scripts/extract-autonomous-receipts.mjs" events.jsonl > receipts.json`. Keep raw logs. Verify the receipts before applying them.
 - Update each loop's ledger one writer at a time with `node "$page/scripts/update-autonomous-ledger.mjs" --ledger "$ledger" receipts.json`. For a silent cycle replace the input file with `--tick "$utc"` using the actual UTC ISO timestamp ending in Z. Include the ledger path, `nextReceipt` sequence and pending `blocked` journeys in the handoff. Reuse each journey ID on retry.
 - Keep each tool write under 12 KB (fewer than 12,000 UTF-8 bytes). Split long evidence into numbered parts before writing. Resume at the first missing part.
