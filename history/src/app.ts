@@ -9,8 +9,9 @@ import {filePath,inTime,mostBytes,parseFields,readBytes,whole} from './input.js'
 import {createReading} from './reading.js';
 import {createSending} from './sending.js';
 
-/** Sending has its own connections, since it holds one while the file store works: reading and signing in never wait for that. */
-export interface Services{db:pg.Pool;sendingDb:pg.Pool;files:FileStore;github:GitHub;limits?:{bodyTime?:number;held?:number}}
+/** Sending has its own connections, since it holds one while the file store works, and so has searching, which works the
+ *  database hardest: reading and signing in never wait for either. */
+export interface Services{db:pg.Pool;sendingDb:pg.Pool;searchDb:pg.Pool;files:FileStore;github:GitHub;limits?:{bodyTime?:number;held?:number}}
 interface Answer{status?:number;body:unknown;headers?:Record<string,string>}
 interface Asked{request:IncomingMessage;query:URLSearchParams;who:Person;admin:boolean;organization:string;parts:string[];bytes:(limit:number)=>Promise<Buffer>}
 
@@ -18,8 +19,8 @@ const mebibyte=1024*1024,pieceLimit=8*mebibyte,fileLimit=25*mebibyte;
 const id='([A-Za-z0-9][A-Za-z0-9._-]{0,127})',session=`sessions/${id}`;
 
 /** The requests in ../CONTRACT.md. */
-export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,held=256*mebibyte}={}}:Services):RequestListener{
- const room=createRoom(held),sending=createSending(sendingDb,files),reading=createReading(db),limit=createLimits();
+export function createApp({db,sendingDb,searchDb,files,github,limits:{bodyTime=120_000,held=256*mebibyte}={}}:Services):RequestListener{
+ const room=createRoom(held),sending=createSending(sendingDb,files),reading=createReading(db,searchDb),limit=createLimits();
  const fields=async({bytes}:Asked)=>parseFields(await bytes(pieceLimit));
 
  /** Requests about one organization. Each runs only for a member of it. */

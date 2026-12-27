@@ -20,18 +20,18 @@ const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-history-'))),stored=path.join(base,'files');
 // Acme: Maya (member), Omar (member), Ada (admin). Globex: Gus (admin). Nobody is in both.
 const maya=[101,'maya-example'],omar=[102,'omar-example'],ada=[103,'ada-example'],gus=[104,'gus-example'];
-let db,sendingDb,postgres,service,hub,hubUrl,url,env;
+let db,sendingDb,searchDb,postgres,service,hub,hubUrl,url,env;
 const admin=(...args)=>execute(process.execPath,[here('../dist/history/src/admin.js'),...args.map(String)],{env});
 const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(`http://127.0.0.1:${server.address().port}`)));
 const storedFiles=()=>fs.existsSync(stored)?fs.readdirSync(stored,{recursive:true,withFileTypes:true}).filter(item=>item.isFile()).length:0;
 const close=()=>{service?.close();service?.closeAllConnections();};
-async function serve(more={}){close();service=http.createServer(createApp({db,sendingDb,files:localStore(stored),github:github('client-id','',hubUrl),...more}));url=await listen(service);}
+async function serve(more={}){close();service=http.createServer(createApp({db,sendingDb,searchDb,files:localStore(stored),github:github('client-id','',hubUrl),...more}));url=await listen(service);}
 
 before(async()=>{
  const {address,stop}=await startPostgres(base,'history');postgres=stop;env={PATH:process.env.PATH,HOME:base,DATABASE_URL:address};
- await admin('setup');[db,sendingDb]=[0,1].map(()=>new pg.Pool({connectionString:address}).on('error',()=>{}));hub=fakeGitHub();hubUrl=await listen(hub.server);
+ await admin('setup');[db,sendingDb,searchDb]=[10,10,3].map(max=>new pg.Pool({connectionString:address,max}).on('error',()=>{}));hub=fakeGitHub();hubUrl=await listen(hub.server);
 });
-after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
+after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();await searchDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
  await db.query('TRUNCATE people, organizations CASCADE');await db.query(`INSERT INTO organizations (key, name) VALUES ('acme', 'Acme Shop'), ('globex', 'Globex')`);fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
  for(const args of [['add-member','acme',...maya],['add-member','acme',...omar],['add-admin','acme',...ada],['add-admin','globex',...gus]])await admin(...args);
@@ -212,6 +212,22 @@ test('search finds words, phrases, file names and Session names, page by page',a
   const seen=[];let before=null;do{const [ids,next]=await page(before);seen.push(...ids);before=next;}while(before);
   assert.deepEqual(seen.filter(id=>id!=='pay'),['day-5','day-4','day-3','day-2','day-1']);
  }
+});
+
+test('a match anywhere in a long text is shown, and searches wait only for each other',async()=>{
+ const mine=await as(maya),lead=`${S}/conversations/lead/messages`,filler=Array.from({length:9000},(_,index)=>index.toString(36).padStart(4,'z')).join(' ');await send(mine);
+ // The word at the end, words far apart, a longer word many times before the one asked for, a word whose letters change, and two matching bytes to a letter.
+ const texts=[`${filler} Then the lighthouse failed.`,`${filler} pelican ${filler} heron`,`${'walruses concatenate '.repeat(2000)} one cat sat`,`${filler} the fire was dying`,`${'é漢 '.repeat(20_000)} umbrella`,`${'payment not failed '.repeat(120)} then payment failed`];
+ assert.equal((await mine('POST',lead,{from:2,messages:say(...texts)})).status,200);
+ for(const [q,number,shown] of [['"lighthouse failed"',2,/^(lighthouse|failed)$/],['pelican heron',3,/^(pelican|heron)$/],['pelican or heron',3,/^(pelican|heron)$/],['cat',4,/^cat$/],['dying',5,/^dying$/],['umbrella',6,/^umbrella$/],['"payment failed"',7,/^(payment|failed)$/]]){
+  const [match]=(await search(mine,q)).results[0].matches;assert.equal(match.number,number,q);assert.ok(match.marks.length>0&&match.snippet.length<400,q);for(const [start,end] of match.marks)assert.match(match.snippet.slice(start,end),shown,q);
+  assert.ok(texts[number-2].includes(match.snippet.trim()),'the original text');
+ }
+ // Every search connection is taken.
+ const taken=await Promise.all([1,2,3].map(()=>searchDb.connect())),waiting=Array.from({length:12},()=>search(mine,'cat'));
+ try{for(const [method,route,body] of [['GET','me'],['GET','organizations/acme/sessions'],['PUT',S,facts()]])assert.equal((await within(mine(method,route,body),2000)).status,200,route);}
+ finally{for(const client of taken)client.release();}
+ assert.ok((await Promise.all(waiting)).every(({results})=>results.length===1));
 });
 
 test('sizes and rates are limited, and bad input is refused',async()=>{

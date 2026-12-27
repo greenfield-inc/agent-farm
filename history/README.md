@@ -63,8 +63,8 @@ gives each person an id of its own, and everything but the `accounts` table poin
 
 - **Deleting for good** also needs the bucket's soft delete and object versioning off. Database
   backups still hold a deleted Session until they expire, so keep them for a short, stated time.
-- **Size.** Each copy of the service opens up to 20 database connections: 10 for reading and 10
-  for sending. It takes in up to 256 MiB of bodies at once; full of 25 MiB files it
+- **Size.** Each copy of the service opens up to 23 database connections: 10 for reading, 10
+  for sending and 3 for searching. It takes in up to 256 MiB of bodies at once; full of 25 MiB files it
   peaked near 700 MB of memory in a trial, so give it at least 1 GB.
   A request to the bucket is given up after 15 seconds.
 - **Rates** are counted in each copy of the service on its own. The sender's address is read
