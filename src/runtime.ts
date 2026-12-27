@@ -1284,7 +1284,7 @@ export function nativeCommand(argv: string[], environment: NodeJS.ProcessEnv): s
   if (!/\.(cmd|bat)$/i.test(executable)) return [executable,...argv.slice(1)];
   const script=[...fs.readFileSync(executable,'utf8').matchAll(/"%~?dp0%?\\([^"]+)"\s+%\*/g)].pop()?.[1];
   if (!script) throw new Error(`Unsupported launcher ${executable}; install ${name} as an .exe or an npm package`);
-  const target=path.resolve(path.dirname(executable),script);
+  const target=path.resolve(path.dirname(executable),script.replaceAll('\\',path.sep));
   return /\.(exe|com)$/i.test(target) ? [target,...argv.slice(1)] : [process.execPath,target,...argv.slice(1)];
 }
 /** Returns the spawned harness on Windows, which has no exec, or when `ignoreStdin` is set; otherwise POSIX never
