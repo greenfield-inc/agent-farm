@@ -60,7 +60,7 @@ like this (abridged):
 
 ```
 ◆  What would you like to do? Tab: show all descriptions
-│  ● greenfield/orchestrator (2) (Coordinate planners, implementers and reviewers as fresh agents in one workspace per feature, …)
+│  ● greenfield/orchestrator (3) (Coordinate planners, implementers and reviewers as fresh agents in one workspace per feature, …)
 │  ○ greenfield/business (2)
 │  ○ greenfield/seo
 │  ○ orchestra/overseer (2)
@@ -103,7 +103,7 @@ lists them all.
 
 **Variants** — Some profiles and agents come in multiple harness versions.
 A profile (or agent) can group `claude`, `codex`, `agy`, and `opencode` variants;
-the menu shows how many, such as `greenfield/orchestrator (2)`, and asks
+the menu shows how many, such as `greenfield/orchestrator (3)`, and asks
 which one you want.
 `agent-farm run` never asks: without a variant name it launches the profile's
 default and prints the commands for the others. Add the variant name to run

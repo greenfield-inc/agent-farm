@@ -14,15 +14,34 @@ Start each packet page from [references/template.html](references/template.html)
 - Research comes before questions. Ask the person only what the packet can't answer.
 - Design for the general capability every customer would use, such as provisioning for any identity provider rather than one customer's. Use each customer's request to test it.
 - Code facts come from `origin/main` or a fresh clone, with `file:line` at a named commit.
+- Before harvesting, write `evidence/snapshot.json` with each repository root, its full commit, and the tree identity used. Never mix line numbers from different trees.
+- Give every code claim a C-id in `evidence/claims.json`: the claim, exact `file:start-end`, full commit, and a verbatim excerpt that proves it.
+- Read every cited line again from that tree during Verify. A file that exists but does not support the claim is a failed citation.
+- Treat an absence claim as a search result, not universal proof: name the roots and terms searched and narrow the wording to that scope.
 - Draw every screen from real images: PR screenshots, docs media, public help pages, or a local build of the app. Code and color tokens fill gaps only.
 - Never sign in to a product environment or enter credentials. Rebuild a screen you can't reach from code, and say so in Fidelity limits.
-- Every outside claim carries a link. Standards and regulations cite the primary source. Mark anything you inferred as **unverified**.
+- Every outside claim carries a W-id in `evidence/claims.json`, with its primary URL, publisher, retrieval time, and a verbatim supporting excerpt. Standards and regulations cite the primary source and section.
+- Mark anything inferred, unretrieved, or not directly observed as **unverified**. Record failed fetches and checks not run instead of deleting them.
+- An **unverified** claim never supports a load-bearing fact or recommendation. It may appear only as an explicit limitation or a question for more research.
+- Keep rejected claims and the reason in `evidence/rejections.json`; silence is not an audit trail.
 - Use invented sample data. Never put real personal data, such as names or phone numbers, in a page or image.
 - Research agents write their notes to files. An agent that can't write returns the full text, and the orchestrator saves it.
 - A pick is a recorded direction. The design is final only when the person approves it, and the build waits for their approval of its plan.
 - When the work has a progress tracker, update it after each pick or decision.
 
 ## The research
+
+## Sequential deep-research protocol
+
+For each feature, run these stages in order. Do not let a later stage launder an earlier stage's unchecked claim. Infinite compute buys broader primary evidence and repeated falsification, never an open-ended stream of summaries.
+
+1. **Harvest.** Build a decision coverage matrix: current behavior, failure states, peer mechanisms, storage and trust boundaries, standards, and mobile behavior where it applies. Store raw receipts and the unresolved cells. Three to six strong primary peers are the floor when they cover the cells; otherwise keep harvesting.
+2. **Verify.** In a fresh pass, mechanically re-read every C-id at the pinned tree and fetch every W-id. Compare source meaning with claim wording. Write `verification.json` as `passed`, `failed`, or `not_run` for every claim. Failed or unrun load-bearing items return to Harvest and cannot enter synthesis.
+3. **Synthesize three options.** Create three architecture-level directions, not three effort labels. They must differ in at least two of: authority, source of truth, data flow, execution location, persistence, or failure ownership. For each give its user journey, real cost, schema or `none`, every state, exact copy, failure and slow-system behavior, trust boundaries, and what the person gives up.
+4. **Blind Critique.** Start a fresh context with only verified claims and the options anonymized as X, Y and Z. Do not provide the recommendation or earlier rationale. Require the critic to disprove citations, identify overlaps and cosmetic options, challenge failure behavior, and score the five rubric dimensions. Any load-bearing finding returns to its owning stage and the new evidence is verified again.
+5. **Render.** Build the existing packet and comparison templates. The first screen states what is decided, what remains, the score, the recommendation, and what it costs. Details follow. Reject any surviving template placeholder, duplicated option block, missing state, broken relative asset, external resource load, or unverified claim presented as fact.
+
+Write the manifest before declaring done: snapshot, claims, verification, option matrix, critique findings and dispositions, excluded claims, and final mechanical-check output. A stage owner records failures; it never silently drops them.
 
 Write `research.html` first:
 
@@ -78,9 +97,10 @@ For a single feature, `<root>` is the folder the person names. Images sit next t
 
 1. Write one shared brief from [references/shared-brief.md](references/shared-brief.md): the product, the decisions, the sources, the fidelity rules, the output layout. Every agent reads it first.
 2. Ask the person which model to use and how many agents may run at once. Launch one agent per feature, in parallel. Each prompt tells the agent to load this skill and read the brief, then names its feature, its slug, the states to cover, and any research files specific to it.
-3. When a packet returns, verify its load-bearing claims cheaply before relaying them: grep the cited `file:line`, fetch a cited link, look at a screenshot. Correct the packet or send it back.
-4. Build the root index, publish, and give the person the link with each packet's recommendation and questions.
-5. Collect the person's picks for every feature in one message. Send each feature's picks back to its agent, which draws the next round. Feature agents never open a grid or ask the person directly.
+3. When a packet returns, run the full independent Verify gate, not a spot-check: every C-id, every W-id, and every image's inspected source. Reject the packet on any failed or unrun load-bearing item.
+4. Run Blind Critique in a fresh context and resolve or explicitly record every finding. Build the root index only after the packet and manifest pass.
+5. Publish and give the person the link with each packet's recommendation, costs, exclusions and questions.
+6. Collect the person's picks for every feature in one message. Send each feature's picks back to its agent, which draws the next round. Feature agents never open a grid or ask the person directly.
 
 For a single feature, do the work yourself, and skip the shared brief and the root index.
 
@@ -95,8 +115,8 @@ In order:
 
 ## Done when
 
-- `research.html` and the round-1 packet have every section, and every claim has its source.
-- Every round is rendered on the real product, checked, and laid out in `compare.html`.
-- The orchestrator has spot-checked the load-bearing claims.
+- `research.html` and the round-1 packet have every section, and the manifest proves every claim has a verified supporting source.
+- Every round is rendered on the real product, checked at phone and desktop widths, and laid out in `compare.html` with no remaining template placeholder.
+- The independent critic's findings are resolved or recorded with an accepted limitation, and every load-bearing finding is closed.
 - The person approved a design, and it is saved in `approved/`.
 - The pages are published, and linked from the tracker when there is one.
