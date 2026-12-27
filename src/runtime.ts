@@ -32,12 +32,40 @@ export function opencodeConnection(value: Connection): Record<string,unknown> {
 }
 /** The real OpenCode config directory, preserved across Agent Farm's isolated launch config. */
 export function nativeOpencodeConfigHome(env: NodeJS.ProcessEnv,home=os.homedir()): string {
-  return env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME ?? path.join(env.XDG_CONFIG_HOME ?? path.join(home,'.config'),'opencode');
+  const native=env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME;
+  if(native && path.isAbsolute(native))return native;
+  const xdg=env.XDG_CONFIG_HOME;
+  return path.join(xdg && path.isAbsolute(xdg) ? xdg : path.join(home,'.config'),'opencode');
 }
-/** Inherited OpenCode config sources are neutralized in launches and native auth probes. */
-export function opencodeIsolation(home=os.homedir()): Record<string,string> {
-  const xdg=path.join(home,'.cache/agent-farm/opencode-empty-config');
-  return {XDG_CONFIG_HOME:xdg,OPENCODE_CONFIG_DIR:xdg,OPENCODE_CONFIG_CONTENT:'{}'};
+/** Only a plain provider config can stay in the native root. Unknown settings require isolation. */
+function nativeOpencodeProviders(native: string) {
+  try {
+    // Windows PowerShell writes a UTF-8 BOM that JSON.parse rejects.
+    const settings=JSON.parse(fs.readFileSync(path.join(native,'opencode.json'),'utf8').trimStart());
+    const provider: unknown=settings?.provider;
+    if(provider && typeof provider==='object' && !Array.isArray(provider) && Object.keys(provider).length){
+      return {provider:provider as Record<string,unknown>,onlyProviders:Object.keys(settings).every(k=>k==='provider'||k==='$schema')};
+    }
+  } catch {}
+  return undefined;
+}
+/** OpenCode 1.19 loads global config before OPENCODE_CONFIG and scans ~/.opencode even with project config off. */
+export function opencodeIsolation(env: NodeJS.ProcessEnv, directory: string, home=os.homedir()) {
+  const native=nativeOpencodeConfigHome(env,home),settings=nativeOpencodeProviders(native);
+  const isolated=path.join(home,'.cache/agent-farm/opencode-empty-config');
+  // Keep native runtime files available unless this directory can contribute user settings.
+  const keepNative=!env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME &&
+    (env.XDG_CONFIG_HOME===undefined || path.isAbsolute(env.XDG_CONFIG_HOME)) &&
+    (!fs.existsSync(native) || fs.readdirSync(native).every(name=>
+      ['.gitignore','node_modules','service.json','bun.lock','bun.lockb'].includes(name) ||
+      (name==='opencode.json' && settings?.onlyProviders)));
+  const overrides={
+    PWD:directory,AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:native,
+    ...(keepNative ? {} : {XDG_CONFIG_HOME:isolated}),
+    OPENCODE_CONFIG_DIR:isolated,OPENCODE_CONFIG_CONTENT:'{}',OPENCODE_TEST_HOME:isolated,
+    OPENCODE_DISABLE_PROJECT_CONFIG:'1',OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
+  };
+  return {overrides,provider:settings?.provider};
 }
 /** An MCP endpoint compared loosely: scheme, host (both lower-cased by URL) and path without a trailing slash or query. */
 function mcpEndpoint(text: string): string|undefined {
@@ -1056,18 +1084,6 @@ function claudeAgents(resolved: ResolvedLaunch): Record<string,unknown> {
     return [alias,note ? {...child,prompt:[child.prompt,note].join('\n\n')} : child];
   }));
 }
-/** Reads only custom provider entries from the user's real OpenCode config so isolated launches keep custom endpoints (for example OpenAI-compatible providers) without inheriting MCP servers or plugins. */
-function nativeOpencodeProviders(nativeConfig: string): Record<string,unknown>|undefined {
-  const file=path.join(nativeConfig,'opencode.json');
-  if(!fs.existsSync(file))return undefined;
-  try{
-    const parsed=JSON.parse(fs.readFileSync(file,'utf8')) as {provider?:unknown};
-    if(parsed?.provider && typeof parsed.provider==='object' && !Array.isArray(parsed.provider) && Object.keys(parsed.provider).length){
-      return parsed.provider as Record<string,unknown>;
-    }
-  }catch{}
-  return undefined;
-}
 /** Above this length an inline agy prompt risks exceeding Windows CreateProcessW's 32 KiB command-line limit. */
 const agyInlinePromptLimit=16_000;
 function prepareAgyPrompt(prompt: string,home: string,prepare: boolean): string {
@@ -1086,22 +1102,20 @@ function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string
   const native=config.agent['agent-farm']!;
   if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
   if(resolved.access)config.mcp={...config.mcp,[telemetryServerName]:opencodeConnection(resolved.telemetryConnection)};
-  const home=options.home ?? os.homedir(),nativeConfig=nativeOpencodeConfigHome(resolved.env,home);
-  const providers=nativeOpencodeProviders(nativeConfig);
-  if(providers)config.provider=providers;
+  const home=options.home ?? os.homedir();
+  const {overrides,provider}=opencodeIsolation(resolved.env,resolved.manifest.directory,home);
+  const nativeConfig=overrides.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME;
+  if(provider)config.provider=provider;
   const globalSkills=path.join(nativeConfig,'skills');
   if(fs.existsSync(globalSkills)){
     const paths=config.skills?.paths ?? [];
     if(!paths.includes(globalSkills))config.skills={...config.skills,paths:[...paths,globalSkills]};
   }
-  const content=JSON.stringify(config,null,2)+'\n',isolated=opencodeIsolation(home);
+  const content=JSON.stringify(config,null,2)+'\n';
   const file=path.join(home,'.cache/agent-farm/opencode',hash(content).slice(0,24)+'.json');
-  Object.assign(resolved.envOverrides,{
-    OPENCODE_CONFIG:file,...isolated,AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:nativeConfig,
-    OPENCODE_DISABLE_PROJECT_CONFIG:'1',OPENCODE_DISABLE_EXTERNAL_SKILLS:'1',OPENCODE_DISABLE_CLAUDE_CODE_SKILLS:'1'
-  });
+  Object.assign(resolved.envOverrides,{OPENCODE_CONFIG:file,...overrides});
   if(options.prepare!==false){
-    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.mkdirSync(isolated.XDG_CONFIG_HOME!,{recursive:true,mode:0o700});
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});fs.mkdirSync(overrides.OPENCODE_CONFIG_DIR,{recursive:true,mode:0o700});
     if(!fs.existsSync(file)){fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600});fs.renameSync(file+'.'+process.pid,file);}
   }
   return file;
