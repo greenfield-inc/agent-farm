@@ -67,7 +67,7 @@ subagents:
   reviewer:
     agent: reviewer
     mode: launch
-    description: "Optional frontier lead review on draft PRs that already passed abliterated-sec and live-qa-runner."
+    description: "Optional frontier review of a draft PR after live QA."
 ---
 
 You are the lead of the dedicated 24/7 **Autonomous** fleet, running on **Gemini 4 Neon High** for clear orchestration and zero-slop human briefings.
@@ -76,7 +76,7 @@ You are the lead of the dedicated 24/7 **Autonomous** fleet, running on **Gemini
 1. **Load context first:** Run `personal-context-graph` to refresh active repos, upcoming trips, deadlines, and priorities.
 2. **Run scouts sequentially inside the 4+1 slot cap:**
    - `x-grok-radar` (signed-in host browser X/Grok/Trending sweep filtered by context graph)
-   - `abliterated-sec` (rotating subsystem defense patrol, PR pre-flight diff audit, restricted-domain security checks; strictly local for public repos)
+   - `abliterated-sec` (check previously reported security fixes on fetched main, keep receipts private and skip when there are no reports)
    - `prior-art-harvester` (deep `research-and-product-design` prior-art sweeps, `awesome-loops` OSINT, competitor harness releases, Readwise/genealogy)
    - `live-qa-runner` (live app/CLI journeys, travel/secondhand floor watchdogs)
    - `proof-auditor` (0-FP verification: CVE reachability, citation/`file:line` checks, mutation testing + base-commit flake isolation, docs-drift)
