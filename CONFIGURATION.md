@@ -1159,32 +1159,49 @@ credential lookups and any kind a harness adds later, are left out. String
 fields longer than 4,096 characters are shortened. The local store still keeps
 everything.
 
+For Codex, the exporter skips `codex.sse_event` chunks whose `event.kind`
+matches `response.*.delta`. Completion events stay eligible for export.
+The exporter reserves space for all session headers, then divides the remaining
+bytes among the sessions still to process. Each session gets logs first, then
+metrics. The exporter skips whole JSONL batches that do not fit and continues
+looking for smaller ones.
+
 The command preserves unrelated manifest fields, including the existing
 published artifact identity. Under `telemetry` it records roots, included
 sessions, any launch IDs, export time, completeness, `publication: pending`,
 and what it kept and left out: `contents: "events"`, `events.kept` and
 `events.left_out` (counts per event kind), `shortened_fields` and
-`traces_left_out_bytes`. The command writes this record; a `telemetry` key it
-didn't write (a path, or an object without `version`) is replaced, with a note
-on stderr.
+`traces_left_out_bytes`. The manifest groups unknown event names longer
+than 128 characters or beyond the first 256 distinct names under `other`.
+`delta_events_left_out` counts skipped stream chunks and `events_over_budget`
+counts events skipped for size. `metrics_left_out_bytes` reports skipped metrics.
+`complete` means every selected session finished. It can be true even when
+the exporter skipped events.
+
+The exporter replaces a hand-written path or unversioned object with a note
+on stderr. It reuses session IDs from version 1 records, including older
+exports without launch IDs. Unsupported versions and invalid IDs stop the
+export before any files change.
 
 To refresh the local bundle automatically after a launched harness exits, set
 `AGENT_FARM_ARTIFACT_BUNDLE` to the absolute bundle directory before launch. The
 bundle must exist by exit. Export failures are reported without changing the
 harness's exit status. This does not upload anything: the parent/orchestrator
 must refresh the existing artifact using the destination's publishing tools after
-the process exits. `--require-finished` refuses a snapshot if a selected session
-or known descendant has not recorded completion. A session that runs it on
-itself is told that its orchestrator exports it after it exits. A crash may leave sessions
-unfinished indefinitely; do not label those snapshots complete.
+the process exits. Omit `--require-finished` to take an incomplete snapshot
+while a session runs. Retry with the flag after exit. The flag refuses a
+snapshot if a selected session or known descendant has not recorded completion.
+A worker that requests its own finished export gets instructions for its
+orchestrator to export after exit. A crash can leave a session unfinished
+indefinitely. Keep those snapshots marked incomplete.
 
 Captured conversation content requires `--include-content` to export, or explicit
 `AGENT_FARM_EXPORT_CONTENT=on` for post-exit exports. Metadata itself can contain
 private paths or tool arguments. Keep artifact access private and never bundle the
 whole machine store. Exports reject symlink files/directories and are bounded to
 100 roots, 500 sessions, 48 MiB per exported file, and 200 MiB total, below
-Grain's limits of 50 MiB per file and 250 MiB per revision, so an exported
-bundle publishes as is. Concurrent exports
+Grain's limits of 50 MiB per file and 250 MiB per revision. Other bundle
+files also count toward the revision limit. Concurrent exports
 to one bundle fail with a lock error; retry after the active export finishes.
 
 Project workspace instructions own provider-specific upload commands and audience
