@@ -168,7 +168,7 @@ test('a cycle of 100 receipts renders in stable ID and part order with escaped t
  assert.equal(first.stdout,second.stdout);
  assert.equal(first.stdout.match(/<article>/g).length,100);
  assert.ok(first.stdout.indexOf('Check 0<')<first.stdout.indexOf('Check 1<'));
- assert.doesNotMatch(first.stdout,/[\u2014]|<script|<img|<key>/);
+ assert.doesNotMatch(first.stdout,/\u2014|<script|<img|<key>/i);
  for(const value of ['&lt;img onerror=&quot;oops&quot;&gt;','A&amp;B - &#39;test&#39;','&lt;script&gt;','&lt;key&gt;'])assert.ok(first.stdout.includes(value),value);
 });
 

@@ -139,8 +139,10 @@ test('OpenCode patrol permissions apply to both the bundle and the effective lau
  for(const file of [path.join(bundle,'main/opencode.json'),env.OPENCODE_CONFIG]){
   const {permission}=JSON.parse(fs.readFileSync(file,'utf8'));
   assert.equal(permission.edit,'deny');assert.equal(permission.external_directory,'deny');
-  const match=(rules,value)=>Object.entries(rules).findLast(([pattern])=>
-   new RegExp('^'+pattern.replace(/[.$|]/g,'\\$&').replaceAll('*','.*')+'$').test(value))?.[1];
+  const match=(rules,value)=>Object.entries(rules).findLast(([pattern])=>{
+   const parts=pattern.split('*').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+   return new RegExp('^'+parts.join('.*')+'$').test(value);
+  })?.[1];
   for(const cmd of ['git fetch','git fetch origin main','git show HEAD','git status','git status --short','git cat-file blob FETCH_HEAD:src/cli.ts'])
    assert.equal(match(permission.bash,cmd),'allow',cmd);
   for(const cmd of ['git push origin main','gh pr merge 2','printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report'])
