@@ -52,7 +52,7 @@ test('the implementer is the former dcouple raw profile on Opus or Astra, with o
  for(const removed of ['agents/implementer.md','agents/implementer-claude.md','agents/reviewer.md','agents/frontend-verifier.md','instructions/implementer-identity.md','skills/work-packages','skills/build-package','skills/final-review'])assert.equal(fs.existsSync(path.join(root,removed)),false,removed);
 });
 
-test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low (no ultrafast)',()=>{
+test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low',()=>{
  for(const ref of ['implementer:claude','implementer:codex']){
   const {instructions,skills}=resolveProfile(root,ref).nodes.main;
   assert.doesNotMatch(instructions,/Before requested work, read every/);
@@ -67,14 +67,13 @@ test('both implementers gate skill reads on the action and both review instructi
  assert.match(reviewer,/Scale review lenses to diff size/);
  for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')]){
   assert.match(text,/gpt-6\.3-astra with reasoning: low/);
-  assert.doesNotMatch(text,/ultrafast/);
  }
 });
 
-test('the reviewer is the former dcouple reviewer, with its Codex variant on Astra 6.3 high (standard speed) and one reconciled COMMENT review under an orchestrator',()=>{
+test('both review leads use medium effort and post one reconciled COMMENT review under an orchestrator',()=>{
  const claude=resolveProfile(root,'reviewer').nodes.main,codex=resolveProfile(root,'reviewer:codex').nodes.main;
- assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','high']);
- assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','high']);assert.equal(codex.speed,undefined);
+ assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','medium']);
+ assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','medium']);assert.equal(codex.speed,undefined);
  for(const agent of ['claude-pr-reviewer','codex-pr-reviewer']){
   const text=fs.readFileSync(path.join(root,'agents',agent+'.md'),'utf8');
   assert.match(text,/## Launched by an orchestrator/);assert.doesNotMatch(text,/dcouple/);
@@ -91,18 +90,18 @@ test('agents moved from dcouple resolve from greenfield, and the dropped ones do
  assert.ok(qa.nodes.main.skills.includes('pr-test-automation'));
 });
 
-test('every greenfield Codex role runs gpt-6.3-astra on standard speed (no ultrafast), with role-specific reasoning',()=>{
+test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with role-specific reasoning',()=>{
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
   if(node.harness!=='codex')continue;codexNodes++;
-  const effort=['advisor','codex-pr-reviewer','planner-codex','business-codex','astra-researcher','socrates'].includes(node.name)?'high':
+  const effort=['advisor','planner-codex','business-codex','astra-researcher','socrates'].includes(node.name)?'high':
    ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
   assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
  }
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield 0.1.6 has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('greenfield 0.1.7 has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
  assert.deepEqual(profiles,['autonomous','business','orchestrator','seo']);
  for(const [name,title] of [['orchestrator','Orchestrator'],['autonomous','Autonomous'],['business','Business'],['seo','SEO']]){
@@ -456,7 +455,7 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
  assert.match(main.instructions,/Preserve explicit user model overrides/);
  assert.match(main.instructions,/links as `:codex`: append `:codex` to the name in each link's command/);
  const launch=command(build(root,'orchestrator:codex',target),'main',{prepare:false});
- assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(!launch.argv.includes('service_tier="ultrafast"'));
+ assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(!launch.argv.some(arg=>arg.startsWith('service_tier=')));
  assert.ok(main.skills.includes('orchestrate-sessions'));
  const skill=fs.readFileSync(path.join(root,'skills/orchestrate-sessions/SKILL.md'),'utf8');
  assert.match(skill,/Use the orchestrator agent's worker routing defaults/);
@@ -509,7 +508,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.6$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.7$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.

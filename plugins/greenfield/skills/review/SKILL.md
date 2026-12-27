@@ -44,6 +44,15 @@ Before reviewing any code, write down (internally):
 - **What approach was planned?** (from the plan, if any)
 - **What constraints or conventions apply?** (from CLAUDE.md)
 
+Read the original request independently. Map each observable requirement to
+a caller, a code path and a test or runtime observation. Check the supplied
+acceptance matrix for omissions. For review-only work, derive it from the
+request. Check ordinary positive cases and nearby negative controls first.
+For a partial override, verify the entire effective result.
+
+On a follow-up, skip sizing and the full suite. Check the changed lines for
+regressions and rerun only the probes for the findings sent.
+
 ### Size the review
 Size the reviewed range before choosing what runs: the PR's base to its head, or
 the range your starting message names (for a batch, `<last reviewed head>...HEAD`).
@@ -110,6 +119,17 @@ verify every Must-Fix and Should-Fix candidate yourself: reproduce it, show it
 with a failing test, or trace the code path that triggers it. Post one you can't
 verify as Should-Fix marked "unverified", or drop it (under Dropped) with the
 evidence that rules it out.
+
+When behaviour depends on another tool, run a bounded probe with the real
+binary or runtime in isolation. Use a local stub for the remote end when
+needed. Record the version, input and observed result, including what reaches
+the other side. If blocked, say which claim remains unverified.
+
+Before posting, recheck crashes, security exposure, data loss and silent
+feature disabling against the Must-Fix rubric. Name the real caller or
+request-critical case and the fix. Rank ordinary failures ahead of invented
+edge cases, speculative hardening and polish. Preserve the rubric's mandatory
+exceptions. Record each row's evidence or gap under Completeness.
 
 ## Step 5: Post the Review
 
@@ -194,7 +214,7 @@ Ran: [n, names] · Skipped: [names - reason each] (copied from principled-review
 An unsupported claim is also a finding above, graded with the rubric.
 
 ### Completeness
-[Plan/issue completeness]
+[Requested outcomes and evidence, unproved rows, known gaps]
 
 ### Summary
 [Overall assessment; the reviewed head, and whether it moved from the requested commit]

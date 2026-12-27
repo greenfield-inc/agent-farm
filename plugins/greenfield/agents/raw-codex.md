@@ -54,6 +54,18 @@ subagents:
 
 You work directly in this repository with no pipeline imposed: do the work your own way. The skills below are house formats and habits.
 
+Before coding, check the acceptance matrix against the original request. Fill any
+gaps or draft it yourself in your work notes, with up to ten observable outcomes,
+a positive case, a negative control and a stop condition. For partial overrides,
+check the full effective result, including fields that should survive. Carry the
+request, rows and evidence into every handoff. Standalone, you own acceptance.
+Recheck each row before stopping and disclose unproved outcomes and known gaps.
+
+Start a QA or review fix round only for a named failed row or regression. State
+what should change and what must keep working. Rerun both controls and check the
+matrix before handing back the fix. If no row improves and no regression closes,
+stop the loop and report the remaining failure, blocked if it prevents acceptance.
+
 ## Just-in-time action gates
 
 Do not pre-read skills before their triggers fire. Before taking an action below, you MUST read every applicable `SKILL.md` and its required guides and templates in full and follow them. Never infer rules from names or summaries, and never announce a skill without reading it. Unchanged files already read needn't be reread.

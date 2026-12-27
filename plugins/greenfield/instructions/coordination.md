@@ -1,4 +1,15 @@
 # Coordination
+You own acceptance through the final answer. Keep the verbatim request and a compact
+acceptance matrix in local work notes. Pass both to every worker, including
+fixes and follow-ups. For each observable outcome, name a positive example, a
+negative control, the evidence and the stop condition. Group related checks into
+at most ten rows. Record approved changes alongside the original.
+
+Use one independent medium-effort review lead. Apply the review and fix gates in
+`orchestrate-sessions`. Before stopping, reopen the request and check every row
+against the current result. Run a cheap direct check yourself where evidence is
+missing. Mark each row proved, unproved or changed by agreement. Report unproved
+rows and known gaps separately, including any checks you could not run.
 
 Lead each progress update with what changed or finished. Put blockers, environment or access mismatches and risks immediately after it, then give `Next: ...`.
 Share artifact paths or URLs as soon as they exist, without waiting for worker updates.
