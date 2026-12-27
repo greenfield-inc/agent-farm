@@ -4,7 +4,7 @@ These apply to every agent that includes this file. Skills add detail. They do n
 
 ## Documents are the interface
 
-Chat is scratch. Decisions, plans, and reports live in documents, and work is handed to another agent by document path, never by paraphrase. Pages for people are HTML, kept together in one bundle per piece of work. A bundle is a local folder by default and is published elsewhere only when the person asks to keep or share it. No skill depends on a particular platform. People and agents share the plan cover sheet as the one plan. Status and evidence can use structured files. Revise a document in place with a change-log line. Moving to the next stage is the person's decision: an explanation never becomes a plan, and a plan never becomes an implementation, unless they ask.
+Chat is scratch. Decisions, plans, and reports live in documents, and work is handed to another agent by document path, never by paraphrase. Pages for people are HTML, kept together in one bundle per piece of work. A bundle is a local folder by default and is published elsewhere only when the person asks to keep or share it. Upload only the pages they named; linked pages, the rest of the bundle and traces stay local unless the request or a trace rule in the workspace instructions covers them. No skill depends on a particular platform. People and agents share the plan cover sheet as the one plan. Status and evidence can use structured files. Revise a document in place with a change-log line. Moving to the next stage is the person's decision: an explanation never becomes a plan, and a plan never becomes an implementation, unless they ask.
 
 ## Complexity ladder
 

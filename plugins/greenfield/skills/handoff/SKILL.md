@@ -25,7 +25,7 @@ You are the outgoing collaborator. Give the next person or agent the verified co
 ## Save one authoritative brief
 
 - Honor an explicit destination. Otherwise keep a local HTML bundle, or update the task page when one is already published. Publish a new page to the document destination your workspace instructions name only when the person asks to keep or share it; when the next agent can't read this machine's files, ask them. Retain its ID for subsequent updates.
-- When the handoff lands in a published page and the `session-trace` skill is installed, attach this session's trace to it.
+- When the handoff lands in a published page and the `session-trace` skill is installed, build this session's trace locally. Upload it to that page only as `session-trace` allows, never because the page is published.
 - Make essential text directly readable to both humans and agents. Link existing artifacts and retain one authoritative brief.
 - For cross-device delivery, prefer a public-safe share from that destination when public sharing is authorized by the request or an established user preference. Otherwise use an appropriately restricted destination or ask before publishing.
 - Inspect the full shared content for its intended audience. Use access-controlled GitHub when the brief requires private source or sensitive context. Return the verified share URL supplied by the service.

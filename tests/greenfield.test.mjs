@@ -508,7 +508,10 @@ test('workers raise numbered needs_you blocks, standalone workers ask in the sam
  for(const profile of ['planner:claude','planner:codex','implementer:claude','implementer:codex'])assert.ok(resolveProfile(root,profile).nodes.main.instructions.includes('## Questions for the person'),profile);
  instructionsIncludeAll(COORDINATORS,['numbered `needs_you` blocks','labelled with its role and feature and with its files','send it to the asking worker only, unless the host already delivered it']);
  includesAll(IMPLEMENTERS,['goes in that status file as a `needs_you` block; run by hand, ask the person directly in the same shape']);
- includesAll(['instructions/planner-identity.md'],['Raise each question for the person as a `needs_you`','record each `answer:` or `recorded:` line\'s D-n']);
+ // The host delivers an answer once, with no D-n: the orchestrator keeps the D-n and the worker goes on with the Q-n.
+ includesAll(['instructions/worker-rules.md'],['the orchestrator owns the D-n in its own log and sends you nothing more: record the answer where your skill says, citing the Q-n, clear `needs_you`, set `running` and continue.']);
+ includesAll(['skills/orchestrate-sessions/references/relay.md'],['record the D-n with its Q-n and send nothing more. You own that D-n; the worker continues and cites the Q-n.']);
+ includesAll(['instructions/planner-identity.md'],['Raise each question for the person as a `needs_you`','record each `answer:` or `recorded:` line\'s D-n in the bundle\'s decision log, or its Q-n when the host delivered the answer without a D-n']);
  includesAll(['skills/orchestrate-sessions/SKILL.md'],['[references/relay.md](references/relay.md)','`[Needs you · <role> · <feature>]`','to the asking worker only']);
  includesAll(['skills/orchestrate-sessions/references/relay.md'],['newest blocking question first','open them without asking','the host typed the answer into the worker\'s tab or session itself','Recorded as D-n.` Nobody else gets it','even when you can answer it yourself','Q-n stays open and nothing is recorded','(raised as Q-3)','Never relay it while the host still holds it','`recorded: Q-n → <answer>. Recorded as D-n.`','in any state other than blocked on two checks at least a minute apart','never put the same question to the person a second way: relay that one with the host\'s relay command']);
  // A status file written before 0.0.65 says `notify` for a worker-owned block; a resumed orchestrator keeps it worker-owned, pending or answered.
@@ -629,7 +632,7 @@ test('the status page is rendered to a fixed place, shows where the host puts it
 
 test('the Session artifact has one home in the destination\'s sessions folder, reaches both orchestrators and names no product, and stays local until the person asks (P-2)',()=>{
  const skill=orchestration();
- for(const rule of ['in the Session\'s folder in the document destination','Use the Session folder rule the workspace instructions give','When they give none, use `sessions/<host Session name>`, for example `sessions/Agent Farm`','if that folder already holds another Session\'s status page, use `sessions/<host Session name> · <short id>`','`sessions/Agent Farm · 55e40e55`','the first 8 hexadecimal characters of the UUID in the host\'s stable Session id','never from the UI selection','Settle the Session folder before the first dispatch, record it in the ledger, and pass that exact folder to every worker','plus the first 8 characters of an id you generate once and record in the ledger','update that same artifact on every later publish for the life of the Session','published under an older name, keep updating it at its URL and create no second one','Opening the Session artifact shows the status page first','Never ask the person to set up a document service'])assert.ok(skill.includes(rule),rule);
+ for(const rule of ['in the Session\'s folder in the document destination','Use the Session folder rule the workspace instructions give','When they give none, use `sessions/<host Session name>`, for example `sessions/Agent Farm`','if that folder already holds another Session\'s status page, use `sessions/<host Session name> · <short id>`','`sessions/Agent Farm · 55e40e55`','the first 8 hexadecimal characters of the UUID in the host\'s stable Session id','never from the UI selection','Settle the Session folder before the first dispatch, record it in the ledger, and pass that exact folder to every worker','plus the first 8 characters of an id you generate once and record in the ledger','update that same artifact on every later publish for the life of the Session','published under an older name, keep updating it at its URL and create no second one','When the status page is one of the named pages, opening the Session artifact shows it first','Never ask the person to set up a document service'])assert.ok(skill.includes(rule),rule);
  assert.ok(!skill.includes('The workspace instructions supply only the organization or folder root'),'the folder-root sentence is gone');
  for(const rule of ['Finished pages live in the Session folder, on this machine. Publish one elsewhere only when the person asks to keep or share it','The local files are the working copy','It never covers a share'])assert.ok(skill.includes(rule),rule);
  for(const file of ['skills/orchestrate-sessions/SKILL.md','skills/orchestrate-sessions/references/ledger.md','README.md'])assert.ok(!flatText(file).includes('<first 8 characters of the'),`${file}: the old folder rule`);
@@ -842,7 +845,7 @@ test('greenfield 0.0.49 renders the status page from the first working turn, re-
 });
 
 test('greenfield 0.0.50 names the exact wrap-up steps: the orchestrator exports workers by launch, reviews are checked through the PR comments endpoint, and PR images roll to the next pr-assets release (setup-fixes P4, Q-90, Q-93)',()=>{
- assert.ok(flatText('skills/orchestrate-sessions/SKILL.md').includes('`agent-farm telemetry export --bundle <item bundle> --launch <id> --require-finished`, then republish the bundle if it was published. Workers never export their own.'));
+ assert.ok(flatText('skills/orchestrate-sessions/SKILL.md').includes('`agent-farm telemetry export --bundle <item bundle> --launch <id> --require-finished`, then update the published copy if the person asked for the whole bundle. Workers never export their own.'));
  const bundle=flatText('skills/page/references/bundle.md');
  for(const rule of ['never write it by hand','workers do not export their own'])assert.ok(bundle.includes(rule),rule);
  assert.ok(flatText('skills/review/SKILL.md').includes('`gh api repos/<owner>/<repo>/pulls/<n>/comments --paginate`, filtered by `pull_request_review_id`'));
@@ -1057,16 +1060,23 @@ test('every agent that does the work gets the worker rules after the standing ru
 test('no Greenfield file tells an agent to publish a page when the person did not ask',()=>{
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
  const asked=/\basks?\b|asked|on request|requested|authori[sz]e|names, else|when the person named/i;
+ const limited=/\bnamed\b|person asked for|they asked for|only when the person asks|\b(never|not|no)\b[^,;]{0,30}\b(publish|upload)/i;
+ const folderUpload=sentence=>/\b(re)?(publish|upload)(es)?\b[^;]{0,80}(`items\/`|`session\/`|\b(whole|every|all) (folder|directory|bundle|item pages?|pages)\b|\bthe bundle\b)|\bget(s)? a short stub hub|\battach this session's trace to it\b/i.test(sentence);
+ // The lines this rule was written for.
+ for(const old of ['When the person asked to publish the pages, publish `index.html` and `items/` together with their relative links, never instead of the local file.','Each other destination gets a short stub hub listing its own items, with a link back to the canonical map.','then republish the bundle if it was published.'])assert.ok(folderUpload(old)&&!limited.test(old),old);
  const loose=[];
  for(const folder of ['agents','instructions','skills'])for(const file of walk(path.join(root,folder))){
-  // publishing.md is read only once the person asks: its first paragraph says so.
-  if(!file.endsWith('.md')||file.endsWith('publishing.md'))continue;
+  if(!file.endsWith('.md'))continue;
   for(const block of fs.readFileSync(file,'utf8').split(/\n\s*\n|\n(?=\s*(?:[-|]|\d+\.) )/)){
    const text=block.replace(/\s+/g,' ');
    if(/\b(publish|save|store|keep|put|upload|host|sync)\w*\b[^.]{0,120}\bdocument destination|\bdocument destination\b[^.;]{0,60}\b(publish|save|store|sync|upload)|publish(ed)? (it|them|the bundle|pages|research outputs) to\b/i.test(text)&&!asked.test(text))loose.push(`${path.relative(root,file)}: ${text.slice(0,160)}`);
+   // Asking for one page is not asking for its folder: a sentence that uploads a folder, a bundle or a hub limits it to what was asked for.
+   for(const sentence of text.split(/(?<=[.:;]\*{0,2}) (?=[A-Z*`])/))if(folderUpload(sentence)&&!limited.test(sentence))loose.push(`${path.relative(root,file)}: ${sentence.slice(0,200)}`);
   }
  }
  assert.deepEqual(loose,[]);
  assert.ok(flatText('skills/orchestrate-sessions/references/publishing.md').includes('Read this only when the person asks to keep or share the Session\'s pages'));
+ includesAll(['skills/orchestrate-sessions/references/publishing.md'],['Only the pages the person named, and later updates of those same pages','never upload the whole `session/` folder or a whole bundle unless the person asked for all of it','publish no status page, item page or hub for it','only when the person asked for pages there']);
+ includesAll(['instructions/standing-rules.md','skills/page/references/bundle.md'],['Upload only the pages']);
  for(const file of ['instructions/standing-rules.md','instructions/coordination.md','skills/page/references/bundle.md','skills/orchestrate-sessions/SKILL.md','skills/prepare-pr/SKILL.md'])assert.match(flatText(file),/only when the person asks to keep or share it/,file);
 });

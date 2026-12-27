@@ -44,7 +44,7 @@ When the host has its own question mechanism, put the round through it as its in
 
 ## Back to the worker
 
-- **Already delivered.** When the host typed the answer into the worker's tab or session itself, record the D-n and send the answer no second time.
+- **Already delivered.** When the host typed the answer into the worker's tab or session itself, record the D-n with its Q-n and send nothing more. You own that D-n; the worker continues and cites the Q-n.
 - **An answer.** Record each question's answer as the next D-n in that work's decision log (the bundle's, with `interview`), or in the map's Decisions log when the work has no bundle. Send one line to the asking worker only: `answer: Q-n → <the answer, quoted exactly when it is free text>. Recorded as D-n.` Nobody else gets it; a decision that changes other running work goes out as an addendum.
 - **A question back.** Send `clarify: Q-n → <the person's question>` to the asking worker, even when you can answer it yourself from an approved source (then add your answer and its source after it, and show the person the same), so the worker adds it to `why`. Q-n stays open and nothing is recorded; relay its next report the same way.
 - **A clash.** Q-n are unique per Session. When a worker's id is already used in the map, relay it under the next free Q-n and answer `answer: Q-9 (raised as Q-3) → …`.
