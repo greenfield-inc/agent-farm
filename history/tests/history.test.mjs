@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -14,26 +15,27 @@ import {createApp} from '../dist/history/src/app.js';
 import {github} from '../dist/registry/src/github.js';
 import {localStore} from '../dist/registry/src/store.js';
 import {fakeGitHub} from '../../registry/dev/fake-github.mjs';
+import {database} from '../dist/registry/src/database.js';
 import {startPostgres} from '../../registry/tests/postgres.mjs';
 
 const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(execFile);
 const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-history-'))),stored=path.join(base,'files');
 // Acme: Maya (member), Omar (member), Ada (admin). Globex: Gus (admin). Nobody is in both.
 const maya=[101,'maya-example'],omar=[102,'omar-example'],ada=[103,'ada-example'],gus=[104,'gus-example'];
-let db,sendingDb,postgres,service,hub,hubUrl,url,env;
+let db,sendingDb,searchDb,postgres,service,hub,hubUrl,url,env;
 const admin=(...args)=>execute(process.execPath,[here('../dist/history/src/admin.js'),...args.map(String)],{env});
 const listen=server=>new Promise(resolve=>server.listen(0,'127.0.0.1',()=>resolve(`http://127.0.0.1:${server.address().port}`)));
 const storedFiles=()=>fs.existsSync(stored)?fs.readdirSync(stored,{recursive:true,withFileTypes:true}).filter(item=>item.isFile()).length:0;
 const close=()=>{service?.close();service?.closeAllConnections();};
-async function serve(more={}){close();service=http.createServer(createApp({db,sendingDb,files:localStore(stored),github:github('client-id','',hubUrl),...more}));url=await listen(service);}
+async function serve(more={}){close();service=http.createServer(createApp({db,sendingDb,searchDb,files:localStore(stored),github:github('client-id','',hubUrl),...more}));url=await listen(service);}
 
 before(async()=>{
  const {address,stop}=await startPostgres(base,'history');postgres=stop;env={PATH:process.env.PATH,HOME:base,DATABASE_URL:address};
- await admin('setup');[db,sendingDb]=[0,1].map(()=>new pg.Pool({connectionString:address}).on('error',()=>{}));hub=fakeGitHub();hubUrl=await listen(hub.server);
+ await admin('setup');process.env.DATABASE_URL=address;[db,sendingDb,searchDb]=[8,8,3].map(max=>database(max));hub=fakeGitHub();hubUrl=await listen(hub.server);
 });
-after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
+after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();await searchDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
- await db.query('TRUNCATE people, organizations CASCADE');fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
+ await db.query('TRUNCATE people, organizations CASCADE');await db.query(`INSERT INTO organizations (key, name) VALUES ('acme', 'Acme Shop'), ('globex', 'Globex')`);fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
  for(const args of [['add-member','acme',...maya],['add-member','acme',...omar],['add-admin','acme',...ada],['add-admin','globex',...gus]])await admin(...args);
  await serve();
 });
@@ -125,7 +127,7 @@ test('only members with two-factor on sign in; removing a member and ending sign
  assert.equal((await signIn([999,'stranger-example'])).status,403);assert.equal((await signIn(maya,false)).status,403);
  hub.state.answer={error:'authorization_pending'};assert.equal((await signIn(maya)).status,202);hub.state.answer=undefined;
  const mine=await as(maya),his=await as(omar),phone=await as(omar);await send(his);
- assert.deepEqual((await mine('GET','me')).value.organizations,[{name:'acme',admin:false}]);
+ assert.deepEqual((await mine('GET','me')).value.organizations,[{key:'acme',name:'Acme Shop',admin:false}]);
  assert.ok(!JSON.stringify((await db.query('SELECT * FROM sign_ins')).rows).includes('afh_'));
  assert.equal((await mine('PUT',S,facts())).status,403,'a member reads, but adds nothing to someone else\'s Session');
  assert.equal((await mine('POST',`${S}/conversations/lead/messages`,{from:2,messages:say('x')})).status,403);
@@ -136,10 +138,51 @@ test('only members with two-factor on sign in; removing a member and ending sign
  for(const [method,route] of [['GET',S],['DELETE',S],['GET','organizations/acme/sessions'],['PUT',S]])assert.equal((await back(method,route,method==='PUT'?facts():undefined)).status,404);
  assert.equal((await signIn(omar)).status,403);assert.equal((await mine('GET',S)).status,200,'the organization keeps the Session');
  // A sign-in is extended by use, ends without it, and ends on signing out.
- const days=async()=>Math.round(((await db.query('SELECT expires_at FROM sign_ins WHERE person = $1',[maya[0]])).rows[0].expires_at-Date.now())/86_400_000);
+ const days=async()=>Math.round(((await db.query('SELECT s.expires_at FROM sign_ins s JOIN accounts a ON a.person = s.person WHERE a.id = $1',[maya[0]])).rows[0].expires_at-Date.now())/86_400_000);
  await db.query(`UPDATE sign_ins SET expires_at = now() + interval '2 days'`);await mine('GET','me');assert.equal(await days(),30);
  await db.query(`UPDATE sign_ins SET expires_at = now() - interval '1 second'`);assert.equal((await mine('GET','me')).status,401);
+ // However much it is used, it ends 90 days after it began.
+ await db.query(`UPDATE sign_ins SET expires_at = now() + interval '1 day', started_at = now() - interval '75 days'`);await mine('GET','me');assert.equal(await days(),15);await mine('GET','me');assert.equal(await days(),15);
  const again=await as(maya);await again('POST','sign-out');assert.equal((await again('GET','me')).status,401);
+});
+
+test('a person and an organization keep their ids whatever they are called',async()=>{
+ const run=async(...args)=>(await admin(...args)).stdout.trim(),key=await run('add-organization','Lighthouse & Co'),keeper=[105,'keeper-example'];assert.match(key,/^[a-z][a-z0-9-]{0,63}$/);
+ await run('add-member',key,...keeper);await run('add-admin','acme',...keeper);const mine=await as(keeper),session=`organizations/${key}/sessions/pay`;await send(mine,session);
+ const {id,...me}=(await mine('GET','me')).value;assert.match(id,/^[0-9a-f-]{36}$/);
+ assert.deepEqual(me,{login:'keeper-example',name:null,organizations:[{key:'acme',name:'Acme Shop',admin:true},{key,name:'Lighthouse & Co',admin:false}]});
+ // A new display name, and a login renamed at GitHub.
+ await run('rename-organization',key,'Harbour');const renamed=await as([105,'renamed-example']);
+ assert.deepEqual((await renamed('GET','me')).value,{id,login:'renamed-example',name:null,organizations:[{key:'acme',name:'Acme Shop',admin:true},{key,name:'Harbour',admin:false}]});
+ const owner={id,login:'renamed-example',name:null};
+ for(const shown of [(await renamed('GET',session)).value,(await renamed('GET',`organizations/${key}/sessions`)).value.sessions[0],(await search(renamed,'charged twice',{},key)).results[0].session])assert.deepEqual(shown.owner,owner);
+ assert.equal((await renamed('PUT',session,facts())).status,200,'still theirs');
+ // Someone else who takes the old login is someone else.
+ assert.equal((await signIn([106,'keeper-example'])).status,403);
+ const {organizations,people}=JSON.parse(await run('list'));assert.deepEqual(organizations.map(item=>item.name),['Acme Shop','Globex','Harbour']);
+ assert.deepEqual(people.find(item=>item.id===id),{...owner,github_id:'105',organizations:[{key:'acme',admin:true},{key,admin:false}].sort((a,b)=>a.key<b.key?-1:1)});
+ for(const args of [['add-member','nowhere',...keeper],['rename-organization','nowhere','X'],['rename-organization',key,' '],['add-organization',''],['remove-member','globex',105]])await assert.rejects(admin(...args),args.join(' '));
+});
+
+test('when memberships can not be read the answer is 503, never a no, and sending goes on afterwards',async()=>{
+ const mine=await as(maya);await send(mine);const lead=`${S}/conversations/lead/messages`,late={from:2,messages:say('Late.')},slow=await slowly(maya,'POST',lead,late),log=console.error;console.error=()=>{};
+ await db.query('ALTER TABLE members RENAME TO away');
+ try{
+  const refused=[await signIn(maya),await signIn([999,'stranger-example'])];assert.equal(refused.pop().status,403,'nobody the service knows');
+  for(const [method,route,body] of [['GET','me'],['GET',S],['PUT',S,facts()],['POST',lead,late],['DELETE',S],['POST','organizations/acme/search',{q:'x'}],['GET','organizations/nowhere/sessions']])refused.push(await mine(method,route,body));
+  for(const answer of refused){assert.equal(answer.status,503);assert.ok(Number(answer.headers.get('retry-after'))>0);}
+  assert.equal((await slow.finish()).status,503,'also when only the check after the body fails');
+ }finally{await db.query('ALTER TABLE away RENAME TO members');console.error=log;}
+ assert.equal((await mine('GET',lead)).value.next,2);assert.deepEqual((await mine('POST',lead,late)).value,{next:3});
+});
+
+test('sign-ins, refusals, deletions and member changes are logged, by ids only',async()=>{
+ const lines=[],log=console.log;console.log=line=>lines.push(line);
+ try{await signIn([999,'stranger-example']);await signIn(maya,false);hub.state.answer={error:'access_denied'};await signIn(maya);hub.state.answer=undefined;const mine=await as(maya);await send(mine);await (await as(ada))('DELETE',S);}finally{console.log=log;}
+ const ids=Object.fromEntries((await db.query('SELECT login, id FROM people')).rows.map(({login,id})=>[login.split('-')[0],id]));
+ assert.deepEqual(lines.map(line=>JSON.parse(line)),[{event:'sign-in refused',reason:'not a member',github_id:'999'},{event:'sign-in refused',reason:'two-factor is off',person:ids.maya},{event:'sign-in refused',reason:'by GitHub'},{event:'signed in',person:ids.maya},{event:'signed in',person:ids.ada},{event:'Session deleted',organization:'acme',session:'pay',owner:ids.maya,person:ids.ada}]);
+ const changes=[];for(const args of [['add-admin','acme',...omar],['remove-member','acme',omar[0]],['end-sign-ins',ada[0]]])changes.push(JSON.parse((await admin(...args)).stderr));
+ assert.deepEqual(changes,[{event:'member set',organization:'acme',person:ids.omar,admin:true},{event:'member removed',organization:'acme',person:ids.omar},{event:'sign-ins ended',person:ids.ada}]);
 });
 
 test('sending again, after a break or from two places makes no duplicates and no gaps',async()=>{
@@ -182,6 +225,22 @@ test('search finds words, phrases, file names and Session names, page by page',a
   const seen=[];let before=null;do{const [ids,next]=await page(before);seen.push(...ids);before=next;}while(before);
   assert.deepEqual(seen.filter(id=>id!=='pay'),['day-5','day-4','day-3','day-2','day-1']);
  }
+});
+
+test('a match anywhere in a long text is shown, and searches wait only for each other',async()=>{
+ const mine=await as(maya),lead=`${S}/conversations/lead/messages`,filler=Array.from({length:9000},(_,index)=>index.toString(36).padStart(4,'z')).join(' ');await send(mine);
+ // The word at the end, words far apart, a longer word many times before the one asked for, a word whose letters change, and two matching bytes to a letter.
+ const texts=[`${filler} Then the lighthouse failed.`,`${filler} pelican ${filler} heron`,`${'walruses concatenate '.repeat(2000)} one cat sat`,`${filler} the fire was dying`,`${'é漢 '.repeat(20_000)} umbrella`,`${'payment not failed '.repeat(120)} then payment failed`];
+ assert.equal((await mine('POST',lead,{from:2,messages:say(...texts)})).status,200);
+ for(const [q,number,shown] of [['"lighthouse failed"',2,/^(lighthouse|failed)$/],['pelican heron',3,/^(pelican|heron)$/],['pelican or heron',3,/^(pelican|heron)$/],['cat',4,/^cat$/],['dying',5,/^dying$/],['umbrella',6,/^umbrella$/],['"payment failed"',7,/^(payment|failed)$/]]){
+  const [match]=(await search(mine,q)).results[0].matches;assert.equal(match.number,number,q);assert.ok(match.marks.length>0&&match.snippet.length<400,q);for(const [start,end] of match.marks)assert.match(match.snippet.slice(start,end),shown,q);
+  assert.ok(texts[number-2].includes(match.snippet.trim()),'the original text');
+ }
+ // Every search connection is taken.
+ const taken=await Promise.all([1,2,3].map(()=>searchDb.connect())),waiting=Array.from({length:12},()=>search(mine,'cat'));
+ try{for(const [method,route,body] of [['GET','me'],['GET','organizations/acme/sessions'],['PUT',S,facts()]])assert.equal((await within(mine(method,route,body),2000)).status,200,route);}
+ finally{for(const client of taken)client.release();}
+ assert.ok((await Promise.all(waiting)).every(({results})=>results.length===1));
 });
 
 test('sizes and rates are limited, and bad input is refused',async()=>{
@@ -232,6 +291,35 @@ test('access is checked when the body has arrived',async()=>{
  await admin('remove-member','acme',maya[0]);for(const item of opened)assert.equal((await item.finish()).status,404);
  const {value}=await (await as(ada))('GET',S);assert.equal(value.conversations.find(item=>item.id==='lead').next,2);assert.equal(value.records[0].next,8);assert.equal(value.files.length,1);
  assert.equal((await db.query('SELECT 1 FROM sessions')).rowCount,1);
+});
+
+test('setup makes a role that can do what the service does, and no more',async()=>{
+ await db.query('CREATE DATABASE smaller_dev');const at=name=>{const url=new URL(env.DATABASE_URL);url.pathname='/smaller_dev';if(name)url.username=name;return url.href;},run=(...args)=>execute(process.execPath,[here('../dist/history/src/admin.js'),...args],{env:{...env,DATABASE_URL:at()}});
+ const name='shop-history@example';await run('setup',name);const key=(await run('add-organization','Acme Shop')).stdout.trim();await run('add-admin',key,...maya.map(String));
+ const small=new pg.Pool({connectionString:at(encodeURIComponent(name)),max:4});
+ try{
+  await serve({db:small,sendingDb:small,searchDb:small});const mine=await as(maya),session=`organizations/${key}/sessions/pay`;await send(mine,session);await send(mine,session);
+  assert.equal((await search(mine,'charged twice',{},key)).results.length,1);
+  for(const [method,route,body] of [['GET','me'],['GET',session],['GET',`organizations/${key}/sessions`],['GET',`${session}/conversations/lead/messages`],['PUT',`${session}/files`,Buffer.from('new')],['DELETE',session],['PUT',session,facts({again:true})],['POST','sign-out']])assert.equal((await mine(method,route,body,method==='PUT'&&route.endsWith('files')?{'file-name':'a'}:undefined)).status,200,`${method} ${route}`);
+  for(const text of ['INSERT INTO members SELECT key, id, true FROM organizations, people',`INSERT INTO organizations (name) VALUES ('x')`,'UPDATE accounts SET person = person','UPDATE people SET id = id','DELETE FROM people','DROP TABLE messages','CREATE ROLE other'])await assert.rejects(small.query(text),/permission denied|must be owner/,text);
+ }finally{await small.end();await serve();}
+ // Nothing is left of a setup that fails.
+ await assert.rejects(run('setup'),/already exists/);
+});
+
+test('a database that is slow or silent gets an answer of 503, and what waited gives its place back',async()=>{
+ const mine=await as(maya);await send(mine);const log=console.error;console.error=()=>{};
+ // A database that takes connections and says nothing.
+ const silent=net.createServer(socket=>socket.on('error',()=>{})),port=await new Promise(resolve=>silent.listen(0,'127.0.0.1',()=>resolve(silent.address().port))),address=process.env.DATABASE_URL;
+ process.env.DATABASE_URL=`postgres://history@127.0.0.1:${port}/x`;const dead=database(1);process.env.DATABASE_URL=address;assert.deepEqual([dead.options.connectionTimeoutMillis,dead.options.statement_timeout,dead.options.query_timeout,dead.options.keepAlive],[10_000,15_000,20_000,true]);
+ const quick=new pg.Pool({connectionString:address,max:1,connectionTimeoutMillis:200,statement_timeout:300}),holder=await db.connect();
+ try{
+  dead.options.connectionTimeoutMillis=200;const none=http.createServer(createApp({db:dead,sendingDb:dead,searchDb:dead,files:localStore(stored),github:github('client-id','',hubUrl)})),at=await listen(none);
+  const answer=await fetch(`${at}/v1/me`,{headers:{authorization:'Bearer x'}});assert.equal(answer.status,503);assert.ok(Number(answer.headers.get('retry-after'))>0);none.close();none.closeAllConnections();
+  await holder.query('BEGIN');await holder.query('SELECT 1 FROM sessions FOR UPDATE');await serve({sendingDb:quick});
+  assert.deepEqual((await Promise.all([mine('PUT',S,facts()),mine('PUT',S,facts())])).map(item=>item.status),[503,503]);
+  await holder.query('ROLLBACK');assert.equal((await mine('PUT',S,facts())).status,200);
+ }finally{console.error=log;holder.release();silent.close();await quick.end();}
 });
 
 test('a body has a time limit, signed in or not',async()=>{

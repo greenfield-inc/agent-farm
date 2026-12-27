@@ -7,11 +7,11 @@ import http from 'node:http';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {nativeCommand,type LaunchMetadata,type Manifest} from './runtime.js';
+import {nativeCommand,type Harness,type LaunchMetadata,type Manifest} from './runtime.js';
 import {telemetryProject} from './telemetry-query.js';
 import {exportTelemetry} from './telemetry-export.js';
 
-interface Descriptor {directory:string;bundle:string;route:string;harness:'claude'|'codex';launch:LaunchMetadata;captureContent?:boolean;
+interface Descriptor {directory:string;bundle:string;route:string;harness:Harness;launch:LaunchMetadata;captureContent?:boolean;isolatedDb?:boolean;
   /** The `agent-farm run` launch ID. */
   launchId?:string;
   /** profile or agent, the parent's launch ID and ref (--parent or an inherited token), and the link it used. */
@@ -27,17 +27,19 @@ const hidden='[REDACTED]';
 /** Preserve useful flags and paths, never generated instructions or free text prompts. */
 export function redactArgs(argv:string[]):string[] {
   const result:string[]=[];
-  const visible=new Set(['--model','--effort','--cd','--plugin-dir','--mcp-config','--output-format','--resume','--max-turns','--max-budget-usd']);
-  const switches=new Set(['exec','resume','--yolo','--json','--print','-p','--verbose','--skip-git-repo-check','--dangerously-skip-permissions','--strict-mcp-config']);
+  const visible=new Set(['--model','--effort','--variant','--cd','--plugin-dir','--mcp-config','--output-format','--resume','--conversation','--session','--max-turns','--max-budget-usd']);
+  const switches=new Set(['exec','run','resume','--yolo','--auto','--pure','--json','--print','-p','--prompt-interactive','--verbose','--skip-git-repo-check','--dangerously-skip-permissions','--strict-mcp-config']);
+  const promptValues=new Set(['--prompt','--print','-p','--prompt-interactive','-i']);
   for(let i=0;i<argv.length;i++) {
     const arg=argv[i]!;
     if(arg==='--') {result.push('--',...argv.slice(i+1).map(()=>hidden));break;}
     if(arg==='-c'||arg==='--config') {result.push(arg,hidden);i++;continue;}
+    if(promptValues.has(arg)) {result.push(arg,hidden);i++;continue;}
     if(arg.startsWith('-')) {
       const equal=arg.indexOf('=');
-      if(equal>=0) {const key=arg.slice(0,equal);result.push(key+'='+(visible.has(key)&&!sensitive.test(key)&&!content.test(key)?arg.slice(equal+1):hidden));continue;}
+      if(equal>=0) {const key=arg.slice(0,equal);result.push(key+'='+(visible.has(key)&&!promptValues.has(key)&&!sensitive.test(key)&&!content.test(key)?arg.slice(equal+1):hidden));continue;}
       result.push(arg);
-      if(!switches.has(arg) && argv[i+1]!==undefined && !argv[i+1]!.startsWith('-')) result.push(visible.has(arg)?argv[++i]!: (i++,hidden));
+      if(!switches.has(arg) && argv[i+1]!==undefined && !argv[i+1]!.startsWith('-')) result.push(visible.has(arg)?argv[++i]!:(i++,hidden));
     } else result.push(switches.has(arg)?arg:hidden);
   }
   return result;
@@ -163,7 +165,7 @@ export function harnessTelemetry(harness:Descriptor['harness'],argv:string[],env
     for(const key of ['OTEL_LOG_USER_PROMPTS','OTEL_LOG_ASSISTANT_RESPONSES','OTEL_LOG_TOOL_DETAILS','OTEL_LOG_TOOL_CONTENT','OTEL_LOG_RAW_API_BODIES'])env[key]=captureContent?'1':'0';
     if(captureContent)env.CLAUDE_CODE_OTEL_CONTENT_MAX_LENGTH='262144';
     delete env.BETA_TRACING_ENDPOINT;
-  } else {
+  } else if(harness==='codex') {
     const config=['-c',`otel.log_user_prompt=${captureContent}`];
     for(const [key,signal] of [['exporter','logs'],['trace_exporter','traces'],['metrics_exporter','metrics']])config.push('-c',`otel.${key}={ otlp-http = { endpoint = ${JSON.stringify(session.endpoint+'/v1/'+signal)}, protocol = "json" } }`);
     if(codexShim) {
@@ -184,6 +186,8 @@ async function supervise(descriptor:Descriptor,argv:string[]) {
   catch {console.error('agent-farm: local telemetry unavailable; continuing session');}
   const artifactSession=process.env.AGENT_FARM_ARTIFACT_SESSION_ID??session?.id;
   if(session&&process.env.AGENT_FARM_ARTIFACT_BUNDLE&&artifactSession)env.AGENT_FARM_ARTIFACT_SESSION_ID=artifactSession;
+  // Keep the local session record without forwarding identity to a standalone worker.
+  if(descriptor.isolatedDb)for(const key of ['AGENT_FARM_SESSION_ID','AGENT_FARM_TRACEPARENT','AGENT_FARM_TELEMETRY_STORE','TRACEPARENT'])delete env[key];
   const [file,...args]=nativeCommand(argv,env);
   const child=spawn(file!,args,{cwd:JSON.parse(fs.readFileSync(path.join(descriptor.bundle,'manifest.json'),'utf8')).directory,env,stdio:'inherit'});
   const handlers=new Map<NodeJS.Signals,()=>void>();

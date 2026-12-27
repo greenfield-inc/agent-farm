@@ -1,11 +1,19 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
-import {TelemetryStore,type QueryOptions} from './telemetry-query.js';
+import {TelemetryStore,uuid,type QueryOptions} from './telemetry-query.js';
 
 type Options={bundle:string;sessionIds?:string[];launchIds?:string[];includeContent?:boolean;requireFinished?:boolean};
-/** True for a telemetry record this exporter wrote; anything else in that key was written by hand. */
-const ours=(value:any)=>!!value&&typeof value==='object'&&value.version===1&&Array.isArray(value.session_ids)&&value.session_ids.every((id:unknown)=>typeof id==='string');
+function previousExport(value:any){
+  if(!value||typeof value!=='object'||!('version' in value))return;
+  const sessions=(ids:unknown)=>Array.isArray(ids)&&ids.length>0&&ids.length<=500&&ids.every(id=>typeof id==='string'&&uuid.test(id));
+  if(value.version!==1||!sessions(value.session_ids)||
+    (value.exported_session_ids!==undefined&&(!sessions(value.exported_session_ids)||!value.session_ids.every((id:string)=>value.exported_session_ids.includes(id))))||
+    (value.launch_ids!==undefined&&(!Array.isArray(value.launch_ids)||!value.launch_ids.every((id:unknown)=>typeof id==='string'&&id.trim())))||
+    (value.directory!==undefined&&value.directory!=='evidence/telemetry')||
+    (value.complete!==undefined&&typeof value.complete!=='boolean'))throw Error('Invalid or unsupported bundle telemetry metadata');
+  return value as {session_ids:string[];launch_ids?:string[]};
+}
 function regular(file:string){const s=fs.lstatSync(file);if(!s.isFile()||s.isSymbolicLink()||s.size>1024*1024)throw Error('Expected a regular bundle manifest, at most 1 MiB');}
 function directory(parent:string,name:string){const result=path.join(parent,name);try{fs.mkdirSync(result,{mode:0o700});}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}const s=fs.lstatSync(result);if(!s.isDirectory()||s.isSymbolicLink())throw Error('Artifact directories must not be symlinks');return result;}
 function write(file:string,data:string|Buffer){if(fs.existsSync(file)&&(!fs.lstatSync(file).isFile()||fs.lstatSync(file).isSymbolicLink()))throw Error('Artifact files must not be symlinks');const temp=file+'.'+randomUUID()+'.tmp';try{fs.writeFileSync(temp,data,{flag:'wx',mode:0o600});fs.renameSync(temp,file);}finally{if(fs.existsSync(temp))fs.unlinkSync(temp);}}
@@ -20,7 +28,7 @@ export function exportTelemetry(storeOptions:QueryOptions,options:Options){
     const original=fs.readFileSync(manifestFile,'utf8'),manifest=JSON.parse(original);
     if(!manifest||typeof manifest!=='object'||Array.isArray(manifest))throw Error('Invalid bundle manifest');
     // A key the exporter didn't write (a path, or an object without version) is replaced, keeping every other field.
-    const previous=ours(manifest.telemetry)?manifest.telemetry:undefined;
+    const previous=previousExport(manifest.telemetry);
     const note=manifest.telemetry!==undefined&&!previous?'bundle.json had a telemetry key the exporter did not write; replaced it with the export record':undefined;
     const store=new TelemetryStore({...storeOptions,scope:'project'});
     const launched=(options.launchIds??[]).flatMap(id=>store.launchSessions(id));
@@ -32,12 +40,15 @@ export function exportTelemetry(storeOptions:QueryOptions,options:Options){
     const stale:string[]=[];
     for(const s of snapshots){const dir=directory(target,s.id);for(const name of ['traces.jsonl','logs.jsonl','metrics.jsonl'])if(!(name in s.files)&&fs.lstatSync(path.join(dir,name),{throwIfNoEntry:false}))stale.push(path.join(dir,name));for(const name of Object.keys(s.files)){const f=path.join(dir,name);if(fs.existsSync(f)&&(!fs.lstatSync(f).isFile()||fs.lstatSync(f).isSymbolicLink()))throw Error('Artifact files must not be symlinks');}}
     if(fs.readFileSync(manifestFile,'utf8')!==original)throw Error('Bundle manifest changed during export; retry');
-    const total=(pick:(s:typeof snapshots[number])=>Record<string,number>)=>{const sum:Record<string,number>={};for(const s of snapshots)for(const [k,n] of Object.entries(pick(s)))sum[k]=(sum[k]??0)+n;return Object.fromEntries(Object.entries(sum).sort());};
-    const launch_ids=[...new Set([...(Array.isArray(previous?.launch_ids)?previous.launch_ids:[]),...(options.launchIds??[])])];
+    const total=(pick:(s:typeof snapshots[number])=>Record<string,number>)=>{const sum:Record<string,number>=Object.create(null);for(const s of snapshots)for(const [k,n] of Object.entries(pick(s)))sum[k]=(sum[k]??0)+n;return Object.fromEntries(Object.entries(sum).sort());};
+    const launch_ids=[...new Set([...(previous?.launch_ids??[]),...(options.launchIds??[])])];
     const telemetry={version:1,session_ids:ids,...(launch_ids.length?{launch_ids}:{}),exported_session_ids:snapshots.map(s=>s.id),directory:'evidence/telemetry',exported_at:new Date().toISOString(),complete:snapshots.every(s=>s.finished),publication:'pending',
-      contents:'events',events:{kept:total(s=>s.events.kept),left_out:total(s=>s.events.left_out)},shortened_fields:snapshots.reduce((n,s)=>n+s.shortened_fields,0),traces_left_out_bytes:snapshots.reduce((n,s)=>n+s.traces_left_out_bytes,0)};
+      contents:'events',events:{kept:total(s=>s.events.kept),left_out:total(s=>s.events.left_out)},shortened_fields:snapshots.reduce((n,s)=>n+s.shortened_fields,0),traces_left_out_bytes:snapshots.reduce((n,s)=>n+s.traces_left_out_bytes,0),
+      delta_events_left_out:snapshots.reduce((n,s)=>n+s.delta_events_left_out,0),events_over_budget:snapshots.reduce((n,s)=>n+s.events_over_budget,0),
+      metrics_left_out_bytes:snapshots.reduce((n,s)=>n+s.metrics_left_out_bytes,0)};
     // A failed refresh must never leave an earlier "complete" claim over mixed files.
     const pending=JSON.stringify({...manifest,telemetry:{...telemetry,complete:false}},null,2)+'\n';
+    if(Buffer.byteLength(pending)>1024*1024)throw Error('Exported bundle manifest exceeds 1 MiB');
     write(manifestFile,pending);
     for(const s of snapshots){const dir=path.join(target,s.id);for(const [name,data] of Object.entries(s.files))write(path.join(dir,name),data);}
     for(const file of stale)fs.unlinkSync(file);

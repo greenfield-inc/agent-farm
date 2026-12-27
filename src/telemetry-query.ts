@@ -9,7 +9,7 @@ export interface QueryOptions {directory:string;projectDirectory:string;scope:Qu
   history?:{root:string;launch:string;only?:boolean}}
 type ObjectMap=Record<string,any>;
 const object=(v:unknown):v is ObjectMap=>!!v&&typeof v==='object'&&!Array.isArray(v);
-const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const maxSessions=5000,maxSignalBytes=32*1024*1024,maxRows=10000;
 /** Below Grain's content limits (50 MiB per file, 250 MiB per revision), so an exported bundle publishes as is. */
 export const exportLimits={file:48*1024*1024,total:200*1024*1024};
@@ -201,35 +201,72 @@ export class TelemetryStore {
     const scan=this.sessions({});if(scan.partial||scan.warnings.length)throw Error('Cannot safely enumerate descendants: '+scan.warnings.join(' '));
     let changed=true;while(changed){changed=false;for(const s of scan.sessions)if(s.parent_session_id&&selected.has(s.parent_session_id)&&!selected.has(s.id)){selected.add(s.id);changed=true;}}
     if(selected.size>500)throw Error('Export exceeds 500 sessions');
-    let bytes=0;
-    const add=(files:Record<string,Buffer>,name:string,data:Buffer)=>{
-      if(data.length>exportLimits.file||bytes+data.length>exportLimits.total)throw Error('Telemetry export exceeds byte limits');
-      files[name]=data;bytes+=data.length;
-    };
-    return [...selected].map(id=>{
+    let remaining=exportLimits.total;
+    const unknownKinds=new Set<string>();
+    const sessions=[...selected].map(id=>{
       const metadata=this.read(id);
-      if(metadata.attributes['agent_farm.capture_content']===true&&!includeContent)throw Error('Session '+id+' captured conversation content; explicitly use --include-content to export it');
-      if(requireFinished&&metadata.state!=='finished')throw Error('Session '+id+' has not finished');
-      const files:Record<string,Buffer>={},left_out:Record<string,number>={},kept:Record<string,number>={};let shortened=0,traces_bytes=0;
-      add(files,'session.json',Buffer.from(JSON.stringify(metadata,null,2)+'\n'));
-      const signal=(name:string,each:(line:string)=>string|undefined)=>{
+      const captured=metadata.attributes['agent_farm.capture_content'];
+      if(captured!==undefined&&typeof captured!=='boolean')throw Error('Invalid session capture flag');
+      if(captured&&!includeContent)throw Error('Session '+id+' captured conversation content; explicitly use --include-content to export it');
+      if(requireFinished&&metadata.state!=='finished')throw Error('Session '+id+' has not finished. Retry after exit or omit --require-finished for an incomplete snapshot.');
+      const data=Buffer.from(JSON.stringify(metadata,null,2)+'\n');
+      remaining-=data.length;
+      if(remaining<0||data.length>exportLimits.file)throw Error('Session metadata exceeds export byte limits');
+      return {id,finished:metadata.state==='finished',data};
+    });
+    return sessions.map(({id,finished,data},index)=>{
+      // Reserve every session header first. Later sessions can use any unused share.
+      let budget=Math.floor(remaining/(sessions.length-index));
+      const files:Record<string,Buffer>={'session.json':data};
+      const left_out:Record<string,number>=Object.create(null),kept:Record<string,number>={};
+      let shortened=0,traces_bytes=0,delta_events=0,over_budget=0,metrics_bytes=0;
+      const signal=(name:string,each:(line:string,append:(row:string)=>boolean)=>void)=>{
         let fd:number;try{fd=this.open(id,name);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e;}
-        try{const out:string[]=[];let size=0;for(const line of lines(fd)){const kept=each(line);if(kept===undefined)continue;out.push(kept);size+=Buffer.byteLength(kept)+1;if(size>exportLimits.file)throw Error('Telemetry export exceeds byte limits');}add(files,name,Buffer.from(out.map(l=>l+'\n').join('')));}
-        finally{fs.closeSync(fd);}
+        try{
+          const out:string[]=[];
+          let available=Math.min(exportLimits.file,budget);
+          const append=(row:string)=>{
+            const bytes=Buffer.byteLength(row)+1;
+            if(bytes>available)return false;
+            out.push(row+'\n');
+            available-=bytes;budget-=bytes;remaining-=bytes;
+            return true;
+          };
+          for(const line of lines(fd))each(line,append);
+          files[name]=Buffer.from(out.join(''));
+        }finally{fs.closeSync(fd);}
       };
       try{const fd=this.open(id,'traces.jsonl');traces_bytes=fs.fstatSync(fd).size;fs.closeSync(fd);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
-      signal('logs.jsonl',line=>{
+      signal('logs.jsonl',(line,append)=>{
+        const batch:string[]=[];let cuts=0;
         let payload:ObjectMap|undefined;try{payload=JSON.parse(line);}catch{/* counted below */}
         if(!object(payload)||!Array.isArray(payload.resourceLogs)){left_out.malformed=(left_out.malformed??0)+1;return;}
         const resources=payload.resourceLogs.filter(object).map((resource:ObjectMap)=>({...resource,scopeLogs:(Array.isArray(resource.scopeLogs)?resource.scopeLogs:[]).filter(object).map((scope:ObjectMap)=>({...scope,logRecords:(Array.isArray(scope.logRecords)?scope.logRecords:[]).filter((record:unknown)=>{
           const kind=eventKind(record,scope);
-          if(!object(record)||!exportedEvents.has(kind)){left_out[kind]=(left_out[kind]??0)+1;return false;}
-          kept[kind]=(kept[kind]??0)+1;shortened+=shorten(record);return true;
+          if(!object(record)||!exportedEvents.has(kind)){
+            // Keep unbounded scope names and event labels out of the bundle manifest.
+            if(unknownKinds.size<256&&kind.length<=128)unknownKinds.add(kind);
+            const label=unknownKinds.has(kind)?kind:'other';
+            left_out[label]=(left_out[label]??0)+1;return false;
+          }
+          const stream=kind==='codex.sse_event'?attrs(record.attributes)['event.kind']:undefined;
+          if(typeof stream==='string'&&/^response\..+\.delta$/.test(stream)){
+            delta_events++;left_out[kind]=(left_out[kind]??0)+1;return false;
+          }
+          batch.push(kind);cuts+=shorten(record);return true;
         })})).filter((scope:ObjectMap)=>scope.logRecords.length)})).filter((resource:ObjectMap)=>resource.scopeLogs.length);
-        return resources.length?JSON.stringify({...payload,resourceLogs:resources}):undefined;
+        if(!batch.length)return;
+        const row=JSON.stringify({...payload,resourceLogs:resources});
+        if(!append(row)){
+          for(const kind of batch)left_out[kind]=(left_out[kind]??0)+1;
+          over_budget+=batch.length;return;
+        }
+        for(const kind of batch)kept[kind]=(kept[kind]??0)+1;
+        shortened+=cuts;
       });
-      signal('metrics.jsonl',line=>line);
-      return {id,finished:metadata.state==='finished',files,events:{kept,left_out},shortened_fields:shortened,traces_left_out_bytes:traces_bytes};
+      signal('metrics.jsonl',(line,append)=>{if(!append(line))metrics_bytes+=Buffer.byteLength(line)+1;});
+      return {id,finished,files,events:{kept,left_out},shortened_fields:shortened,traces_left_out_bytes:traces_bytes,
+        delta_events_left_out:delta_events,events_over_budget:over_budget,metrics_left_out_bytes:metrics_bytes};
     });
   }
   private async rows(id:string,signal:'traces'|'logs',byteLimit=maxSignalBytes,rowLimit=maxRows){

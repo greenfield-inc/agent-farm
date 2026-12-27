@@ -132,6 +132,17 @@ test('usage.directory in host settings moves the ledger and is validated',()=>{
   assert.match(bad.stderr,/usage supports only directory/);
 });
 
+test('usage index retires finished agy and opencode lifecycle sessions without usage rows',()=>{
+  const f=fixture();
+  f.session('55555555-5555-4555-8555-555555555555','agy',[],'finished');
+  f.session('66666666-6666-4666-8666-666666666666','opencode',[],'finished');
+  f.session('77777777-7777-4777-8777-777777777777','opencode',[],'running');
+  const first=f.run('index','--directory',f.store);
+  assert.equal(first.added,0);assert.equal(first.telemetry.unreadable,0);assert.equal(first.telemetry.sessions,3);assert.equal(first.telemetry.unfinished,1);
+  const second=f.run('index','--directory',f.store);
+  assert.equal(second.telemetry.already_indexed,2);assert.equal(second.telemetry.unreadable,0);assert.equal(second.telemetry.sessions,1);assert.equal(second.telemetry.unfinished,1);
+});
+
 test('a lock left by a killed run does not block the next one',()=>{
   const f=fixture();
   const first=f.run('index','--directory',f.store),dead=spawnSync(process.execPath,['-e','']).pid;

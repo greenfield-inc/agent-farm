@@ -1,7 +1,7 @@
 ---
-harness: claude
+harness: codex
 model:
-  name: claude-opus-5-6
+  name: gpt-6.3-astra
   reasoning: high
 description: Challenge a brief and its options before the person picks. Argues for doing less. Review only.
 ---

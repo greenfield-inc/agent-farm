@@ -49,6 +49,17 @@ function cliRun(root,args){
  return spawnSync(process.execPath,[cli,...args,'--config-root',root],{encoding:'utf8'});
 }
 
+test('Orchestra exposes Playwright to the standalone verifier and the Claude session that hosts it',t=>{
+ const root=fixture(t);
+ installPlugin(fileURLToPath(new URL('../plugins/orchestra',import.meta.url)),root);
+ for(const profile of ['orchestra/frontend-verifier','orchestra/overseer:claude']){
+  const bundle=build(root,profile,root);
+  const {mcpServers}=JSON.parse(fs.readFileSync(path.join(bundle,'main/mcp.json'),'utf8'));
+  assert.equal(mcpServers.orchestra_playwright.command,'npx');
+  assert.ok(mcpServers.orchestra_playwright.args.some(arg=>arg.startsWith('@playwright/mcp@')));
+ }
+});
+
 test('plugins install into isolated namespaces and list overlapping profiles',t=>{
  const root=fixture(t),source=makePlugin(root);
  put(root,'workspace.yaml','LOCAL');
@@ -194,7 +205,7 @@ test('removed bundled plugins are not found by name (J15)',t=>{
  assert.deepEqual(listPlugins(root),[]);
 });
 
-test('a bare plugin install installs the bundled greenfield plugin with its three profiles and their photos',t=>{
+test('a bare plugin install installs the bundled greenfield plugin with its four profiles and their photos',t=>{
  const root=fixture(t),run=args=>cliRun(root,['plugin',...args]);
  let result=run(['install']);
  assert.equal(result.status,0,result.stderr);
@@ -202,7 +213,7 @@ test('a bare plugin install installs the bundled greenfield plugin with its thre
  result=run(['list']);
  assert.deepEqual(JSON.parse(result.stdout).map(plugin=>plugin.name),['greenfield']);
  const profiles=fs.readdirSync(path.join(root,'plugins/greenfield/profiles')).sort();
- assert.deepEqual(profiles,['business.svg','business.yaml','orchestrator.svg','orchestrator.yaml','seo.svg','seo.yaml']);
+ assert.deepEqual(profiles,['autonomous.svg','autonomous.yaml','business.svg','business.yaml','orchestrator.svg','orchestrator.yaml','seo.svg','seo.yaml']);
 });
 
 test('every plugin in the repository installs from its directory',t=>{

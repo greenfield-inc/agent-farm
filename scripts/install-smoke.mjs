@@ -23,7 +23,7 @@ npm(['install','--global','--prefix',prefix,tarball,fake],{stdio:'inherit'});
 
 const bin=windows?prefix:path.join(prefix,'bin');
 const pathKey=Object.keys(process.env).find(k=>k.toUpperCase()==='PATH')??'PATH';
-const env={...process.env,HOME:home,USERPROFILE:home,FAKE_RECORD:record,AGENT_FARM_CONFIG_ROOT:path.join(home,'.config','agent-farm'),[pathKey]:bin+path.delimiter+process.env[pathKey]};
+const env={...process.env,HOME:home,USERPROFILE:home,FAKE_RECORD:record,AGENT_FARM_SIGNIN_CHECK:'off',AGENT_FARM_CONFIG_ROOT:path.join(home,'.config','agent-farm'),[pathKey]:bin+path.delimiter+process.env[pathKey]};
 execFileSync('git',['init','-q'],{cwd:repo});
 const cli=path.join(prefix,windows?'':'lib','node_modules','@greenfieldco','agent-farm','dist','cli.js');
 // The npm bin shim must start the CLI; later calls skip cmd.exe so arguments keep their spaces.
@@ -38,8 +38,8 @@ const launches=()=>fs.existsSync(record)?fs.readFileSync(record,'utf8').trim().s
 
 assert.match(agentFarm('doctor'),/claude\s.*found/);
 agentFarm('plugin','install');
-// greenfield's three profiles; its other roles, such as implementer and reviewer, are agents and run by name below.
-assert.deepEqual(agentFarm('profiles','list').trim().split('\n').map(line=>line.split(' ')[0]),['greenfield/business','greenfield/orchestrator','greenfield/seo']);
+// greenfield's four profiles; its other roles, such as implementer and reviewer, are agents and run by name below.
+assert.deepEqual(agentFarm('profiles','list').trim().split('\n').map(line=>line.split(' ')[0]),['greenfield/autonomous','greenfield/business','greenfield/orchestrator','greenfield/seo']);
 for(const [profile,flag] of [['greenfield/implementer:claude','--append-system-prompt'],['greenfield/implementer:codex','developer_instructions']]){
  const before=launches().length;
  agentFarm('run',profile,'--exec','--message','hello from the smoke test');

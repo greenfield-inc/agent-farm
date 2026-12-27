@@ -19,7 +19,7 @@ export async function standIn(){
    if(route==='sign-in')return send(200,{device_code:'device-1',user_code:'ABCD-1234',verification_uri:'https://github.com/login/device',expires_in:900,interval:0.01});
    if(route==='sign-in/token')return send(200,{token:'stand-in-token',expires_at:new Date(Date.now()+86_400_000).toISOString(),login:'maya-example'});
    if(request.headers.authorization!=='Bearer stand-in-token')return send(401,{error:'Sign in first'});
-   if(route==='me')return send(200,{login:'maya-example',name:null,organizations:[{name:'acme',admin:false}]});
+   if(route==='me')return send(200,{id:'00000000-0000-4000-8000-000000000101',login:'maya-example',name:null,organizations:[{key:'acme',name:'Acme Shop',admin:false}]});
    if(route==='sign-out')return send(200,{});
    if(state.hold){state.hold();await new Promise(resolve=>request.socket.once('close',resolve));state.cut=true;return;}
    if(state.refuse)return send(...state.refuse);

@@ -6,4 +6,6 @@ variants:
     agent: orchestrator
   codex:
     agent: orchestrator-codex
+  neon:
+    agent: orchestrator-neon
 default: claude

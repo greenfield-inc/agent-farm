@@ -1,16 +1,17 @@
 import type {IncomingMessage,RequestListener} from 'node:http';
 import type pg from 'pg';
-import {readJson,Refusal} from '../../registry/src/common.js';
+import {outOfTime,readJson,Refusal} from '../../registry/src/common.js';
 import type {GitHub} from '../../registry/src/github.js';
 import {deployed} from '../../registry/src/google.js';
 import type {FileStore} from '../../registry/src/store.js';
-import {createLimits,createRoom,membership,signedIn,startSignIn,type Person} from './access.js';
+import {createLimits,createRoom,logFailure,membership,organizationsOf,record,signedIn,startSignIn,type Person} from './access.js';
 import {filePath,inTime,mostBytes,parseFields,readBytes,whole} from './input.js';
 import {createReading} from './reading.js';
 import {createSending} from './sending.js';
 
-/** Sending has its own connections, since it holds one while the file store works: reading and signing in never wait for that. */
-export interface Services{db:pg.Pool;sendingDb:pg.Pool;files:FileStore;github:GitHub;limits?:{bodyTime?:number;held?:number}}
+/** Sending has its own connections, since it holds one while the file store works, and so has searching, which works the
+ *  database hardest: reading and signing in never wait for either. */
+export interface Services{db:pg.Pool;sendingDb:pg.Pool;searchDb:pg.Pool;files:FileStore;github:GitHub;limits?:{bodyTime?:number;held?:number}}
 interface Answer{status?:number;body:unknown;headers?:Record<string,string>}
 interface Asked{request:IncomingMessage;query:URLSearchParams;who:Person;admin:boolean;organization:string;parts:string[];bytes:(limit:number)=>Promise<Buffer>}
 
@@ -18,8 +19,8 @@ const mebibyte=1024*1024,pieceLimit=8*mebibyte,fileLimit=25*mebibyte;
 const id='([A-Za-z0-9][A-Za-z0-9._-]{0,127})',session=`sessions/${id}`;
 
 /** The requests in ../CONTRACT.md. */
-export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,held=256*mebibyte}={}}:Services):RequestListener{
- const room=createRoom(held),sending=createSending(sendingDb,files),reading=createReading(db),limit=createLimits();
+export function createApp({db,sendingDb,searchDb,files,github,limits:{bodyTime=120_000,held=256*mebibyte}={}}:Services):RequestListener{
+ const room=createRoom(held),sending=createSending(sendingDb,files),reading=createReading(db,searchDb),limit=createLimits();
  const fields=async({bytes}:Asked)=>parseFields(await bytes(pieceLimit));
 
  /** Requests about one organization. Each runs only for a member of it. */
@@ -28,7 +29,9 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   ['POST','search',async asked=>({body:await reading.search(asked.organization,await fields(asked))})],
   ['GET',session,async({organization,parts})=>({body:await reading.session(organization,parts[0]!)})],
   ['PUT',session,async asked=>{await sending.session(asked.who,asked.organization,asked.parts[0]!,await fields(asked));return {body:{}};}],
-  ['DELETE',session,async({who,admin,organization,parts})=>{await sending.remove(who,admin,organization,parts[0]!);return {body:{}};}],
+  ['DELETE',session,async({who,admin,organization,parts})=>{
+   const owner=await sending.remove(who,admin,organization,parts[0]!);console.log(record('Session deleted',{organization,session:parts[0],owner,person:who.id}));return {body:{}};
+  }],
   ['PUT',`${session}/conversations/${id}`,async asked=>{await sending.conversation(asked.who,asked.organization,asked.parts[0]!,asked.parts[1]!,await fields(asked));return {body:{}};}],
   ['POST',`${session}/conversations/${id}/messages`,async asked=>({body:await sending.messages(asked.who,asked.organization,asked.parts[0]!,asked.parts[1]!,await fields(asked))})],
   ['GET',`${session}/conversations/${id}/messages`,async({organization,parts,query})=>({body:await reading.messages(organization,parts[0]!,parts[1]!,query)})],
@@ -57,7 +60,7 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   const {device_code}=await inTime(readJson(request),bodyTime);if(typeof device_code!=='string')throw new Refusal(400,'device_code is required');
   const result=await github.finish(device_code);
   if('pending' in result)return {status:202,body:{interval:result.pending}};
-  if('refused' in result)throw new Refusal(400,result.refused);
+  if('refused' in result){console.log(record('sign-in refused',{reason:'by GitHub'}));throw new Refusal(400,result.refused);}
   return {body:await startSignIn(db,result.person)};
  }
  async function answer(request:IncomingMessage):Promise<Answer>{
@@ -70,7 +73,7 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   const who=await signedIn(db,token);
   limit(`person ${who.id}`,1,600);
   if(method==='POST'&&route==='sign-out'){await db.query('DELETE FROM sign_ins WHERE token_hash = $1',[who.hash]);return {body:{}};}
-  if(method==='GET'&&route==='me')return {body:{login:who.login,name:who.name,organizations:(await db.query('SELECT organization AS name, admin FROM members WHERE person = $1 ORDER BY 1',[who.id])).rows}};
+  if(method==='GET'&&route==='me')return {body:{id:who.id,login:who.login,name:who.name,organizations:await organizationsOf(db,who.id)}};
   for(const {method:wanted,pattern,handler} of patterns){
    const match=wanted===method?pattern.exec(route):null;if(!match)continue;
    const organization=match[1]!,{admin}=await membership(db,who,organization);
@@ -91,9 +94,8 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   catch(error){
    if(error instanceof Refusal){status=error.status;body={error:error.message,...error.more};if(error.more.retry_after)headers={'retry-after':String(error.more.retry_after)};}
    else{
-    // Never the message: the database quotes the text it was given in some of them.
-    const {code,name,stack=''}=error as Error&{code?:string};console.error('Request failed:',code??name,stack.split('\n').filter(line=>/^\s+at /.test(line)).join('\n'));
-    status=500;body={error:'The service had a problem. Try again.'};
+    logFailure(error);status=500;body={error:'The service had a problem. Try again.'};
+    if(outOfTime(error)){status=503;body={error:'The service is slow right now. Try again in a moment.',retry_after:5};headers={'retry-after':'5'};}
    }
   }
   const raw=Buffer.isBuffer(body);

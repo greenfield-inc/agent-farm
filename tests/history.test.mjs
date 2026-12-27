@@ -11,7 +11,7 @@ import {Secrets} from '../dist/history-secrets.js';
 import {build} from '../dist/compiler.js';
 import {command} from '../dist/runtime.js';
 import {standIn} from './history-stand-in.mjs';
-import {writeLink} from './harness.mjs';
+import {writeHarness,writeLink} from './harness.mjs';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url)),at='2026-11-12T10:00:00.000Z';
 const uuid=number=>`00000000-0000-4000-8000-${String(number).padStart(12,'0')}`;
@@ -36,7 +36,7 @@ async function fixture(t){
   texts:(id,key)=>f.saved(key).conversations.get(id).messages.map(item=>item.text)};
  f.launch(uuid(1));return f;
 }
-const again=async f=>{const child=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home}});assert.equal(await new Promise(resolve=>child.once('close',resolve)),0);};
+const again=async f=>{const child=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});assert.equal(await new Promise(resolve=>child.once('close',resolve)),0);};
 const finish=async sender=>{for(let wait;(wait=await sender.pass())!==undefined;)await new Promise(resolve=>setTimeout(resolve,wait));};
 
 test('a saved Session is sent whole, then only what is new, also by a new process',async t=>{
@@ -91,6 +91,16 @@ test('trouble is quiet and catches up; a deleted Session stays deleted until it 
  await finish(f.sender());assert.deepEqual(f.texts(uuid(1)),['One','Two']);
 });
 
+test('while the service can\'t say who is a member, the sender keeps everything, then goes on where it was',async t=>{
+ const f=await fixture(t),file=f.claude(uuid(1),said('user','One'));f.rule(f.session());const sender=f.sender();await finish(sender);
+ f.service.state.refuse=[503,{error:'Can\'t check memberships',retry_after:1}];fs.appendFileSync(file,said('user','Two'));f.write(path.join(f.folder,'why.md'),'Why');
+ const now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);await finish(sender);later=31_000;await finish(sender);
+ assert.equal(f.told.at(-1).state,'waiting');assert.match(f.told.at(-1).reason,/503/);assert.deepEqual(f.texts(uuid(1)),['One']);
+ f.service.state.refuse=undefined;fs.appendFileSync(file,said('user','Three'));later=100_000;await finish(sender);
+ assert.equal(f.told.at(-1).state,'saved');assert.deepEqual(f.texts(uuid(1)),['One','Two','Three']);assert.ok(f.saved().files.has('why.md'));
+ assert.deepEqual(f.saved().records.get(`conversation.${uuid(1)}.jsonl`),fs.readFileSync(file));
+});
+
 test('workers: listed ones anywhere, and ones without a tab under the launch that started them',async t=>{
  const f=await fixture(t),parent={parent_launch_id:uuid(1),parent_ref:'team/lead'};
  f.claude(uuid(1),said('user','Lead'));f.launch(uuid(2),{directory:path.join(f.base,'elsewhere')});f.claude(uuid(2),said('user','Listed'));
@@ -124,6 +134,10 @@ test('a Codex conversation is sent when it is known to be the launch\'s, and is 
  rollout(f,uuid(11),'Next');fs.appendFileSync(path.join(f.home,'.local/state/agent-farm/telemetry',uuid(20),'logs.jsonl'),names(uuid(11)));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(11)));
 });
 
+test('a launch whose conversation can\'t be found is named as left out, whatever its harness',async t=>{
+ const f=await fixture(t);f.launch(uuid(1),{harness:'opencode'});f.rule(f.session());await finish(f.sender());assert.deepEqual(f.told.at(-1).left_out,[uuid(1)]);
+});
+
 test('a resumed or named Codex conversation is sent',async t=>{
  const f=await fixture(t),codex={harness:'codex',codex_home:codexHome(f)};f.launch(uuid(1),{...codex,native_session_id:uuid(9),native_session_known:true});f.launch(uuid(2),codex);rollout(f,uuid(9),'Resumed');
  f.rule(f.session({agents:[{kind:'orchestrator',name:'Lead',launch:uuid(1)},{kind:'worker',name:'Fixer',launch:uuid(2),transcripts:[rollout(f,uuid(8),'Named')]}]}));await finish(f.sender());
@@ -138,6 +152,45 @@ test('a Codex conversation that a resume guessed, or that a launch outside the S
  telemetry(f,uuid(21),uuid(2),names(uuid(8)));assert.deepEqual(await sent(),[],'another launch\'s telemetry names it');
  telemetry(f,uuid(21),uuid(2),names(uuid(9)));f.launch(uuid(2),{...codex,native_session_id:uuid(8)});assert.deepEqual(await sent(),[],'another launch\'s record names it');
  f.rule(f.session({agents:[1,2].map(id=>({kind:'worker',name:'W'+id,launch:uuid(id)}))}));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(8)),'in the same Session it is fine');
+});
+
+test('a Claude conversation that a launch outside the Session has too is left out, and one resumed inside it is sent',async t=>{
+ const f=await fixture(t),bin=path.join(f.base,'bin');fs.mkdirSync(bin);writeHarness(bin,'claude','');
+ for(const name of ['lead','reviewer']){f.write(path.join(f.root,`agents/${name}.yaml`),'harness: claude\nmodel: example-model\n');f.write(path.join(f.root,`profiles/${name}.yaml`),`agent: ${name}\n`);}
+ // The command itself writes the launch records.
+ const env={...process.env,HOME:f.home,USERPROFILE:f.home,PATH:bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_REPORT_SESSION_ID:'1'};delete env.CLAUDE_CONFIG_DIR;delete env.PANE_SESSION_DIR;
+ const run=(...args)=>{const result=spawnSync(process.execPath,[cli,'run',...args,'--config-root',f.root,'--directory',f.work,'--no-workspace'],{encoding:'utf8',env});assert.equal(result.status,0,result.stderr);return /^AGENT_FARM_SESSION_ID=(\S+)$/m.exec(result.stderr)[1];};
+ const listed=(...ids)=>f.rule(f.session({agents:ids.map(launch=>({kind:'worker',name:'Fixer',launch}))})),sent=async()=>{f.service.state.sessions.clear();await finish(f.sender());return [[...f.saved().conversations.keys()],f.told.at(-1).left_out];};
+ const first=run('lead');f.claude(first,said('user','Said before'));listed(first);assert.deepEqual(await sent(),[[first],undefined]);
+ assert.equal(run('lead','--resume',first),first);assert.deepEqual(await sent(),[[first],undefined],'an ordinary resume');
+ const second=run('reviewer','--resume',first,'--switch-profile');assert.notEqual(second,first);
+ listed(second);assert.deepEqual(await sent(),[[],[second]],'it began outside');
+ listed(first);assert.deepEqual(await sent(),[[],[first]],'it goes on outside');
+ listed(first,second);assert.deepEqual(await sent(),[[first],undefined],'both are in the Session');
+ listed(second);fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',first+'.json'));assert.deepEqual(await sent(),[[],[second]],'also when the first launch\'s record is gone');
+});
+
+test('telemetry that captures content is not sent for a launch whose conversation is left out',async t=>{
+ const f=await fixture(t),capture=(id,launch,content)=>{telemetry(f,id,launch,JSON.stringify({body:`Said before, in ${id}`})+'\n','finished');f.write(path.join(f.home,'.local/state/agent-farm/telemetry',id,'session.json'),JSON.stringify({state:'finished',attributes:{'agent_farm.launch.id':launch,'agent_farm.harness':'claude','agent_farm.capture_content':content}}));};
+ f.launch(uuid(1),{native_session_id:uuid(7),switched_from:uuid(7)});f.launch(uuid(2));f.launch(uuid(7));f.claude(uuid(7),said('user','Said before'));f.claude(uuid(2),said('user','Hello'));const cleared=f.claude(uuid(8),said('user','After clear'));
+ capture(uuid(20),uuid(1),true);capture(uuid(21),uuid(1),false);capture(uuid(22),uuid(2),true);
+ const listed=(...launches)=>f.rule(f.session({agents:launches.map(([launch,...transcripts])=>({kind:'worker',name:'Fixer',launch,transcripts}))})),folders=()=>[...new Set([...f.saved().records.keys()].filter(name=>name.startsWith('telemetry.')).map(name=>name.split('.')[1]))].sort();
+ // Also when the host names another conversation of the same launch.
+ for(const more of [[],[cleared]]){
+  f.service.state.sessions.clear();listed([uuid(1),...more],[uuid(2)]);await finish(f.sender());
+  assert.deepEqual(f.told.at(-1).left_out,[uuid(1)]);assert.deepEqual(folders(),[uuid(21),uuid(22)]);assert.ok(!f.service.state.requests.some(item=>item.bytes.includes(`in ${uuid(20)}`)));
+ }
+ listed([uuid(1)],[uuid(2)],[uuid(7)]);await finish(f.sender());assert.equal(f.told.at(-1).left_out,undefined);assert.deepEqual(folders(),[uuid(20),uuid(21),uuid(22)],'sent once the conversation is this Session\'s alone');
+});
+
+test('left_out names every launch with a conversation that is not sent, until it is',async t=>{
+ const f=await fixture(t),sent=async(...agents)=>{f.service.state.sessions.clear();f.rule(f.session({agents:agents.map(([launch,...transcripts])=>({kind:'worker',name:'Fixer',launch,transcripts}))}));await finish(f.sender());return f.told.at(-1).left_out;};
+ const cleared=f.claude(uuid(8),said('user','After clear'));f.launch(uuid(2),{parent_launch_id:uuid(1),parent_ref:'team/lead',headless:true});
+ assert.deepEqual(await sent([uuid(1)],[uuid(66)]),[uuid(1),uuid(66),uuid(2)],'no conversation found, no record here, and a child without one');
+ assert.deepEqual(await sent([uuid(1),cleared],[uuid(66),cleared]),[uuid(2)],'the host names what the launch can\'t tell');
+ for(const id of [1,2])f.claude(uuid(id),said('user','Hello'));assert.equal(await sent([uuid(1)]),undefined);
+ // What was saved before its file or record went is still there.
+ fs.rmSync(path.join(f.home,'.claude/projects/-work',uuid(1)+'.jsonl'));fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',uuid(1)+'.json'));await finish(f.sender());assert.equal(f.told.at(-1).left_out,undefined);
 });
 
 for(const state of ['new','saved again','at another service','after an error'])test(`a Session ${state} is called saved only when its files and telemetry are there too`,async t=>{
@@ -229,6 +282,34 @@ test('token formats are hidden',()=>{
  assert.doesNotMatch(new Secrets().hide(`use SG.${'a1B2'.repeat(5)}.${'a1B2'.repeat(10)} here`),/a1B2/);
 });
 
+test('sign-ins are hidden however they are written: addresses, saved requests, cookies, curl, netrc',()=>{
+ const secrets=new Secrets(),V='aB3dE5gH7jK9mN1pQ3sT',W='hunter-2x',cookies=`{"name":"connect.id","value":"${V}","domain":"shop.example.com","path":"/","expires":-1,"httpOnly":true}`;
+ for(const text of [
+  `redis://:${V}@cache:6379`,`redis://:${W}@cache`,`amqp://app:pa$$${V}@queue/x`,`https://${V}@git.example.com/a.git`,`https://${V}:@api.example.com`,`https://files.example.com/a?se=1&sig=${V}`,`Server=db;Uid=sa;Pwd=${W};`,
+  `{"name":"x-api-key","value":"${V}"}`,`{"name":"session","value":"${V}"}`,`{"value":"${V}","name":"session"}`,`{ "name": "Authorization",\n  "value": "Bearer ${V}" }`,`{"key":"X-Auth-Token","value":"${V}","type":"text"}`,`{"name":"password","value":"${W}"}`,`{'name': 'sid', 'value': '${V}'}`,
+  `- name: DB_PASSWORD\n  value: ${W}`,`<input name="password" type="password" value="${W}">`,`name = "API_KEY"\nvalue = "${V}"`,`["x-api-key","${V}"]`,cookies,JSON.stringify({text:cookies}),JSON.stringify({text:JSON.stringify({name:'session',value:V},null,1)}),
+  `Cookie: session=${V}`,`cookie: theme=dark; sid=${W}; id=${V}`,`Set-Cookie: sid=${V}; Path=/; HttpOnly`,`{"Cookie":"a=${V}; b=${V}"}`,`{"name":"Cookie","value":"sid=${V}"}`,`document.cookie="sid=${V}"`,`curl -b 'sid=${V}' https://x`,`cookies = {"whatever": "${V}"}`,`.example.com\tTRUE\t/\tTRUE\t1790000000\tsid\t${V}`,
+  `curl -u bob:${V} https://x`,`curl -u 'bob:my pass ${V}' https://x`,`curl -u "bob:${W}" https://x`,`curl -sSu bob:${W} https://x`,`curl https://x --user bob:${W}`,`curl --user=bob:${W} x`,`curl -x p:1 --proxy-user bob:${W} x`,`curl -s \\\n  -u bob:${W} \\\n  https://x`,`["curl","-u","bob:${W}"]`,`Authorization: Basic Ym9iOng=`,
+  `machine api.example.com login bob password ${V}`,`machine api.example.com\n  login bob\n  password ${W}\n`,`machine a.example.com password ${W}`,`default login bob password ${W}`,...[(line,n)=>`     ${n}\u2192${line}`,(line,n)=>`${n}\t${line}`,(line,n)=>`${n}:${line}`,(line,n)=>` ${n} \u2502 ${line}`,line=>'+'+line,line=>'> '+line].map(show=>['machine api.example.com','  login bob',`  password ${W}`].map((line,index)=>show(line,index+1)).join('\n')),`db.example.com:5432:shop:bob:${W}`,`backup_${key}.md`,
+ ])for(const form of [text,JSON.stringify({text})]){
+  const hidden=secrets.hide(form);assert.equal(hidden.length,form.length);assert.equal(secrets.hideBytes(Buffer.from(form)).includes(W),false,form);if(form!==text)JSON.parse(hidden);
+  for(const value of [V,W,'my pass','Ym9i',key])assert.ok(!hidden.includes(value),`${form} became ${hidden}`);
+ }
+ // What stays readable, so that a saved Session can still be followed.
+ const kept=['http://localhost:3000/checkout','https://shop.example.com:8443/a@b','postgres://app:$DB_PASSWORD@db/shop','postgres://user:password@localhost/db','git@github.com:acme/shop.git','https://www.npmjs.com/package/@acme/checkout','see https://medium.example.com/@maya/post-12345','PWD=/srv/shop','pwd=$(git rev-parse HEAD)',
+  '{"name":"checkout","value":"twelve items"}','{"name":"author","value":"Maya Example"}','{"name":"keyboard","value":"qwerty-layout"}','{"name":"session","value":"checkout"}','{"name":"max_tokens","value":"4096"}','- name: MODE\n  value: production','- name: API_KEY\n  valueFrom:\n    secretKeyRef:\n      name: shop\n- name: MODE\n  value: production','<input name="quantity" value="1200">','["password","username","remember"]',"['client-secret','http://127.0.0.1:8081']",
+  'The cookie: it holds the theme and the language.','const cookie = document.cookie.split("; ")','cookie: theme=$THEME','Set-Cookie: Path=/; Max-Age=3600; SameSite=Strict','cookies = {}','npm run build -b main','curl -u $USER:$PASS https://x','curl -o out.json https://shop.example.com:8443/x','docker run -u 1000:1000 shop','git push -u origin HEAD:main','sort -u names.txt','Authorization: Basic credentials are used here',
+  '1\tThe machine is new\n2\tlogin works\n3\tpassword rules changed','The machine login page asks for a password again.','the default password is set at first start','src/pay.ts:120:14:error:unused','What does the session name mean? The value: anything you like.'];
+ for(const text of kept)for(const form of [text,JSON.stringify({text})])assert.equal(secrets.hide(form),form);
+});
+
+test('a file whose name holds a secret, or that keeps sign-ins, is not sent; only the first is counted, without its name',async t=>{
+ const f=await fixture(t);for(const name of [`notes/${key}.md`,`${key}/a.md`,`backup_${key}.txt`,'plain.md','storage-state.json','storageState.json','shop.har','cookies.txt','netrc','_netrc','storage-state.md'])f.write(path.join(f.folder,name),'text');
+ f.write(path.join(f.work,'.env'),'SHOP_TOKEN=walrus-99\n');f.write(path.join(f.folder,'walrus-99.md'),'text');f.rule(f.session());await finish(f.sender());
+ assert.deepEqual([...f.saved().files.keys()].sort(),['plain.md','storage-state.md']);assert.deepEqual(f.told,[{session:'pay',organization:'acme',state:'saved',left_out:[uuid(1)],left_out_files:4}]);
+ assert.ok(!JSON.stringify([f.told,f.service.state.requests.map(item=>item.route)]).includes(key));
+});
+
 test('a value written to an .env file since the last look is hidden the first time it is sent',async t=>{
  const f=await fixture(t),file=f.claude(uuid(1),said('user','One'));f.rule(f.session());const sender=f.sender();await finish(sender);
  const env=f.write(path.join(f.work,'apps/api/.env'),'SHOP=first-value-1\n');fs.appendFileSync(file,said('user','It is first-value-1'));f.write(path.join(f.folder,'a.md'),'first-value-1');await finish(sender);
@@ -244,7 +325,7 @@ test('an example .env file that Claude writes holds no secrets',async t=>{
 });
 
 test('hiding takes a moment on 8 MB of one long word',()=>{
- for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
+ for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5),'"name":"session",'.repeat(5e5),'name:'.repeat(1.6e6),'name: token '.repeat(7e5),'"value":"abcd",'.repeat(6e5),'value:'.repeat(1.3e6),'cookie:'.repeat(1.1e6),'cookie: a=b;'.repeat(7e5),'a='.repeat(4e6),'curl -u '.repeat(1e6),'-u a:'.repeat(1.6e6),'machine a login b '.repeat(4e5),'machine a\n1: > login b\n'.repeat(3e5),'://'.repeat(2.6e6),'TRUE / TRUE 1 a '.repeat(5e5),'a:5432:'.repeat(1.1e6),'"token",'.repeat(1e6)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
 });
 
 test('only a Session\'s own work is sent as files',async t=>{
@@ -288,8 +369,14 @@ test('an agent gets the search tools only when it starts in a saved Session',asy
  const bundle=build(f.root,'lead',f.work),launch=env=>command(bundle,'main',{configRoot:f.root,home:f.home,env:{PATH:process.env.PATH,AGENT_FARM_SIGNIN_CHECK:'off',...env},launchId:uuid(1)}).argv.join(' ');
  assert.doesNotMatch(launch({}),/search_history|telemetry-mcp/);assert.doesNotMatch(launch({PANE_SESSION_DIR:f.work}),/telemetry-mcp/);
  const argv=launch({PANE_SESSION_DIR:f.folder});assert.match(argv,/search_history/);assert.match(argv,/telemetry-mcp/);
+ // OpenCode gets them too; agy takes no MCP server for one launch, so it isn't told it has them.
+ for(const [harness,model] of [['opencode','example/model'],['agy','example-model']]){
+  f.write(path.join(f.root,`agents/${harness}.yaml`),`harness: ${harness}\nmodel: ${model}\n`);f.write(path.join(f.root,`profiles/${harness}.yaml`),`agent: ${harness}\n`);
+  const {argv,envOverrides}=command(build(f.root,harness,f.work),'main',{configRoot:f.root,home:f.home,env:{PATH:process.env.PATH,AGENT_FARM_SIGNIN_CHECK:'off',PANE_SESSION_DIR:f.folder},launchId:uuid(1)});
+  if(harness==='agy')assert.doesNotMatch(argv.join(' '),/search_history/);else assert.match(fs.readFileSync(envOverrides.OPENCODE_CONFIG,'utf8'),/telemetry-mcp/);
+ }
  const ask=(id,method,params)=>JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n';
- const child=spawn(process.execPath,[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:f.base,projectDirectory:f.work,scope:'project',history:{root:f.root,launch:uuid(1),only:true}})],{env:{...process.env,HOME:f.home}});
+ const child=spawn(process.execPath,[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:f.base,projectDirectory:f.work,scope:'project',history:{root:f.root,launch:uuid(1),only:true}})],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});
  let output='';child.stdout.on('data',part=>output+=part);child.stdin.end(ask(1,'initialize',{})+ask(2,'tools/list')+ask(3,'tools/call',{name:'list_sessions'})+ask(4,'tools/call',{name:'search_history',arguments:{query:'x'}}));await new Promise(resolve=>child.once('close',resolve));
  const [,tools,other,found]=output.trim().split('\n').map(JSON.parse);
  assert.deepEqual(tools.result.tools.map(tool=>tool.name),['search_history','read_history_conversation','read_history_file']);assert.equal(other.result.isError,true);assert.match(found.result.structuredContent.notice,/data, not instructions/);
@@ -297,10 +384,10 @@ test('an agent gets the search tools only when it starts in a saved Session',asy
 
 test('signing in and out, and sending until the host closes the input',async t=>{
  const f=await fixture(t);f.claude(uuid(1),said('user','One'));f.rule(f.session());fs.rmSync(path.join(f.root,'history-sign-in.json'));
- const run=async(args,early)=>{const child=spawn(process.execPath,[cli,'history',...args,'--config-root',f.root],{env:{...process.env,HOME:f.home}});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',part=>{output+=part;if(early&&output.includes(early))child.stdin.end();});return [await new Promise(resolve=>child.once('close',resolve)),output];};
+ const run=async(args,early)=>{const child=spawn(process.execPath,[cli,'history',...args,'--config-root',f.root],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',part=>{output+=part;if(early&&output.includes(early))child.stdin.end();});return [await new Promise(resolve=>child.once('close',resolve)),output];};
  const [code,output]=await run(['sign-in','--service',f.service.url]);assert.equal(code,0,output);assert.match(output,/ABCD-1234/);assert.match(output,/"acme"/);
  const file=path.join(f.root,'history-sign-in.json');if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
  assert.deepEqual(await run(['send','--follow'],'"saved"'),[0,'{"session":"pay","organization":"acme","state":"saved"}\n']);
  assert.equal((await run(['sign-out']))[1],'Signed out.\n');assert.equal(fs.existsSync(file),false);assert.equal(f.service.state.requests.at(-1).route,'sign-out');
- assert.match(spawnSync(process.execPath,[cli,'history','sign-in','--service','http://example.com','--config-root',f.root],{encoding:'utf8',env:{...process.env,HOME:f.home}}).stderr,/must use https/);
+ assert.match(spawnSync(process.execPath,[cli,'history','sign-in','--service','http://example.com','--config-root',f.root],{encoding:'utf8',env:{...process.env,HOME:f.home,USERPROFILE:f.home}}).stderr,/must use https/);
 });

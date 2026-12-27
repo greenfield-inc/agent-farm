@@ -2,7 +2,7 @@ import type pg from 'pg';
 import {inTransaction,Refusal} from '../../registry/src/common.js';
 import {clean,time,whole,words,type Fields} from './input.js';
 
-const columns=`s.id, s.name, json_build_object('login', p.login, 'name', p.name) AS owner, s.computer, s.agent, s.model, s.started_at, s.ended_at, s.updated_at`;
+const columns=`s.id, s.name, json_build_object('id', p.id, 'login', p.login, 'name', p.name) AS owner, s.computer, s.agent, s.model, s.started_at, s.ended_at, s.updated_at`;
 interface Listed{id:string;started_at:Date}
 interface Found extends Listed{match:Record<string,unknown>;headline:string;snippet:string|null}
 
@@ -17,7 +17,7 @@ const nextPage=(rows:Listed[],limit:number)=>rows.length>limit?`${rows[limit-1]!
 /** What people type, as plain words too (see schema.sql), keeping "quotes" and a leading minus. */
 const plainQuery=(query:string)=>query.replace(/[!#$%&()*+,./:;<=>?@[\\\]^_`{|}~]/g,' ').replace(/(?<=\S)-|-(?=\s|$)/g,' ');
 
-export function createReading(db:pg.Pool){
+export function createReading(db:pg.Pool,searchDb:pg.Pool){
  async function find(organization:string,id:string):Promise<string>{
   const {rows:[row]}=await db.query('SELECT key FROM sessions WHERE organization = $1 AND id = $2',[organization,id]);
   if(!row)throw new Refusal(404,'There is no such Session');
@@ -27,14 +27,14 @@ export function createReading(db:pg.Pool){
   find,
   async list(organization:string,before:unknown,asked:unknown){
    const limit=whole(asked,'limit',50,1,100);
-   const {rows}=await db.query(`SELECT ${columns} FROM sessions s JOIN people p ON p.github_id = s.owner WHERE s.organization = $1 AND ($2::timestamptz IS NULL OR (s.started_at, s.id) < ($2, $3))
+   const {rows}=await db.query(`SELECT ${columns} FROM sessions s JOIN people p ON p.id = s.owner WHERE s.organization = $1 AND ($2::timestamptz IS NULL OR (s.started_at, s.id) < ($2, $3))
     ORDER BY s.started_at DESC, s.id DESC LIMIT $4`,[organization,...cursor(before),limit+1]);
    return {sessions:rows.slice(0,limit),next:nextPage(rows,limit)};
   },
   async session(organization:string,id:string){
    const key=await find(organization,id),all=async(text:string)=>(await db.query(text,[key])).rows;
    const [[session],conversations,files,records]=await Promise.all([
-    all(`SELECT ${columns} FROM sessions s JOIN people p ON p.github_id = s.owner WHERE s.key = $1`),
+    all(`SELECT ${columns} FROM sessions s JOIN people p ON p.id = s.owner WHERE s.key = $1`),
     all('SELECT id, kind, name, agent, model, started_at, ended_at, coalesce(first, 0) AS first, coalesce(next, 0) AS next FROM conversations WHERE session = $1 ORDER BY started_at, id'),
     all('SELECT id, path, size, updated_at FROM files WHERE session = $1 ORDER BY path'),
     all('SELECT stream, min(start)::float8 AS first, max(start + size)::float8 AS next FROM records WHERE session = $1 GROUP BY stream ORDER BY stream'),
@@ -63,7 +63,7 @@ export function createReading(db:pg.Pool){
   },
   async search(organization:string,fields:Fields){
    const query=plainQuery(words(fields,'q',500)),only=fields.session===undefined||fields.session===null?null:words(fields,'session'),limit=whole(fields.limit,'limit',20,1,50);
-   const rows=await inTransaction(db,async client=>{
+   const rows=await inTransaction(searchDb,async client=>{
     await client.query(`SET LOCAL statement_timeout = '10s'`);
     // The organization is checked twice: for each kind of match, and again for the Sessions shown.
     return (await client.query(`WITH asked AS (SELECT websearch_to_tsquery('pg_catalog.english', $2) AS q),
@@ -74,7 +74,7 @@ export function createReading(db:pg.Pool){
        WHERE f.search @@ q AND s.organization = $1 AND ($3::text IS NULL OR s.id = $3)
       UNION ALL SELECT s.key, ts_rank(s.search, q), NULL, NULL, NULL FROM asked, sessions s
        WHERE s.search @@ q AND s.organization = $1 AND ($3::text IS NULL OR s.id = $3)),
-     page AS (SELECT s.key, ${columns} FROM sessions s JOIN people p ON p.github_id = s.owner WHERE s.organization = $1 AND s.key IN (SELECT key FROM found) AND ($4::timestamptz IS NULL OR (s.started_at, s.id) < ($4, $5))
+     page AS (SELECT s.key, ${columns} FROM sessions s JOIN people p ON p.id = s.owner WHERE s.organization = $1 AND s.key IN (SELECT key FROM found) AND ($4::timestamptz IS NULL OR (s.started_at, s.id) < ($4, $5))
       ORDER BY s.started_at DESC, s.id DESC LIMIT $6),
      best AS (SELECT *, row_number() OVER (PARTITION BY key ORDER BY rank DESC, conversation, number, file) AS place FROM found WHERE key IN (SELECT key FROM page)),
      shown AS (SELECT page.*, best.place, coalesce(m.text, f.text, page.name) AS text,
@@ -82,8 +82,9 @@ export function createReading(db:pg.Pool){
         WHEN f.id IS NOT NULL THEN json_build_object('kind', 'file', 'file', f.id, 'path', f.path) ELSE json_build_object('kind', 'name') END AS match
       FROM page JOIN best ON best.key = page.key LEFT JOIN messages m ON m.conversation = best.conversation AND m.number = best.number LEFT JOIN conversations c ON c.key = m.conversation LEFT JOIN files f ON f.id = best.file
       WHERE best.place <= $7)
-     SELECT shown.id, name, owner, computer, agent, model, started_at, ended_at, updated_at, match, headline, substr(text, nullif(strpos(plain(text), bare), 0), length(bare)) AS snippet
-      FROM asked, shown, LATERAL (SELECT ts_headline('pg_catalog.english', plain(text), q, $8) AS headline) h, LATERAL (SELECT translate(headline, $9, '') AS bare) b
+     SELECT shown.id, name, owner, computer, agent, model, started_at, ended_at, updated_at, match, headline, substr(near, nullif(strpos(plain(near), bare), 0), length(bare)) AS snippet
+      -- OFFSET 0 makes each of these run once, however often its answer is used.
+      FROM asked, shown, LATERAL (SELECT stretch(text, q) AS near OFFSET 0) n, LATERAL (SELECT ts_headline('pg_catalog.english', plain(near), CASE WHEN words(near) @@ q THEN q ELSE any_word(q) END, $8) AS headline OFFSET 0) h, LATERAL (SELECT translate(headline, $9, '') AS bare) b
       ORDER BY started_at DESC, shown.id DESC, place`,[organization,query,only,...cursor(fields.before),limit+1,only===null?3:20,'StartSel="\x01", StopSel="\x02", MinWords=12, MaxWords=30','\x01\x02'])).rows as Found[];
    }).catch(error=>{throw error.code==='57014'?new Refusal(503,'This search took too long. Add a word to narrow it.'):error;});
    const results=new Map<string,{session:Listed;matches:unknown[]}>();

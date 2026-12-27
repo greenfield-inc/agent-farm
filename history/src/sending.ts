@@ -94,6 +94,7 @@ export function createSending(db:pg.Pool,files:FileStore){
     if(saved)return {id:saved};
    }
   },
+  /** Answers whose Session it was. */
   remove:(who:Person,admin:boolean,organization:string,id:string)=>inTransaction(db,async client=>{
    const {rows:[row]}=await client.query('SELECT key, owner FROM sessions WHERE organization = $1 AND id = $2 FOR UPDATE',[organization,id]);
    if(!row)throw new Refusal(404,'There is no such Session');
@@ -101,7 +102,9 @@ export function createSending(db:pg.Pool,files:FileStore){
    // Stored files first: if that fails, the Session is still listed and can be deleted again.
    await files.removeFolder(row.key);
    await client.query('INSERT INTO deleted_sessions (organization, id, owner) VALUES ($1, $2, $3)',[organization,id,row.owner]);
-   await client.query('DELETE FROM sessions WHERE key = $1',[row.key]);
+   // A long Session has many rows, and its files are gone already, so this gets the time it needs.
+   await client.query(`SET LOCAL statement_timeout = '4min'`);await client.query({text:'DELETE FROM sessions WHERE key = $1',values:[row.key],query_timeout:240_000} as pg.QueryConfig);
+   return row.owner as string;
   }),
   readRecord:async(session:string,stream:string,start:number)=>read(files,recordFile(session,stream,start)),
   readFile:async(session:string,file:string)=>read(files,storedFile(session,file)),

@@ -45,13 +45,12 @@ function fixture(t){
  const bundleOf=(out)=>JSON.parse(fs.readFileSync(path.join(out.bundle,'manifest.json'),'utf8'));
  return {base,root,target,home,install,invoke,launched,records,snapshots,prompt,explain,bundleOf,env};
 }
-/** The words of one launch-link line from an agent's instructions, without the agent-farm command and description. */
+/** The words after "run" of the links block's shared command, with NAME filled in from the line for this alias. */
 function linkLine(prompt,alias){
- const line=prompt.split('\n').find(l=>l.startsWith(alias+': '));assert.ok(line,`no ${alias} line in:\n${prompt}`);
- const words=[...line.slice(alias.length+2).matchAll(/'((?:[^']|'\\'')*)'|(\S+)/g)].map(m=>m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]);
- const run=words.indexOf('run'),result=[];
- for(const word of words.slice(run+1)){if(word.startsWith('('))break;if(word.endsWith(';')){result.push(word.slice(0,-1));break;}result.push(word);}
- return result;
+ const lines=prompt.split('\n'),line=lines.find(l=>l.startsWith('- ')&&l.includes(`, your ${alias} link`));assert.ok(line,`no ${alias} line in:\n${prompt}`);
+ const shared=lines.find(l=>l.includes(' run NAME '));assert.ok(shared,prompt);
+ const words=[...shared.matchAll(/'((?:[^']|'\\'')*)'|"([^"]*)"|(\S+)/g)].map(m=>m[1]!==undefined?m[1].replaceAll("'\\''","'"):m[2]??m[3]);
+ return words.slice(words.indexOf('run')+1).map(word=>word==='NAME'?line.slice(2).split(/[ ,]/)[0]:word);
 }
 const option=(words,name)=>words[words.indexOf(name)+1];
 const strip=(words)=>words.filter((w,i)=>w!=='--config-root'&&words[i-1]!=='--config-root');
@@ -62,7 +61,7 @@ test('a team runs one version after an update: child and grandchild lines carry 
  const [lead]=f.launched(),[snapshot]=f.snapshots(),folder=path.join(f.target,'.agent-farm/snapshots',snapshot);
  assert.equal(lead.snapshot,folder,'the lead\'s shell passes its snapshot on');
  const builder=strip(linkLine(f.prompt(lead),'builder'));
- assert.equal(option(builder,'--snapshot'),folder);assert.match(option(builder,'--parent'),/^team\/lead@/);
+ assert.equal(path.normalize(option(builder,'--snapshot')),folder);assert.match(option(builder,'--parent'),/^team\/lead@/);
  f.install(2);
  // The printed builder line, then a grandchild from the child's own shell.
  const child=f.invoke([...builder,'--exec','--message','build']);assert.equal(child.status,0,child.stderr);
@@ -131,7 +130,7 @@ test('--resume ID --reload moves the launch to what is installed; a line printed
  const latest=f.launched().at(-1);assert.match(f.prompt(latest),/Reviewer v2\./);assert.equal(latest.snapshot,path.join(f.target,after.snapshot));
  // The next resume stays on the new snapshot; the old line still gives v1.
  assert.equal(f.invoke(['team/reviewer','--resume',record.id]).status,0);assert.match(f.prompt(f.launched().at(-1)),/Reviewer v2\./);
- assert.equal(f.explain(v1line).plugin_version,'1.0.0');assert.equal(option(v1line,'--snapshot'),before);
+ assert.equal(f.explain(v1line).plugin_version,'1.0.0');assert.equal(path.normalize(option(v1line,'--snapshot')),before);
  for(const [args,error] of [[['team/reviewer','--reload'],/--reload takes a new snapshot for a resume/],[['team/reviewer','--resume',record.id,'--reload','--snapshot',before],/Choose only one of --snapshot or --reload/],[['team/reviewer','--snapshot',''],/--snapshot needs the path/]]){
   const r=f.invoke(args);assert.equal(r.status,1);assert.match(r.stderr,error);
  }
@@ -326,6 +325,11 @@ test('a moved resume whose snapshot is gone everywhere names the current directo
 
 test('repairing a damaged folder from several launches at once never moves a repaired copy away',async t=>{
  const f=fixture(t),{Worker}=await import('node:worker_threads'),workers=8;
+ // Race the waiters to reclaim a lock whose owner has exited.
+ const snapshot=createSnapshot(f.root,f.target);
+ const owner=spawnSync(process.execPath,['-e',''],{env:f.env});
+ assert.equal(owner.status,0);
+ fs.mkdirSync(path.join(path.dirname(snapshot.path),'.repairing-'+snapshot.digest,owner.pid+'-'+randomUUID()),{recursive:true});
  // Each worker repairs the folder at the same moment, then keeps opening the copy it was given until every worker is done.
  const source=`const {workerData:d,parentPort}=require('node:worker_threads');import(d.module).then(({createSnapshot,openSnapshot})=>{
   const gate=new Int32Array(d.gate);Atomics.add(gate,0,1);Atomics.notify(gate,0);while(Atomics.load(gate,0)<d.workers);
@@ -341,7 +345,7 @@ test('repairing a damaged folder from several launches at once never moves a rep
  assert.deepEqual(fs.readdirSync(path.join(f.target,'.agent-farm/snapshots')).filter(n=>n.startsWith('.')),[],'no staging, replaced or lock folders left');
 });
 
-test('concurrent fresh launches over a damaged folder never crash with a raw ENOENT or ENOTEMPTY (review notes)',async t=>{
+test('concurrent fresh launches repair a damaged snapshot',async t=>{
  const f=fixture(t),{spawn}=await import('node:child_process');
  // About 300 skill files widen the race window enough to show a lost rename (review round 3).
  const bulk=path.join(f.base,'plugin-1/skills/bulk');fs.mkdirSync(bulk,{recursive:true});fs.writeFileSync(path.join(bulk,'SKILL.md'),'---\nname: bulk\ndescription: Bulk.\n---\nBulk.\n');

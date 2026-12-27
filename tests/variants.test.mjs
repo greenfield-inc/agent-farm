@@ -62,7 +62,7 @@ test('listings show one entry per profile with its variants, default first',t=>{
  assert.deepEqual(planner.variants,['claude','codex']);assert.equal(planner.default_variant,'codex');assert.equal(planner.harness,'codex');
  const result=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{encoding:'utf8',env:{...process.env,AGENT_FARM_TELEMETRY:'off'}});
  assert.equal(result.status,0,result.stderr);
- assert.match(result.stdout,/^planner \(codex: gpt-6.3-astra high · claude: claude-fable-5-2\) -> planner-codex/m);
+ assert.match(result.stdout,/^planner \(codex \[default\]: gpt-6.3-astra high · claude: claude-fable-5-2\) -> planner-codex/m);
  assert.match(result.stdout,/^plain -> planner-claude/m);
 });
 
@@ -143,6 +143,28 @@ test('a bare name on a terminal launches the default variant without asking',{sk
  assert.doesNotMatch(result.stdout+result.stderr,/Which .*variant/);
 });
 
+test('a copied config and a previous launch of another variant leave the declared default in effect',t=>{
+ const f=launcher(t);
+ const previous=f.invoke('planner:claude');
+ assert.equal(previous.status,0,previous.stderr);assert.equal(previous.launched,'claude');
+ const original=path.join(f.base,'original');
+ fs.renameSync(f.root,original);
+ fs.cpSync(original,f.root,{recursive:true});
+ const result=f.invoke('planner',['--exec','--message','plan']);
+ assert.equal(result.status,0,result.stderr);assert.equal(result.launched,'codex');
+ assert.match(result.stderr,/Using planner:codex \(default\)/);
+});
+
+test('explain distinguishes a default from an explicit choice of the same variant',t=>{
+ const f=launcher(t);
+ for(const [name,variant,source] of [['planner','codex','default'],['planner:codex','codex','flag'],['planner:claude','claude','flag'],['plain',undefined,undefined]]){
+  const result=f.invoke(name,['--explain']);
+  assert.equal(result.status,0,result.stderr);
+  const out=JSON.parse(result.stdout);
+  assert.deepEqual([out.variant,out.variant_source],[variant,source]);
+ }
+});
+
 test('a named variant launches without the default notice',t=>{
  const f=launcher(t),r=f.invoke('planner:claude');
  assert.equal(r.status,0,r.stderr);assert.equal(r.launched,'claude');assert.doesNotMatch(r.stderr,/Using |Try another variant/);
@@ -208,21 +230,25 @@ test('a child bound to a variant set runs the default member, with the binding m
  build(f.root,'lead',f.target);
 });
 
-test('variant names are only claude and codex, and each names an agent of that harness',t=>{
+test('variants enforce harness matching and only profiles accept the neon alias',t=>{
  const f=setFixture(t);
  f.put('plugin.yaml','name: fixture\nversion: 1.0.0\ncli_major: 0\n');
  validatePlugin(f.root);
  f.put('profiles/planner.yaml','variants:\n  opus:\n    agent: planner-claude\ndefault: opus\n');
- assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner has a variant named opus; variant names are claude or codex/);
+ assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner has a variant named opus; variant names are claude, codex/);
  assert.throws(()=>validatePlugin(f.root),/variant named opus/);
  f.put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-codex\ndefault: claude\n');
  assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner variant claude names codex agent fixture\/planner-codex; a claude variant must name a claude agent/);
+ f.put('profiles/planner.yaml','variants:\n  neon: {agent: planner-claude}\ndefault: neon\n');
+ assert.throws(()=>resolveProfile(f.root,'planner'),/a neon variant must name an agy agent/);
  f.put('profiles/planner.yaml','agent: planner-claude\n');
+ f.put('agents/reviewer.yaml','variants:\n  neon: {agent: reviewer-claude}\ndefault: neon\n');
+ assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named neon/);
  // A set no profile names is still checked, on every variant.
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer-claude\n  codex:\n    agent: reviewer-claude\ndefault: claude\n');
  assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer variant codex names claude agent fixture\/reviewer-claude/);
  f.put('agents/reviewer.yaml','variants:\n  sol:\n    agent: reviewer-codex\ndefault: sol\n');
- assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named sol; variant names are claude or codex/);
+ assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named sol; variant names are claude, codex/);
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer\ndefault: claude\n');
  assert.throws(()=>resolveProfile(f.root,'reviewer'),/is an agent variant set; a variant must name a single agent/);
 });

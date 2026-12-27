@@ -12,10 +12,11 @@ import {parse} from 'yaml';
 
 const root=fileURLToPath(new URL('../plugins/greenfield/',import.meta.url));
 
-// Every runnable greenfield entry: the three profiles and, through their launch links, every agent they reach,
+// Every runnable greenfield entry: profiles, standalone agents and their launch targets,
 // each with every variant. A link target is looked up as an agent, as Agent Farm does when it starts one.
 function entries(){
  const result=[],seen=new Set(),queue=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>({name:file.replace(/\.yaml$/,''),kind:'profile'}));
+ for(const name of ['audits','code-smell-fixes','codebase-audit','customer-insights-loop'])queue.push({name,kind:'agent'});
  while(queue.length){
   const {name,kind}=queue.shift(),key=kind+':'+name;if(seen.has(key))continue;seen.add(key);
   const options=kind==='agent'?{agentOnly:true}:{},base=resolveProfile(root,name,undefined,options);
@@ -27,17 +28,17 @@ function entries(){
  return result;
 }
 
-test('the implementer is the former dcouple raw profile on Opus, Astra or Sol, with only an opt-in cross-vendor second-opinion reviewer',t=>{
+test('the implementer is the former dcouple raw profile on Opus or Astra, with only an opt-in cross-vendor second-opinion reviewer',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-profile-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  validatePlugin(root);
  assert.equal(resolveProfile(root,'implementer').nodes.main.model,'claude-opus-5-6');
- for(const [profile,harness,model] of [['implementer:claude','claude','claude-opus-5-6'],['implementer:codex','codex','gpt-6.2-sol']]){
+ for(const [profile,harness,model] of [['implementer:claude','claude','claude-opus-5-6'],['implementer:codex','codex','gpt-6.3-astra']]){
   const resolved=resolveProfile(root,profile),main=resolved.nodes.main;
   assert.deepEqual([main.harness,main.model,main.reasoning_effort],[harness,model,'medium']);
   assert.deepEqual(Object.keys(main.children).sort(),['cold-reader','explorer','qa-and-verify','second-opinion']);
   const second=resolved.nodes[main.children['second-opinion']];
-  assert.deepEqual([second.name,second.mode,second.harness,second.model],['pr-reviewer','process',...(harness==='claude'?['codex','gpt-6.2-sol']:['claude','claude-opus-5-6'])],profile);
+  assert.deepEqual([second.name,second.mode,second.harness,second.model],['pr-reviewer','process',...(harness==='claude'?['codex','gpt-6.3-astra']:['claude','claude-opus-5-6'])],profile);
   assert.ok(second.skills.includes('review'),profile);
   const prompt=fs.readFileSync(main.source_file,'utf8').replace(/\s+/g,' ');
   for(const rule of ['Use it only when you run standalone (no orchestrator) or when the person asks','Under an orchestrator, review stays with the `reviewer` agent'])assert.ok(prompt.includes(rule),`${profile}: ${rule}`);
@@ -51,10 +52,28 @@ test('the implementer is the former dcouple raw profile on Opus, Astra or Sol, w
  for(const removed of ['agents/implementer.md','agents/implementer-claude.md','agents/reviewer.md','agents/frontend-verifier.md','instructions/implementer-identity.md','skills/work-packages','skills/build-package','skills/final-review'])assert.equal(fs.existsSync(path.join(root,removed)),false,removed);
 });
 
-test('the reviewer is the former dcouple reviewer, with its Codex variant on Sol 6.2 low ultrafast and one reconciled COMMENT review under an orchestrator',()=>{
+test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low',()=>{
+ for(const ref of ['implementer:claude','implementer:codex']){
+  const {instructions,skills}=resolveProfile(root,ref).nodes.main;
+  assert.doesNotMatch(instructions,/Before requested work, read every/);
+  const gates=instructions.split('## Just-in-time action gates')[1].split('Use the skills whenever')[0];
+  assert.match(gates,/Do not pre-read skills/);
+  assert.match(gates,/MUST read .* in full/);
+  for(const skill of ['prepare-pr','excalidraw-pr-diagrams','tdd','quick-verify','ui-motion','investigate','machine-resources','ios-simulators','android-emulators','create-ticket','refactor','handoff','ui-mockup','research-web','architecture-diagram','swarm','session-trace']){
+   assert.ok(skills.includes(skill)&&gates.includes('`'+skill+'`'),ref+' '+skill);
+  }
+ }
+ const reviewer=resolveProfile(root,'reviewer:codex').nodes.main.instructions;
+ assert.match(reviewer,/Scale review lenses to diff size/);
+ for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')]){
+  assert.match(text,/gpt-6\.3-astra with reasoning: low/);
+ }
+});
+
+test('both review leads use medium effort and post one reconciled COMMENT review under an orchestrator',()=>{
  const claude=resolveProfile(root,'reviewer').nodes.main,codex=resolveProfile(root,'reviewer:codex').nodes.main;
- assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','high']);
- assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.2-sol','low']);assert.equal(codex.speed,'ultrafast');
+ assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','medium']);
+ assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','medium']);assert.equal(codex.speed,undefined);
  for(const agent of ['claude-pr-reviewer','codex-pr-reviewer']){
   const text=fs.readFileSync(path.join(root,'agents',agent+'.md'),'utf8');
   assert.match(text,/## Launched by an orchestrator/);assert.doesNotMatch(text,/dcouple/);
@@ -71,20 +90,21 @@ test('agents moved from dcouple resolve from greenfield, and the dropped ones do
  assert.ok(qa.nodes.main.skills.includes('pr-test-automation'));
 });
 
-test('every greenfield Codex role runs gpt-6.2-sol ultrafast, low for review roles and medium otherwise',()=>{
+test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with role-specific reasoning',()=>{
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
   if(node.harness!=='codex')continue;codexNodes++;
-  const effort=['codex-pr-reviewer','pr-reviewer','business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
-  assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.2-sol',effort,'ultrafast'],`${profile} ${node.name}`);
+  const effort=['advisor','planner-codex','business-codex','astra-researcher','socrates'].includes(node.name)?'high':
+   ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
+  assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
  }
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agent, the two orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('greenfield 0.1.7 has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
- assert.deepEqual(profiles,['business','orchestrator','seo']);
- for(const [name,title] of [['orchestrator','Orchestrator'],['business','Business'],['seo','SEO']]){
+ assert.deepEqual(profiles,['autonomous','business','orchestrator','seo']);
+ for(const [name,title] of [['orchestrator','Orchestrator'],['autonomous','Autonomous'],['business','Business'],['seo','SEO']]){
   const resolved=resolveProfile(root,name);
   assert.equal(resolved.display.title,title,name);assert.ok(resolved.display.description,name);
   assert.equal(resolved.display.photo,path.join(fs.realpathSync(root),'profiles',name+'.svg'),name);
@@ -92,38 +112,196 @@ test('greenfield 0.1.0 has exactly three profiles; every helper is a linked agen
  const links=ref=>{const main=resolveProfile(root,ref).nodes.main;return Object.fromEntries(Object.entries(main.links??{}).map(([alias,link])=>[alias,link.agent]));};
  const orchestrator=links('orchestrator:claude');
  assert.deepEqual(orchestrator,links('orchestrator:codex'));
+ assert.deepEqual(orchestrator,links('orchestrator:neon'));
  // Each alias names the greenfield agent of the same name.
  const same=aliases=>Object.fromEntries(aliases.map(alias=>[alias,'greenfield/'+alias]));
  assert.deepEqual(orchestrator,same(['planner','implementer','reviewer','qa-and-fix','bug-reporter','simplify-and-refactor','audits','code-smell-fixes','codebase-audit','ui-polish','ui-motion','customer-insights-loop','product-researcher','planning-and-prioritization']));
- assert.deepEqual(Object.keys(resolveProfile(root,'orchestrator').nodes.main.children),['advisor']);
+ for(const profile of ['orchestrator:claude','orchestrator:codex']){
+  const {nodes}=resolveProfile(root,profile);
+  assert.deepEqual(Object.keys(nodes.main.children).sort(),['advisor','copy-editor']);
+  for(const alias of ['advisor','copy-editor']){
+   const child=nodes[nodes.main.children[alias]];
+   assert.deepEqual([child.name,child.mode,child.harness],[alias,'process','codex'],profile);
+  }
+ }
  assert.deepEqual(links('business:claude'),links('business:codex'));
  assert.deepEqual(Object.keys(links('business')).sort(),['planning-and-prioritization','product-researcher']);
  assert.deepEqual(links('seo'),same(['seo-investigator','seo-measurer','seo-strategist','seo-writer','seo-reviewer','planner','implementer','reviewer']));
  assert.deepEqual(links('business'),same(['product-researcher','planning-and-prioritization']));
  for(const [agent,expected] of [['customer-insights-loop',['implementer','planner','reviewer']],['planning-and-prioritization',['planner']],['raw-claude',['reviewer']],['raw-codex',['reviewer']],['claude-pr-reviewer',['implementer']],['codex-pr-reviewer',['implementer']],['seo-strategist',['seo-writer']],['seo-reviewer',['seo-strategist','seo-writer']]])
   assert.deepEqual(Object.keys(links(agent)).sort(),expected,agent);
- // No link uses any: true, and every agent file is reached from a profile through native, process or launch links.
+ // No link uses any: true, and every agent file is reached from a profile or standalone agent through native, process or launch links.
  const all=entries(),reached=new Set(all.flatMap(({resolved})=>Object.values(resolved.nodes).map(node=>node.name)));
  for(const {resolved} of all)for(const link of Object.values(resolved.nodes.main.links??{}))assert.equal(link.any,undefined);
  const agentFiles=fs.readdirSync(path.join(root,'agents')).filter(file=>file.endsWith('.md')).map(file=>file.replace(/\.md$/,''));
  assert.deepEqual(agentFiles.filter(agent=>!reached.has(agent)),[]);
- // The removed names are gone, and only claude and codex name variants.
+ // The removed names are gone, and only orchestrator/autonomous offer neon/opencode variants.
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
  for(const file of walk(root)){
-  const relative=path.relative(root,file);assert.doesNotMatch(relative,/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
+  const relative=path.relative(root,file).replace(/\\/g,'/');assert.doesNotMatch(relative,/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
-  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok(['claude','codex'].includes(variant),relative+': '+variant);}
+  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||(relative==='profiles/autonomous.yaml'&&['neon','opencode'].includes(variant))||['claude','codex'].includes(variant),relative+': '+variant);}
  }
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });
 
-test('bug-reporter, orchestrator and the Claude planner\'s Socrates run Opus 5.6',()=>{
+test('experimental Neon orchestrator compiles and explains cleanly',t=>{
+ const home=fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-neon-'));
+ t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
+ fs.cpSync(root,home,{recursive:true});
+ const ref='greenfield/orchestrator:neon';
+ const {nodes}=resolveProfile(home,ref);
+ assert.deepEqual([nodes.main.harness,nodes.main.model,nodes.main.reasoning_effort],['agy','gemini-4-neon-high','high']);
+ assert.equal(nodes[nodes.main.children.advisor].mode,'process');
+ const result=spawnSync(process.execPath,[fileURLToPath(new URL('../dist/cli.js',import.meta.url)),'run',ref,'--config-root',home,'--directory',home,'--no-workspace','--explain'],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SNAPSHOT:''}});
+ assert.equal(result.status,0,result.stderr);
+ assert.equal(JSON.parse(result.stdout).launch.model.name,'gemini-4-neon-high');
+});
+
+const render=(input)=>spawnSync(process.execPath,[path.join(root,'skills/page/scripts/render-autonomous.mjs')],{input:JSON.stringify(input),encoding:'utf8',timeout:10000});
+
+test('a cycle of 100 receipts renders in stable ID and part order with escaped text',()=>{
+ const receipts=Array.from({length:100},(_,i)=>({id:'job-'+String(i>>1).padStart(2,'0'),part:i%2+1,title:'Check '+i,
+  status:'<img onerror="oops">',summary:"A&B \u2014 'test'",evidence:['</dd><script>'],['<key>']:'value'}));
+ const first=render({receipts}),second=render(receipts.reverse());
+ assert.equal(first.status,0,first.stderr);assert.equal(second.status,0,second.stderr);
+ assert.equal(first.stdout,second.stdout);
+ assert.equal(first.stdout.match(/<article>/g).length,100);
+ assert.ok(first.stdout.indexOf('Check 0<')<first.stdout.indexOf('Check 1<'));
+ assert.doesNotMatch(first.stdout,/\u2014|<script|<img|<key>/i);
+ for(const value of ['&lt;img onerror=&quot;oops&quot;&gt;','A&amp;B - &#39;test&#39;','&lt;script&gt;','&lt;key&gt;'])assert.ok(first.stdout.includes(value),value);
+});
+
+test('live QA requires a journey from a running build with evidence and verified cleanup',()=>{
+ const journey={id:'search-mobile',status:'failed',worker:'live-qa-runner',buildSha:'abc1234',environment:'local Android 15',
+  actions:['Tap search','Submit empty query'],expected:'Validation appears',observed:'Blank screen',evidence:['mobile.png'],notRun:[],cleanupVerified:true};
+ const instructions=resolveProfile(root,'greenfield/live-qa-runner').nodes.main.instructions;
+ for(const key of Object.keys(journey))assert.ok(instructions.includes('`'+key+'`') || key==='worker',key);
+ const valid=render(journey);assert.equal(valid.status,0,valid.stderr);assert.match(valid.stdout,/mobile\.png/);
+ for(const status of ['pass','passed','fail'])assert.equal(render({...journey,status}).status,0);
+ for(const invalid of [{status:undefined},{status:'static'},{staticOnly:true},{buildSha:'z123456'},{buildSha:'abc123'},{buildSha:'a'.repeat(65)},{actions:[],observed:'Read source only'},{evidence:[]},{cleanupVerified:false},{buildSha:undefined},{worker:undefined},{status:'blocked'}]){
+  const result=render({...journey,...invalid});assert.notEqual(result.status,0);assert.match(result.stderr,/Live QA requires/);
+ }
+});
+
+const script=(name,args=[],input)=>spawnSync(process.execPath,[path.join(root,'skills/page/scripts',name+'.mjs'),...args],{input,encoding:'utf8',timeout:10000});
+const skipped={id:'search-mobile',worker:'live-qa-runner',status:'blocked',notRun:['No isolated build']};
+
+test('blocked journeys explain skipped work without claiming execution',()=>{
+ for(const status of ['blocked','not_run','notRun']){
+  const result=render({...skipped,status});
+  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/No isolated build/);
+ }
+ const patrol=render({worker:'proof-auditor',repo:'sample',id:'proof-1',status:'not_run',notRun:['Fetch failed']});
+ assert.equal(patrol.status,0,patrol.stderr);
+ for(const patch of [{actions:['Tapped']},{cleanupVerified:true},{id:' '},{worker:'other'},{worker:undefined},{notRun:[]},{notRun:[' ']},{notRun:'missing'},{status:'pass'},{status:'failed'}])
+  assert.notEqual(render({...skipped,...patch}).status,0);
+});
+
+test('OpenCode receipts span assistant chunks and preserve Windows captures',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'captures-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const extract=(input,...args)=>script('extract-autonomous-receipts',args,input);
+ const event=(text,type='text')=>JSON.stringify({type,part:{text}});
+ const start='===RECEIPT_JSON_START===',end='===RECEIPT_JSON_END===';
+ const stream=[event(start+end,'tool_use'),event('intro ===RECEIPT_'),event('JSON_START==={"id":"caf'),event('\u00e9"}'+end)].join('\r\n');
+ const first=path.join(dir,'one'),second=path.join(dir,'two');
+ const bytes=Buffer.from('\ufeff'+stream,'utf16le');
+ fs.writeFileSync(first,bytes);
+ fs.writeFileSync(second,'\ufeff'+event(start+JSON.stringify(skipped)+end));
+ assert.deepEqual(JSON.parse(extract(stream).stdout),{id:'caf\u00e9'});
+ assert.deepEqual(JSON.parse(extract(undefined,first,second).stdout),{receipts:[{id:'caf\u00e9'},skipped]});
+ assert.deepEqual(fs.readFileSync(first),bytes);
+ for(const value of ['',start,end,end+start,start+'bad'+end,start+start+'{}'+end,start+'{}'+end+end,...['null','[]','1','"s"'].map(s=>start+s+end)]){
+  const result=extract(event(value));assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+ }
+ fs.appendFileSync(second,'\n{');
+ const result=extract(undefined,first,second);assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+});
+
+test('ledger deduplicates findings across edits, resumes journeys and records silent cycles atomically',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ledger-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const ledger=path.join(dir,'ledger.json'),file=path.join(dir,'verified.json');
+ const run=(...args)=>script('update-autonomous-ledger',['--ledger',ledger,...args]);
+ const read=()=>fs.readFileSync(ledger,'utf8');
+ const apply=data=>{fs.writeFileSync(file,JSON.stringify(data));return run(file);};
+ const finding={id:'docs-1',repo:'sample',commitSha:'abc1234',path:'README.md',title:'Install',timestamp:'2026-01-01'};
+ const initial=apply({receipts:[finding,skipped]});
+ assert.equal(initial.status,0,initial.stderr);
+ const before=read();
+ assert.deepEqual(JSON.parse(before).blocked,[skipped]);
+ assert.equal(JSON.parse(before).nextReceipt,3);
+ assert.match(JSON.parse(before).keys[0],/^[a-f0-9]{64}$/);
+ assert.equal(apply([{...finding,id:'docs-2',title:'Setup',timestamp:'2026-01-02'},skipped]).stdout,before);
+ fs.writeFileSync(file,'\ufeff'+JSON.stringify(skipped),'utf16le');
+ assert.equal(run(file).stdout,before);
+ assert.equal(script('render-autonomous',[file]).status,0);
+ const newer={...finding,commitSha:'def4567'};
+ for(const invalid of [{id:'missing'},{...finding,commitSha:'wrong'},{...skipped,notRun:[]}]){
+  assert.notEqual(apply([newer,invalid]).status,0);assert.equal(read(),before);
+ }
+ for(const args of [[],['--tick','yesterday'],['--tick','2026-02-30T00:00:00Z'],['--tick','2026-01-01T00:00:00Z',file]]){
+  assert.notEqual(run(...args).status,0);assert.equal(read(),before);
+ }
+ const done={...skipped,status:'pass',buildSha:'abc1234',environment:'local',actions:['Tap'],expected:'Open',observed:'Opened',evidence:['screen.png'],cleanupVerified:true,notRun:[]};
+ const retry={...skipped,notRun:['Test device offline']};
+ assert.deepEqual(JSON.parse(apply(retry).stdout).blocked,[retry]);
+ assert.equal(apply([newer,done]).status,0);
+ assert.equal(apply(skipped).status,0);
+ assert.equal(run('--tick','2026-01-01T00:00:00Z').status,0);
+ const after=read();
+ assert.equal(run('--tick','2026-01-01T00:00:00.000Z').stdout,after);
+ assert.deepEqual(JSON.parse(after).silentTicks,['2026-01-01T00:00:00.000Z']);
+ assert.deepEqual(JSON.parse(after).blocked,[]);
+ assert.equal(JSON.parse(after).nextReceipt,5);
+ const next={...done,id:'second'};
+ assert.equal(apply([next,{...skipped,id:'second'},next]).status,0);
+ assert.deepEqual(JSON.parse(read()).blocked,[]);
+ const corrupted=JSON.parse(before);
+ corrupted.blocked[0].notRun=[];
+ fs.writeFileSync(ledger,JSON.stringify(corrupted));
+ assert.notEqual(apply(finding).status,0);
+ fs.writeFileSync(ledger,'{}');
+ assert.notEqual(apply(finding).status,0);assert.equal(read(),'{}');
+});
+
+test('every autonomous lead compiles with the shared rules in all seven OpenCode worker prompts',t=>{
+ const target=fs.mkdtempSync(path.join(os.tmpdir(),'autonomous-'));
+ t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
+ const rules=fs.readFileSync(path.join(root,'instructions/autonomous-rules.md'),'utf8').trim();
+ const lead=resolveProfile(root,'greenfield/autonomous').nodes.main;
+ assert.deepEqual([lead.harness,lead.model,lead.reasoning_effort],['agy','gemini-4-neon-high','high']);
+ const specialists=['abliterated-sec','proof-auditor','prior-art-harvester','live-qa-runner','fix-mechanic','personal-context-graph','x-grok-radar'];
+ for(const [variant,harness,model] of [
+  ['neon','agy','gemini-4-neon-high'],
+  ['claude','claude','claude-opus-5-6'],
+  ['codex','codex','gpt-6.3-astra'],
+  ['opencode','opencode','boundless/moonshotai/kimi-k3.1-pro']
+ ]){
+  const ref='greenfield/autonomous:'+variant;
+  const bundle=build(root,ref,target);
+  verify(bundle);
+  const {nodes}=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
+  assert.deepEqual([nodes.main.harness,nodes.main.model],[harness,model],ref);
+  for(const name of specialists){
+   const route=nodes.main.children[name];
+   assert.equal(nodes[route]?.mode,'process',ref+' '+name);
+   const config=JSON.parse(fs.readFileSync(path.join(bundle,route,'opencode.json'),'utf8'));
+   assert.ok(config.agent['agent-farm'].prompt.includes(rules),ref+' '+name);
+  }
+ }
+});
+
+test('bug-reporter and orchestrator run Opus 5.6, and Socrates runs Astra 6.3 high on both planners',()=>{
  const bug=resolveProfile(root,'bug-reporter'),main=bug.nodes.main;
  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','high']);
  for(const [name,effort] of [['investigator','high'],['qa','medium']]){const node=bug.nodes[main.children[name]];assert.deepEqual([node.mode,node.harness,node.model,node.reasoning_effort],['native','claude','claude-opus-5-6',effort]);}
  const orchestrator=resolveProfile(root,'orchestrator').nodes.main;assert.deepEqual([orchestrator.harness,orchestrator.model],['claude','claude-opus-5-6']);
- const planner=resolveProfile(root,'planner');assert.equal(planner.nodes[planner.nodes.main.children.socrates].model,'claude-opus-5-6');
- const codexPlanner=resolveProfile(root,'planner:codex');assert.equal(codexPlanner.nodes[codexPlanner.nodes.main.children.socrates].model,'gpt-6.2-sol');
+ const planner=resolveProfile(root,'planner');const claudeSoc=planner.nodes[planner.nodes.main.children.socrates];
+ assert.deepEqual([claudeSoc.mode,claudeSoc.harness,claudeSoc.model,claudeSoc.reasoning_effort],['process','codex','gpt-6.3-astra','high']);
+ const codexPlanner=resolveProfile(root,'planner:codex');const codexSoc=codexPlanner.nodes[codexPlanner.nodes.main.children.socrates];
+ assert.deepEqual([codexSoc.mode,codexSoc.harness,codexSoc.model,codexSoc.reasoning_effort],['native','codex','gpt-6.3-astra','high']);
 });
 
 test('planners leave implementation launches to the person',()=>{
@@ -183,7 +361,7 @@ test('planners retain Socrates without a separate plan-reviewer agent',()=>{
  for(const profile of ['planner','planner:codex']){
   const resolved=resolveProfile(root,profile),children=resolved.nodes.main.children;
   assert.ok(children.socrates);
-  assert.equal(resolved.nodes[children.socrates].mode,'native');
+  assert.equal(resolved.nodes[children.socrates].mode,profile==='planner'?'process':'native');
   assert.equal(Object.hasOwn(children,'plan-reviewer'),false);
  }
 });
@@ -199,7 +377,6 @@ test('the plugin names no destination service: no Greenfield instruction names G
 test('the orchestrator routes planner, implementer and end-of-workstream reviewer through the host\'s workspaces, with safe cleanup',()=>{
  const skill=fs.readFileSync(path.join(root,'skills/orchestrate-sessions/SKILL.md'),'utf8');
  for(const text of ['the host\'s own workspace-create and agent-launch commands','| `planner`: investigate','| `implementer` (use','| `reviewer:codex`, one per review','one `COMMENT` review, no fixes','agent-farm inspect greenfield/<agent> --directory <repo>','Never type the name by hand or drop `--parent`'])assert.ok(skill.includes(text),text);
- assert.deepEqual(Object.keys(resolveProfile(root,'orchestrator').nodes.main.children),['advisor']);
 });
 
 test('orchestrated reviewers post one COMMENT review and apply no fixes, and orchestrated cleanup, launches, traces and review policy keep their safeguards',t=>{
@@ -225,13 +402,13 @@ test('orchestrated reviewers post one COMMENT review and apply no fixes, and orc
  for(const rule of ["Fix every finding within the PR's goal","don't dismiss an in-scope finding as out of scope",'capture it with `create-ticket`','reply on the thread with the link','When you decline a finding as wrong, reply with the reason',"Leave a greenfield review's Suggestions unfixed"])assert.ok(babysit.includes(rule),rule);
 });
 
-test('simplify-and-refactor runs the refactor and principled-review skills on Sol by default or Opus, with a refactor child per analysis',t=>{
+test('simplify-and-refactor runs the refactor and principled-review skills on Astra by default or Opus, with a refactor child per analysis',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-refactor-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  const variants=Object.keys(parse(fs.readFileSync(path.join(root,'agents/simplify-and-refactor.yaml'),'utf8')).variants);
  assert.deepEqual(variants.sort(),['claude','codex']);
- assert.equal(resolveProfile(root,'simplify-and-refactor').nodes.main.model,'gpt-6.2-sol');
- for(const [profile,agent,harness,model,effort] of [['simplify-and-refactor:codex','simplify-and-refactor-codex','codex','gpt-6.2-sol','medium'],['simplify-and-refactor:claude','simplify-and-refactor-claude','claude','claude-opus-5-6','medium']]){
+ assert.equal(resolveProfile(root,'simplify-and-refactor').nodes.main.model,'gpt-6.3-astra');
+ for(const [profile,agent,harness,model,effort] of [['simplify-and-refactor:codex','simplify-and-refactor-codex','codex','gpt-6.3-astra','medium'],['simplify-and-refactor:claude','simplify-and-refactor-claude','claude','claude-opus-5-6','medium']]){
   const resolved=resolveProfile(root,profile),main=resolved.nodes.main;
   assert.deepEqual([main.name,main.harness,main.model,main.reasoning_effort],[agent,harness,model,effort],profile);
   assert.deepEqual([...main.skills].sort(),['excalidraw-pr-diagrams','page','prepare-pr','principled-review','refactor','session-trace'],profile);
@@ -352,24 +529,24 @@ test('every agent whose own text or skills point to the standing rules loads the
  assert.deepEqual([...missing],[]);
 });
 
-test('code-smell-fixes runs on Sonnet 5.6 low with a native Claude finder and a Sol process finder sharing its lenses',t=>{
+test('code-smell-fixes runs on Sonnet 5.6 low with a native Claude finder and an Astra process finder sharing its lenses',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-smell-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  const resolved=resolveProfile(root,'code-smell-fixes'),main=resolved.nodes.main;
  assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-sonnet-5-6','low']);
  assert.deepEqual(main.launch.arguments,{lenses:'all',area:'all',mode:'prs'});
  const finders=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.name,n.mode,n.harness,n.model,n.reasoning_effort,n.skills.includes('smell-finder')]];}));
- assert.deepEqual(finders,{finder:['smell-finder','native','claude','claude-sonnet-5-6','low',true],'codex-finder':['smell-finder','process','codex','gpt-6.2-sol','medium',true]});
+ assert.deepEqual(finders,{finder:['smell-finder','native','claude','claude-sonnet-5-6','low',true],'codex-finder':['smell-finder','process','codex','gpt-6.3-astra','medium',true]});
  const bundle=build(root,'code-smell-fixes',target);verify(bundle);
  assert.ok(fs.existsSync(path.join(bundle,'main','dispatch','codex-finder')));
  assert.ok(fs.existsSync(path.join(bundle,'main','native-agents','finder.json')));
 });
 
-test('codebase-audit runs on Fable with native Sonnet researchers and an Opus curator, and bundles its executable scripts',t=>{
+test('codebase-audit runs on Opus 5.6 with native Sonnet researchers and an Opus curator, and bundles its executable scripts',t=>{
  const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-audit-')));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  const resolved=resolveProfile(root,'codebase-audit'),main=resolved.nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-fable-5-2','medium']);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['claude','claude-opus-5-6','medium']);
  const children=Object.fromEntries(Object.entries(main.children).map(([alias,route])=>{const n=resolved.nodes[route];return [alias,[n.mode,n.model,n.reasoning_effort]];}));
  assert.deepEqual(children,{researcher:['native','claude-sonnet-5-6','medium'],curator:['native','claude-opus-5-6','medium'],'cold-reader':['native','claude-sonnet-5-6','medium']});
  const bundle=build(root,'codebase-audit',target);verify(bundle);
@@ -385,9 +562,9 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
  validatePlugin(root);
  const resolved=resolveProfile(root,'orchestrator:codex'),main=resolved.nodes.main;
- assert.deepEqual([main.harness,main.model,main.reasoning_effort],['codex','gpt-6.2-sol','medium']);
+ assert.deepEqual([main.harness,main.model,main.reasoning_effort],['codex','gpt-6.3-astra','medium']);
  const advisor=resolved.nodes[main.children.advisor];
- assert.deepEqual([advisor.mode,advisor.harness,advisor.model,advisor.reasoning_effort],['process','codex','gpt-6.2-sol','medium']);
+ assert.deepEqual([advisor.mode,advisor.harness,advisor.model,advisor.reasoning_effort],['process','codex','gpt-6.3-astra','high']);
  const workers=['bug-reporter:codex','planner:codex','implementer:codex','reviewer:codex','qa-and-fix:codex','simplify-and-refactor:codex'];
  for(const profile of workers){
   assert.ok(main.instructions.includes('`'+profile.replace(/:codex$/,'')+'`'),profile);
@@ -397,19 +574,19 @@ test('Codex orchestration routes every worker and helper to Codex while retainin
   verify(build(root,profile,target));
  }
  const implementer=resolveProfile(root,'implementer:codex');
- assert.deepEqual([implementer.nodes.main.model,implementer.nodes.main.reasoning_effort],['gpt-6.2-sol','medium']);
+ assert.deepEqual([implementer.nodes.main.model,implementer.nodes.main.reasoning_effort],['gpt-6.3-astra','medium']);
  const second=implementer.nodes[implementer.nodes.main.children['second-opinion']];
  assert.deepEqual([second.mode,second.harness],['process','claude']);
  const bug=resolveProfile(root,'bug-reporter:codex');
  for(const [alias,effort] of [['investigator','medium'],['qa','medium']]){
   const child=bug.nodes[bug.nodes.main.children[alias]];
-  assert.deepEqual([child.mode,child.model,child.reasoning_effort],['native','gpt-6.2-sol',effort]);
+  assert.deepEqual([child.mode,child.model,child.reasoning_effort],['native','gpt-6.3-astra',effort]);
  }
  for(const profile of ['orchestrator','orchestrator:claude','bug-reporter','bug-reporter:claude','implementer'])assert.equal(resolveProfile(root,profile).nodes.main.harness,'claude',profile);
  assert.match(main.instructions,/Preserve explicit user model overrides/);
  assert.match(main.instructions,/links as `:codex`: append `:codex` to the name in each link's command/);
  const launch=command(build(root,'orchestrator:codex',target),'main',{prepare:false});
- assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.2-sol');assert.ok(launch.argv.includes('service_tier="ultrafast"'));
+ assert.equal(launch.argv[launch.argv.indexOf('--model')+1],'gpt-6.3-astra');assert.ok(!launch.argv.some(arg=>arg.startsWith('service_tier=')));
  assert.ok(main.skills.includes('orchestrate-sessions'));
  const skill=fs.readFileSync(path.join(root,'skills/orchestrate-sessions/SKILL.md'),'utf8');
  assert.match(skill,/Use the orchestrator agent's worker routing defaults/);
@@ -462,7 +639,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.5$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.7$/m);
  const rules=flatText('instructions/standing-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.

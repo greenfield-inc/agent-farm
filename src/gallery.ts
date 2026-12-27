@@ -8,7 +8,7 @@ import {loadHostSettings} from './config.js';
 import {assertSafeTarget,offReceipt,publishedCopy,readReceipt,receiptPath,replacePlugin,uninstallPlugin,validatePlugin,withInstallLock,writeWhole,type Gallery,type Receipt,type Waiting} from './plugins.js';
 import {compareVersions,decodePackage,fingerprint,versionPattern,writePackage,type PackageFile} from './profile-package.js';
 import {describePowers,readPowers,visible,type Flag,type Power,type Words} from './profile-powers.js';
-import {readList,type PulledList} from './profile-pulled.js';
+import {readList,registryJson,type PulledList} from './profile-pulled.js';
 import {checkUpload} from './profile-upload.js';
 import {flagLines,plain,powerLine,registryAddress} from './publish.js';
 import {hash,type Manifest} from './runtime.js';
@@ -83,18 +83,20 @@ const allInstalled=(root:string):Installed[]=>receiptNames(root).flatMap(name=>i
 
 interface Offer{version:string;fingerprint:string;live_at:number}
 async function offers(registry:Registry,profile:string,signal:AbortSignal):Promise<Offer[]>{
- const answer=JSON.parse((await get(registry,`profiles/${profile}`,textLimit,signal)).toString()) as {versions?:unknown}|null;
+ const route=`profiles/${profile}`;
+ const answer=registryJson((await get(registry,route,textLimit,signal)).toString(),route) as {versions?:unknown}|null;
  if(!Array.isArray(answer?.versions))throw new Error('The registry sent no list of versions');
  return (answer.versions as Array<Record<string,unknown>|null>).filter(item=>item?.status==='live'&&typeof item.version==='string'&&versionPattern.test(item.version)&&typeof item.fingerprint==='string'&&/^sha256:[0-9a-f]{64}$/.test(item.fingerprint))
   .map(item=>({version:item!.version as string,fingerprint:item!.fingerprint as string,live_at:Date.parse(String(item!.live_at))})).sort((a,b)=>compareVersions(b.version,a.version));
 }
 
 /** Files checked as the registry checks them, in a thread with a time limit, and known to be exactly this version's. */
-async function openPackage(bytes:Buffer,name:string,offer:Offer,limit:number):Promise<{files:PackageFile[];flags:Flag[]}>{
+async function openPackage(bytes:Buffer,route:string,name:string,offer:Offer,limit:number):Promise<{files:PackageFile[];flags:Flag[]}>{
  if(fingerprint(bytes)!==offer.fingerprint)throw new Error(`What the registry sent does not match the fingerprint of version ${offer.version}`);
- const checked=await checkUpload(Buffer.from(JSON.stringify({notes:'-',package:JSON.parse(bytes.toString())})),limit);
+ const pkg=registryJson(bytes.toString(),route);
+ const checked=await checkUpload(Buffer.from(JSON.stringify({notes:'-',package:pkg})),limit);
  if(checked.fingerprint!==offer.fingerprint||checked.name!==name||checked.version!==offer.version)throw new Error(`What the registry sent is ${checked.name} ${checked.version}, not ${name} ${offer.version}`);
- return {files:decodePackage(JSON.parse(bytes.toString())),flags:checked.flags};
+ return {files:decodePackage(pkg),flags:checked.flags};
 }
 function publishedFiles(item:Installed):PackageFile[]{
  const file=path.join(item.folder,publishedCopy),bytes=fs.existsSync(file)?fs.readFileSync(file):Buffer.alloc(0);
@@ -255,8 +257,8 @@ async function change_(root:string,registry:Registry,list:PulledList,profile:str
  }
  if(clash&&clash.fingerprint!==offer.fingerprint)throw new Error(`${label} is not the version this merge is for`);
 
- const bytes=await get(registry,`profiles/${profile}/versions/${offer.version}/download`,packageLimit,signal);
- const {files:next,flags}=await openPackage(bytes,name,offer,change.automatic?Math.max(1,change.automatic.deadline-Date.now()):20_000);
+ const route=`profiles/${profile}/versions/${offer.version}/download`,bytes=await get(registry,route,packageLimit,signal);
+ const {files:next,flags}=await openPackage(bytes,route,name,offer,change.automatic?Math.max(1,change.automatic.deadline-Date.now()):20_000);
  const before=new Map(old.map(file=>[file.path,file])),powers=comparePowers(next,old);
  const newFlags=flags.filter(flag=>{const was=before.get(flag.file);return !was||!same(was,next.find(file=>file.path===flag.file)!);});
  const waiting=(clashes:string[]=[]):Waiting=>({version:offer.version,fingerprint:offer.fingerprint,fresh:powers.fresh.map(shownPower),clashes:clashes.map(visible),...(clash?{merged:true}:{})});

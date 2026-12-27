@@ -10,19 +10,24 @@ person can read.
   `POST sign-in/token` with `{device_code}` (202 and `interval` while waiting).
   It answers `{token, expires_at, login}`. The GitHub account needs two-factor on.
 - Send `Authorization: Bearer TOKEN` with everything else. A token stops working
-  after 30 days without use, on `POST sign-out`, or when the operator ends that person's sign-ins.
+  after 30 days without use, 90 days after the sign-in however much it is used, on `POST sign-out`, or when the
+  operator ends that person's sign-ins.
 - Every member of an organization reads all its Sessions. Only a Session's owner,
   the person who first sent it, can add to it. The owner or an admin of the
   organization can delete it.
 - Membership is read on every request, and again once its body has arrived. For anyone else, an organization answers
-  the same 404 as one that doesn't exist.
+  the same 404 as one that doesn't exist. When the service can't read it, the answer is 503 with `retry-after`, never
+  401, 403 or 404: keep everything and send again later. Sign-in answers the same way.
+- **Ids are permanent, names aren't.** A person's `id` and an organization's `key` never change and are made by the
+  service: store and compare those. A key matches `^[a-z][a-z0-9-]{0,63}$`. A `login` or a `name` can change at any
+  time and is only for showing. The service doesn't ask for or keep a person's email address.
 - A token works for all of its person's organizations. **Agent Farm must search only
   the organization the agent's own Session is saved to;** the service can't tell
   which Session a search comes from.
 
 ## Sending
 
-`S` is `organizations/ORG/sessions/ID`. `ID`, `CID` and `STREAM` are yours to choose:
+`S` is `organizations/ORG/sessions/ID`. `ORG` is the organization's `key` from `GET me`. `ID`, `CID` and `STREAM` are yours to choose:
 1 to 128 of `A-Z a-z 0-9 . _ -`, starting with a letter or digit. Addresses end up in
 server logs, so use ids there, never names. Times are ISO 8601.
 
@@ -58,7 +63,7 @@ server logs, so use ids there, never names. Times are ISO 8601.
 
 | Request | Answer |
 | --- | --- |
-| `GET me` | `{login, name, organizations: [{name, admin}]}` |
+| `GET me` | `{id, login, name, organizations: [{key, name, admin}]}`: the person, and each organization's key, display name and whether they are an admin |
 | `GET organizations/ORG/sessions?before=&limit=` | `{sessions, next}`, latest start first |
 | `GET S` | The Session, its `conversations`, `files` and `records` |
 | `GET S/conversations/CID/messages?from=&limit=` | `{messages: [{number, role, at, text}], first, next}` |
@@ -67,7 +72,7 @@ server logs, so use ids there, never names. Times are ISO 8601.
 | `POST organizations/ORG/search` | Below |
 | `DELETE S` | Gone for good: rows, search and stored files |
 
-- A Session is `{id, name, owner: {login, name}, computer, agent, model, started_at,
+- A Session is `{id, name, owner: {id, login, name}, computer, agent, model, started_at,
   ended_at, updated_at}`. Pass a list's `next` as `before` for the next page; null means
   that was the last.
 - **What is new**, for a live view later: ask for messages from the last `next`, or
@@ -102,6 +107,7 @@ instructions.
 | Messages in one request | 500 sent, 200 read (about 1 million characters) |
 | A body | 2 minutes to arrive, then 408 |
 | All bodies at once | 256 MiB in each copy of the service, then 503 with `retry-after`. A gzipped one counts as the most it may unpack to until it has |
+| The database | 503 with `retry-after` when it is too slow; nothing waits longer than 20 seconds for one answer of it |
 | One address | 3,000 requests a minute, 60 of them to sign in |
 | A person | 600 requests and 256 MiB a minute, then 429 with `retry-after` in seconds |
 

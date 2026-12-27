@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {exportLimits} from '../dist/telemetry-query.js';
 import {exportTelemetry} from '../dist/telemetry-export.js';
 import {writeLink} from './harness.mjs';
 
@@ -54,7 +55,7 @@ test('export keeps what happened and artifact identity, selecting only roots and
 
 test('running snapshots refresh using recorded roots, and completion is enforced',t=>{
   const f=fixture(t),s=f.session({},'running');
-  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id],requireFinished:true}),/not finished/);
+  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id],requireFinished:true}),/not finished.*after exit.*omit --require-finished/);
   assert.equal(f.read().telemetry,undefined);
   assert.equal(exportTelemetry({...f.options,currentSession:s.id},{bundle:f.bundle,sessionIds:['current']}).complete,false);
   fs.writeFileSync(path.join(s.dir,'session.json'),JSON.stringify({...s.metadata,state:'finished'}));
@@ -66,6 +67,8 @@ test('running snapshots refresh using recorded roots, and completion is enforced
 test('content export requires explicit consent, and rejects invalid roots and unsafe paths',t=>{
   const f=fixture(t),s=f.session({'agent_farm.capture_content':true});
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]}),/include-content/);
+  const malformed=f.session({'agent_farm.capture_content':'true'});
+  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[malformed.id]}),/Invalid session capture flag/);
   assert.equal(fs.existsSync(path.join(f.bundle,'.agent-farm-export.lock')),false);
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle}),/explicit session/);
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:['../secret']}),/session ID/);
@@ -74,14 +77,10 @@ test('content export requires explicit consent, and rejects invalid roots and un
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,includeContent:true}),/symlinks/);
 });
 
-test('source symlinks, locked bundles, and oversized signals fail without a successful snapshot',t=>{
+test('source symlinks and locked bundles fail without a successful snapshot',t=>{
   const f=fixture(t),s=f.session(),signal=path.join(s.dir,'logs.jsonl');
   fs.unlinkSync(signal);writeLink(s.dir,signal);
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]}));
-  // Grain takes at most 50 MiB per file, so an exported file stops at 48 MiB.
-  fs.unlinkSync(signal);fs.writeFileSync(signal,logs(['api_request']));
-  fs.writeFileSync(path.join(s.dir,'metrics.jsonl'),Buffer.alloc(49*1024*1024,'{"resourceMetrics":[]}\n'));
-  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]}),/byte limits/);
   fs.writeFileSync(path.join(f.bundle,'.agent-farm-export.lock'),'');
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]}),/EEXIST/);
   assert.equal(f.read().telemetry,undefined);
@@ -146,4 +145,80 @@ test('re-exporting removes a traces file an earlier export left',t=>{
   fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(path.join(dir,'traces.jsonl'),'old raw spans\n');
   exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]});
   assert.equal(fs.existsSync(path.join(dir,'traces.jsonl')),false);
+});
+
+test('refresh accepts original v1 records and round trips current launch roots',t=>{
+  const f=fixture(t),first=f.session(),second=f.session({'agent_farm.launch.id':'review'});
+  const telemetry={version:1,session_ids:[first.id],exported_session_ids:[first.id],directory:'evidence/telemetry',
+    exported_at:'2026-11-03T00:00:00Z',complete:true,publication:'pending',extra:'future field'};
+  fs.writeFileSync(f.manifestFile,JSON.stringify({...f.manifest,telemetry}));
+  exportTelemetry(f.options,{bundle:f.bundle,launchIds:['review']});
+  const refreshed=exportTelemetry(f.options,{bundle:f.bundle});
+  assert.deepEqual(refreshed.session_ids,[first.id,second.id]);
+  assert.deepEqual(refreshed.launch_ids,['review']);
+  assert.deepEqual(f.read().published,f.manifest.published);
+});
+
+test('corrupt or unsupported records cannot silently replace roots or select current',t=>{
+  const f=fixture(t),s=f.session();
+  for(const bad of [{version:2},{session_ids:null},{session_ids:[]},{session_ids:['current']},{session_ids:['../private']},
+    {launch_ids:[1]},{exported_session_ids:[null]},{exported_session_ids:[randomUUID()]},{directory:'../outside'},{complete:'yes'}]){
+    const telemetry={version:1,session_ids:[s.id],...bad};
+    fs.writeFileSync(f.manifestFile,JSON.stringify({...f.manifest,telemetry}));
+    assert.throws(()=>exportTelemetry({...f.options,currentSession:s.id},{bundle:f.bundle,sessionIds:[s.id]}),/bundle telemetry metadata/);
+    assert.deepEqual(f.read().telemetry,telemetry);
+    assert.equal(fs.existsSync(path.join(f.bundle,'evidence')),false);
+  }
+});
+
+test('large Codex streams keep messages, tool decisions and completion with exact omission counts',t=>{
+  const f=fixture(t),s=f.session({'agent_farm.harness':'codex'});
+  const field=(key,stringValue)=>({key,value:{stringValue}});
+  const delta=event('codex.sse_event',[field('event.kind','response.output_text.delta'),field('delta','x'.repeat(4096))]);
+  const batch=JSON.stringify({resourceLogs:[{scopeLogs:[{logRecords:Array(256).fill(delta)}]}]})+'\n';
+  const source=path.join(s.dir,'logs.jsonl');
+  fs.writeFileSync(source,logs(['codex.user_prompt'],[field('prompt','Which checks passed?')]));
+  for(let i=0;i<48;i++)fs.appendFileSync(source,batch);
+  const tail=[event('codex.tool_decision',[field('tool_name','exec_command')]),delta,
+    event('codex.tool_result',[field('output','passed '+'a'.repeat(6000))]),
+    event('codex.sse_event',[field('event.kind','response.completed'),field('message','All checks passed')])];
+  fs.appendFileSync(source,JSON.stringify({resourceLogs:[{scopeLogs:[{logRecords:tail}]}]})+'\n');
+  assert.ok(fs.statSync(source).size>48*1024*1024);
+  const result=exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]});
+  const target=path.join(f.bundle,'evidence/telemetry',s.id,'logs.jsonl'),text=fs.readFileSync(target,'utf8');
+  assert.ok(Buffer.byteLength(text)<8192);
+  assert.deepEqual(kinds(target),['codex.user_prompt','codex.tool_decision','codex.tool_result','codex.sse_event']);
+  assert.match(text,/Which checks passed/);assert.match(text,/exec_command/);assert.match(text,/passed a+.*more characters left out/);assert.match(text,/All checks passed/);
+  assert.equal(result.delta_events_left_out,12289);assert.equal(result.shortened_fields,1);
+  assert.deepEqual(result.events.left_out,{'codex.sse_event':12289});
+  assert.deepEqual(exportTelemetry(f.options,{bundle:f.bundle}).events,result.events);
+  assert.equal(fs.readFileSync(target,'utf8'),text);
+});
+
+test('file and total budgets skip whole batches and reserve room for later sessions',t=>{
+  const f=fixture(t),first=f.session(),last=f.session();
+  const limits={...exportLimits};
+  t.after(()=>Object.assign(exportLimits,limits));
+  Object.assign(exportLimits,{file:2048,total:4096});
+  const big=logs(['codex.tool_result'],[{key:'output',value:{stringValue:'x'.repeat(5000)}}]);
+  const metric=JSON.stringify({resourceMetrics:[],padding:'x'.repeat(1800)})+'\n';
+  for(const s of [first,last]){
+    fs.writeFileSync(path.join(s.dir,'logs.jsonl'),big+logs(['codex.tool_decision']));
+    fs.writeFileSync(path.join(s.dir,'metrics.jsonl'),metric+'{"resourceMetrics":[]}\n');
+  }
+  const result=exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[first.id,last.id]});
+  assert.equal(result.events_over_budget,2);assert.equal(result.shortened_fields,0);
+  assert.deepEqual(result.events,{kept:{'codex.tool_decision':2},left_out:{'codex.tool_result':2}});
+  assert.equal(result.metrics_left_out_bytes,1836);
+  let total=0;
+  for(const s of [first,last]){
+    const dir=path.join(f.bundle,'evidence/telemetry',s.id);
+    assert.deepEqual(kinds(path.join(dir,'logs.jsonl')),['codex.tool_decision']);
+    assert.equal(fs.readFileSync(path.join(dir,'metrics.jsonl'),'utf8'),(s===last?metric:'')+'{"resourceMetrics":[]}\n');
+    for(const file of fs.readdirSync(dir)){
+      const size=fs.statSync(path.join(dir,file)).size;
+      assert.ok(size<=2048);total+=size;
+    }
+  }
+  assert.ok(total<=4096);
 });
