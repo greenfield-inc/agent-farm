@@ -36,7 +36,7 @@ async function fixture(t){
   texts:(id,key)=>f.saved(key).conversations.get(id).messages.map(item=>item.text)};
  f.launch(uuid(1));return f;
 }
-const again=async f=>{const child=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home}});assert.equal(await new Promise(resolve=>child.once('close',resolve)),0);};
+const again=async f=>{const child=spawn(process.execPath,[cli,'history','again','pay','--config-root',f.root],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});assert.equal(await new Promise(resolve=>child.once('close',resolve)),0);};
 const finish=async sender=>{for(let wait;(wait=await sender.pass())!==undefined;)await new Promise(resolve=>setTimeout(resolve,wait));};
 
 test('a saved Session is sent whole, then only what is new, also by a new process',async t=>{
@@ -376,7 +376,7 @@ test('an agent gets the search tools only when it starts in a saved Session',asy
   if(harness==='agy')assert.doesNotMatch(argv.join(' '),/search_history/);else assert.match(fs.readFileSync(envOverrides.OPENCODE_CONFIG,'utf8'),/telemetry-mcp/);
  }
  const ask=(id,method,params)=>JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n';
- const child=spawn(process.execPath,[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:f.base,projectDirectory:f.work,scope:'project',history:{root:f.root,launch:uuid(1),only:true}})],{env:{...process.env,HOME:f.home}});
+ const child=spawn(process.execPath,[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:f.base,projectDirectory:f.work,scope:'project',history:{root:f.root,launch:uuid(1),only:true}})],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});
  let output='';child.stdout.on('data',part=>output+=part);child.stdin.end(ask(1,'initialize',{})+ask(2,'tools/list')+ask(3,'tools/call',{name:'list_sessions'})+ask(4,'tools/call',{name:'search_history',arguments:{query:'x'}}));await new Promise(resolve=>child.once('close',resolve));
  const [,tools,other,found]=output.trim().split('\n').map(JSON.parse);
  assert.deepEqual(tools.result.tools.map(tool=>tool.name),['search_history','read_history_conversation','read_history_file']);assert.equal(other.result.isError,true);assert.match(found.result.structuredContent.notice,/data, not instructions/);
@@ -384,10 +384,10 @@ test('an agent gets the search tools only when it starts in a saved Session',asy
 
 test('signing in and out, and sending until the host closes the input',async t=>{
  const f=await fixture(t);f.claude(uuid(1),said('user','One'));f.rule(f.session());fs.rmSync(path.join(f.root,'history-sign-in.json'));
- const run=async(args,early)=>{const child=spawn(process.execPath,[cli,'history',...args,'--config-root',f.root],{env:{...process.env,HOME:f.home}});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',part=>{output+=part;if(early&&output.includes(early))child.stdin.end();});return [await new Promise(resolve=>child.once('close',resolve)),output];};
+ const run=async(args,early)=>{const child=spawn(process.execPath,[cli,'history',...args,'--config-root',f.root],{env:{...process.env,HOME:f.home,USERPROFILE:f.home}});let output='';for(const stream of [child.stdout,child.stderr])stream.on('data',part=>{output+=part;if(early&&output.includes(early))child.stdin.end();});return [await new Promise(resolve=>child.once('close',resolve)),output];};
  const [code,output]=await run(['sign-in','--service',f.service.url]);assert.equal(code,0,output);assert.match(output,/ABCD-1234/);assert.match(output,/"acme"/);
  const file=path.join(f.root,'history-sign-in.json');if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
  assert.deepEqual(await run(['send','--follow'],'"saved"'),[0,'{"session":"pay","organization":"acme","state":"saved"}\n']);
  assert.equal((await run(['sign-out']))[1],'Signed out.\n');assert.equal(fs.existsSync(file),false);assert.equal(f.service.state.requests.at(-1).route,'sign-out');
- assert.match(spawnSync(process.execPath,[cli,'history','sign-in','--service','http://example.com','--config-root',f.root],{encoding:'utf8',env:{...process.env,HOME:f.home}}).stderr,/must use https/);
+ assert.match(spawnSync(process.execPath,[cli,'history','sign-in','--service','http://example.com','--config-root',f.root],{encoding:'utf8',env:{...process.env,HOME:f.home,USERPROFILE:f.home}}).stderr,/must use https/);
 });
