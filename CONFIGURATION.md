@@ -363,7 +363,10 @@ agent-farm run greenfield/live-qa-runner --directory "$testdir" --no-workspace \
   rules, omits `--auto` and denies edits, external directories and unlisted
   tools. It allows file reads, glob searches and selected Git commands,
   including `git status`, `git show` and `git fetch origin main`. Fetch updates
-  local Git metadata. Shell patterns alone cannot isolate a process.
+  local Git metadata. For GitHub inspection, use `gh pr view`, `gh pr diff`,
+  `gh pr checks` or `gh issue view` in the terminal. OpenCode applies the rules
+  to parsed commands. The rules deny browser flags and redirection operators
+  in the text OpenCode checks. Shell patterns alone cannot isolate a process.
   Use `--build` to inspect `main/opencode.json` or `--print-launch` to inspect
   the effective `OPENCODE_CONFIG` before a run.
 - `--idle-timeout SECONDS` works with any `--exec` harness. It forwards both

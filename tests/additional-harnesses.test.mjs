@@ -145,13 +145,35 @@ test('OpenCode patrol permissions apply to both the bundle and the effective lau
  for(const file of [path.join(bundle,'main/opencode.json'),env.OPENCODE_CONFIG]){
   const {permission}=JSON.parse(fs.readFileSync(file,'utf8'));
   assert.equal(permission.edit,'deny');assert.equal(permission.external_directory,'deny');
+  // Exercise the emitted rules on literal inputs. OpenCode parses shell commands separately.
   const match=(rules,value)=>Object.entries(rules).findLast(([pattern])=>{
+   // OpenCode 1.19 normalizes separators and lets a trailing " *" match no arguments.
    const parts=pattern.split('*').map(part=>part.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
-   return new RegExp('^'+parts.join('.*')+'$').test(value);
+   const source=parts.join('.*').replace(/ \.\*$/,'( .*)?');
+   return new RegExp('^'+source+'$',process.platform==='win32'?'si':'s').test(value.replaceAll('\\','/'));
   })?.[1];
-  for(const cmd of ['git fetch','git fetch origin main','git show HEAD','git status','git status --short','git cat-file blob FETCH_HEAD:src/cli.ts'])
+  for(const cmd of [
+   'git fetch','git fetch origin main','git show HEAD','git status','git status --short','git cat-file blob FETCH_HEAD:src/cli.ts',
+   'gh pr view','gh pr diff','gh pr checks','gh issue view',
+   "gh pr view 42 -R owner/repo --json title,reviews --jq '.title'",
+   'gh pr diff 42 --repo owner/repo --name-only','gh pr diff 42 --patch',
+   'gh pr checks 42 -R owner/repo --required --json name,state',
+   'gh pr view 42 -R owner/hello-world','gh pr checks 42 --watch',
+   "gh issue view 7 --repo owner/repo --json title --template '{{.title}}'"
+  ])
    assert.equal(match(permission.bash,cmd),'allow',cmd);
-  for(const cmd of ['node app.js','npm start','npx playwright test','playwright test','touch file','git push origin main','gh pr merge 2','printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report'])
+  for(const cmd of [
+   'node app.js','npm start','npx playwright test','playwright test','touch file','git push origin main',
+   'printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report',
+   'gh pr merge 2','gh pr create','gh pr edit 2','gh pr close 2','gh pr review 2 --approve','gh pr comment 2 -b ok',
+   'gh issue create','gh issue edit 7','gh issue close 7','gh api repos/owner/repo','gh pr view-other 1',
+   'gh pr view 1 --web','gh pr diff -w 1','gh pr checks 1 --web=true','gh issue view 7 -cw',
+   'gh pr view 1 --"web"','gh issue view 7 -\\w',"gh pr checks 1 '-w'",'gh pr diff 1 --allow-escape-sequences',
+   'gh pr view {1,-w}','gh issue view 7 -{w..w}',
+   'gh pr diff 1 --output=out.patch','gh pr diff 1 > out.patch','gh pr checks 1 >> log','gh issue view 7 < file',
+   'gh pr view 1 && rm -rf x','gh pr diff 1 | sh','gh pr checks 1 || touch x','gh issue view 7; touch x',
+   'gh pr view 1\ntouch x','gh pr view $(touch x)','gh pr checks `touch x`','gh pr diff 1 --exclude .env'
+  ])
    assert.equal(match(permission.bash,cmd),'deny',cmd);
   assert.equal(match(permission.read,'README.md'),'allow');assert.equal(match(permission.read,'.env.local'),'deny');
  }
