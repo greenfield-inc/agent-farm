@@ -78,6 +78,7 @@ function launchArguments(values:Record<string,string|boolean|string[]|undefined>
   if (values['print-launch']) args.push('--print-launch');
   if (values['print-acp']) args.push('--print-acp');
   for (const key of ['acp-adapter','model','reasoning','speed','idle-timeout']) if (values[key]!==undefined) args.push(`--${key}=${values[key]}`);
+  if (values.subagent!==undefined) args.push('--subagent='+values.subagent);
   for (const key of ['isolated-db','read-only-permissions']) if (values[key]) args.push('--'+key);
   for (const value of (values.arg as string[]|undefined) ?? []) args.push('--arg='+value);
   if (values.message!==undefined) args.push('--message='+values.message);
@@ -108,6 +109,8 @@ try {
     await (await import('./telemetry-cli.js')).telemetryCommand(rawArgs);
   }else if(rawArgs[0]==='usage'){
     (await import('./usage-ledger.js')).usageCommand(rawArgs);
+  }else if(rawArgs[0]==='subagents'){
+    await (await import('./subagents.js')).subagentsCommand(rawArgs.slice(1));
   }else if(rawArgs[0]==='publish'){
     await (await import('./publish.js')).publishCommand(rawArgs);
   }else if(galleryCommands.includes(rawArgs[0]!)){
@@ -118,7 +121,7 @@ try {
     save:{type:'string'},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},harness:{type:'string'},'no-workspace':{type:'boolean'},yes:{type:'boolean'},directory:{type:'string',default:process.cwd()},'base-url':{type:'string'},'api-key-env':{type:'string'},
     build:{type:'boolean'},exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},
     'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
-    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
+    'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},subagent:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
   }});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? rawArgs.length;
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
@@ -315,7 +318,10 @@ try {
     // A name without a variant launches the profile's default and never asks. A resume
     // reopens the variant that started the session.
     // A launch that started through a link resumes as the agent it recorded, even when the host replays the alias.
-    const record=values.resume!==undefined ? readLaunchRecord(values.resume) : undefined;
+    // A subagent's turn (subagents.ts passes --subagent) names its agent, parent and snapshot each time, so it is
+    // checked like a first launch; its --resume is only the harness's own conversation ID.
+    const resume=values.subagent===undefined ? values.resume : undefined;
+    const record=resume!==undefined ? readLaunchRecord(resume) : undefined;
     // The snapshot this launch resolves from (D-2): --snapshot, the resumed record's, an inherited AGENT_FARM_SNAPSHOT,
     // else a new one of what is installed. --reload always takes a new one. One that can't be read is refused (D-3).
     const inherited=values['isolated-db'] ? undefined : process.env[snapshotVariable] || undefined;
@@ -348,12 +354,12 @@ try {
       }
     }
     const linked=record && !switching ? resumeLink(root,positionals[1]!,record,workspace) : undefined;
-    let requested=linked ? linked.requested : values.resume!==undefined && !switching ? resumedProfile(root,positionals[1]!,values.resume,workspace) : positionals[1]!;
+    let requested=linked ? linked.requested : resume!==undefined && !switching ? resumedProfile(root,positionals[1]!,resume,workspace) : positionals[1]!;
     // A launch with a parent must be one of its links (D2). The flag wins over the token this shell inherited.
     // A resume keeps the parent and link recorded at its first launch, so it is not checked again.
     if (values.parent==='') throw new Error('--parent needs a parent token (PLUGIN/NAME[:VARIANT]@LAUNCH-ID)');
     const token=values['isolated-db'] ? undefined : values.parent ?? (process.env[parentVariable] || undefined);
-    const checked=token!==undefined && values.resume===undefined ? checkParent(root,requested,token,workspace,values.parent!==undefined?'--parent':'AGENT_FARM_PARENT') : undefined;
+    const checked=token!==undefined && resume===undefined ? checkParent(root,requested,token,workspace,values.parent!==undefined?'--parent':'AGENT_FARM_PARENT') : undefined;
     const cli=path.basename(process.argv[1] ?? '')==='agent-farm' ? [path.resolve(process.argv[1]!)] : [process.execPath,path.resolve(process.argv[1] ?? fileURLToPath(import.meta.url))];
     let context:LaunchContext|undefined=checked?.context;
     if (checked?.kind==='process') {
@@ -368,8 +374,8 @@ try {
     const resolveOptions={...(checked?.kind==='entry' ? checked.options : linked?.options ?? {}),...(values['agent-only']?{agentOnly:true}:{})};
     if (checked?.kind==='entry') requested=checked.requested;
     const launches=!values.build && !values.explain && !values['print-launch'] && !values['print-acp'];
-    if (launches && values.resume===undefined) launching={root,requested,workspace};
-    if (launches && values.resume===undefined && splitVariant(requested).variant===undefined) {
+    if (launches && resume===undefined) launching={root,requested,workspace};
+    if (launches && resume===undefined && splitVariant(requested).variant===undefined) {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
