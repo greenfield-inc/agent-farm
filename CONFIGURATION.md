@@ -1147,6 +1147,7 @@ document bundle (a directory containing `bundle.json`):
 
 ```sh
 agent-farm telemetry export --bundle tmp/greenfield/my-work --session current
+agent-farm telemetry export --bundle tmp/greenfield/my-work --session current --max-bytes 10485760
 agent-farm telemetry export --bundle tmp/greenfield/my-work --session SESSION_ID --require-finished
 agent-farm telemetry export --bundle tmp/greenfield/my-work --launch LAUNCH_ID --require-finished
 ```
@@ -1170,24 +1171,43 @@ credential lookups and any kind a harness adds later, are left out. String
 fields longer than 4,096 characters are shortened. The local store still keeps
 everything.
 
-For Codex, the exporter skips `codex.sse_event` chunks whose `event.kind`
+Use `--max-bytes N` to limit the telemetry written by one export. The second
+example allows 10 MiB. Pass a positive decimal integer up to 209715200
+(200 MiB, the default). Each file is also limited to 48 MiB. A refresh uses
+the default unless you pass the flag again.
+
+The exporter reserves 256 bytes for `evidence/telemetry/export-status.json`
+and space for every `session.json`. If they cannot fit, increase the budget
+or select fewer sessions in a fresh bundle. The exporter divides the remaining
+bytes among the sessions still to process, taking logs first, then metrics.
+It skips whole JSONL batches that do not fit and continues looking for smaller
+ones. If an earlier export contains a session missing from the new selection,
+the refresh stops before replacing evidence. Use a fresh bundle to keep the
+old session files out of the new export.
+
+For Codex, the exporter filters out `codex.sse_event` chunks whose `event.kind`
 matches `response.*.delta`. Completion events stay eligible for export.
-The exporter reserves space for all session headers, then divides the remaining
-bytes among the sessions still to process. Each session gets logs first, then
-metrics. The exporter skips whole JSONL batches that do not fit and continues
-looking for smaller ones.
+
+Check `export-status.json` after export. `complete` means every selected
+session finished. `truncated` means a size limit caused the exporter to skip
+one or more batches. Both can be true. `max_bytes` gives the budget and
+`session_bytes` gives the combined size of the session files. The status
+file itself also counts against the budget.
+
+- `events_over_budget` counts eligible log events skipped for size.
+- `oversized_log_batches` counts log lines over 64 MiB separately. The
+  exporter skips these before parsing, so their event counts are unknown.
+- `metrics_left_out_bytes` counts skipped metric bytes, including newlines.
 
 The command preserves unrelated manifest fields, including the existing
-published artifact identity. Under `telemetry` it records roots, included
-sessions, any launch IDs, export time, completeness, `publication: pending`,
-and what it kept and left out: `contents: "events"`, `events.kept` and
+published artifact identity. In `bundle.json`, the `telemetry` record includes
+the same status, roots, included sessions, launch IDs, export time and
+`publication: pending`. It also records `contents: "events"`, `events.kept` and
 `events.left_out` (counts per event kind), `shortened_fields` and
 `traces_left_out_bytes`. The manifest groups unknown event names longer
 than 128 characters or beyond the first 256 distinct names under `other`.
-`delta_events_left_out` counts skipped stream chunks and `events_over_budget`
-counts events skipped for size. `metrics_left_out_bytes` reports skipped metrics.
-`complete` means every selected session finished. It can be true even when
-the exporter skipped events.
+`delta_events_left_out` counts skipped stream chunks. Routine filtering and
+field shortening leave `truncated` false.
 
 The exporter replaces a hand-written path or unversioned object with a note
 on stderr. It reuses session IDs from version 1 records, including older
@@ -1210,8 +1230,8 @@ Captured conversation content requires `--include-content` to export, or explici
 `AGENT_FARM_EXPORT_CONTENT=on` for post-exit exports. Metadata itself can contain
 private paths or tool arguments. Keep artifact access private and never bundle the
 whole machine store. Exports reject symlink files/directories and are bounded to
-100 roots, 500 sessions, 48 MiB per exported file, and 200 MiB total, below
-Grain's limits of 50 MiB per file and 250 MiB per revision. Other bundle
+100 roots and 500 sessions. The byte limits leave room below Grain's limits
+of 50 MiB per file and 250 MiB per revision. Other bundle
 files also count toward the revision limit. Concurrent exports
 to one bundle fail with a lock error; retry after the active export finishes.
 
