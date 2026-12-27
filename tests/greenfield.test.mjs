@@ -145,7 +145,7 @@ test('greenfield 0.1.7 has four profiles (including autonomous) and 14 orchestra
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });
 
-test('experimental Neon orchestrator and autonomous profile variants compile and explain cleanly',t=>{
+test('experimental Neon orchestrator compiles and explains cleanly',t=>{
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-neon-'));
  t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
  fs.cpSync(root,home,{recursive:true});
@@ -156,10 +156,33 @@ test('experimental Neon orchestrator and autonomous profile variants compile and
  const result=spawnSync(process.execPath,[fileURLToPath(new URL('../dist/cli.js',import.meta.url)),'run',ref,'--config-root',home,'--directory',home,'--no-workspace','--explain'],{encoding:'utf8',env:{...process.env,HOME:home,USERPROFILE:home,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SNAPSHOT:''}});
  assert.equal(result.status,0,result.stderr);
  assert.equal(JSON.parse(result.stdout).launch.model.name,'gemini-4-neon-high');
- const autoNeon=resolveProfile(home,'greenfield/autonomous');
- assert.deepEqual([autoNeon.nodes.main.harness,autoNeon.nodes.main.model,autoNeon.nodes.main.reasoning_effort],['agy','gemini-4-neon-high','high']);
- const autoKimi=resolveProfile(home,'greenfield/autonomous:opencode');
- assert.deepEqual([autoKimi.nodes.main.harness,autoKimi.nodes.main.model],['opencode','boundless/moonshotai/kimi-k3.1-pro']);
+});
+
+test('every autonomous lead compiles with the shared rules in all seven OpenCode worker prompts',t=>{
+ const target=fs.mkdtempSync(path.join(os.tmpdir(),'autonomous-'));
+ t.after(()=>fs.rmSync(target,{recursive:true,force:true}));
+ const rules=fs.readFileSync(path.join(root,'instructions/autonomous-rules.md'),'utf8').trim();
+ const lead=resolveProfile(root,'greenfield/autonomous').nodes.main;
+ assert.deepEqual([lead.harness,lead.model,lead.reasoning_effort],['agy','gemini-4-neon-high','high']);
+ const specialists=['abliterated-sec','proof-auditor','prior-art-harvester','live-qa-runner','fix-mechanic','personal-context-graph','x-grok-radar'];
+ for(const [variant,harness,model] of [
+  ['neon','agy','gemini-4-neon-high'],
+  ['claude','claude','claude-opus-5-6'],
+  ['codex','codex','gpt-6.3-astra'],
+  ['opencode','opencode','boundless/moonshotai/kimi-k3.1-pro']
+ ]){
+  const ref='greenfield/autonomous:'+variant;
+  const bundle=build(root,ref,target);
+  verify(bundle);
+  const {nodes}=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
+  assert.deepEqual([nodes.main.harness,nodes.main.model],[harness,model],ref);
+  for(const name of specialists){
+   const route=nodes.main.children[name];
+   assert.equal(nodes[route]?.mode,'process',ref+' '+name);
+   const config=JSON.parse(fs.readFileSync(path.join(bundle,route,'opencode.json'),'utf8'));
+   assert.ok(config.agent['agent-farm'].prompt.includes(rules),ref+' '+name);
+  }
+ }
 });
 
 test('bug-reporter and orchestrator run Opus 5.6, and Socrates runs Astra 6.3 high on both planners',()=>{

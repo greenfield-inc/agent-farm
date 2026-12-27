@@ -1,5 +1,7 @@
 ---
 harness: opencode
+instructions_files:
+  - ../instructions/autonomous-rules.md
 model:
   name: boundless/deepseek/deepseek-v4.1-flash-1214
 description: Fast live-app and CLI journey QA runner on Boundless DeepSeek V4.1 Flash.

@@ -327,6 +327,47 @@ the launch adds it to `skills.paths` so the isolated config still discovers it;
 `AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME` preserves its location for Agent Farm
 commands run inside a launch.
 
+#### Standalone headless OpenCode jobs
+
+For concurrent sweeps, give each standalone `--exec` worker its own SQLite
+file. Strip the caller's Pane identity, launch parent and snapshot **before**
+Agent Farm resolves the worker. Use a subshell so interactive sessions keep
+their database. Keep the original environment for linked or resumed launches.
+
+In Bash, set `repo` to the absolute path of a disposable clone, `scratch` to
+an absolute private scratch directory and `task` to the worker's assignment.
+Save the [read-only patrol template](plugins/greenfield/instructions/autonomous-rules.md)
+as `$scratch/patrol.json` for OpenCode 1.19. Run this once per job.
+
+```bash
+(
+  set -eu
+  if [[ -n ${AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:-} ]]; then
+    XDG_CONFIG_HOME=$(node -p 'require("node:path").dirname(process.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME)')
+    export XDG_CONFIG_HOME
+  fi
+  unset "${!PANE_@}" "${!AGENT_FARM_@}"
+  job=$(mktemp -d "${scratch:?}/patrol.XXXXXXXX")
+  export OPENCODE_DB="$job/opencode.db"
+  permission=$(cat "$scratch/patrol.json")
+  export OPENCODE_PERMISSION="${permission:?}"
+  cd "${repo:?}"
+  agent-farm run greenfield/proof-auditor --directory "$repo" --no-workspace \
+    --exec --message "${task:?}" > "$job/events.jsonl"
+)
+```
+
+The subshell restores the native provider location before clearing the
+parent's variables. The opt-in template denies every shell command outside
+the Git allowlist, including `runpane *`. To check the template alone, run
+`opencode debug config --pure` inside the subshell before `agent-farm run`
+and inspect only the permission field. For the effective worker configuration,
+replace `--exec` with `--print-launch` and run the same check with the
+returned `env` overrides and `cwd`. Agent Farm supplies fresh launch
+metadata and sets `OPENCODE_CONFIG_CONTENT` to `{}`.
+Keep the database and event log private until the job finishes, then remove
+the job directory once its receipts are saved.
+
 ## Profiles
 
 Each YAML file selects `agent: <name>` and may optionally save a partial `model`

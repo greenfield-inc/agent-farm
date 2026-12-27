@@ -1,5 +1,7 @@
 ---
 harness: opencode
+instructions_files:
+  - ../instructions/autonomous-rules.md
 model:
   name: coral/amazon-ergo-1.0-value
 description: Fast, clean mechanical executor for settled fix queues, rebases, green dep bumps, and CI hygiene on Coral Bricks Amazon Ergo 1.0.

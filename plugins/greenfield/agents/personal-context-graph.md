@@ -1,5 +1,7 @@
 ---
 harness: opencode
+instructions_files:
+  - ../instructions/autonomous-rules.md
 model:
   name: boundless/moonshotai/kimi-k3.1-pro
 description: Maintains a private local knowledge graph of active repos, upcoming trips, priorities, and read-only email signals.

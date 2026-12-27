@@ -1,5 +1,7 @@
 ---
 harness: opencode
+instructions_files:
+  - ../instructions/autonomous-rules.md
 model:
   name: boundless/moonshotai/kimi-k3.1-pro
 description: Read-only signed-in browser scout for X feed, X Trending, and Grok intelligence filtered by personal context.

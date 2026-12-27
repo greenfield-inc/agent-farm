@@ -1,5 +1,7 @@
 ---
 harness: opencode
+instructions_files:
+  - ../instructions/autonomous-rules.md
 model:
   name: boundless/moonshotai/kimi-k3.1-pro
 skills:
