@@ -11,7 +11,7 @@ import {Secrets} from '../dist/history-secrets.js';
 import {build} from '../dist/compiler.js';
 import {command} from '../dist/runtime.js';
 import {standIn} from './history-stand-in.mjs';
-import {writeLink} from './harness.mjs';
+import {writeHarness,writeLink} from './harness.mjs';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url)),at='2026-11-12T10:00:00.000Z';
 const uuid=number=>`00000000-0000-4000-8000-${String(number).padStart(12,'0')}`;
@@ -152,6 +152,22 @@ test('a Codex conversation that a resume guessed, or that a launch outside the S
  telemetry(f,uuid(21),uuid(2),names(uuid(8)));assert.deepEqual(await sent(),[],'another launch\'s telemetry names it');
  telemetry(f,uuid(21),uuid(2),names(uuid(9)));f.launch(uuid(2),{...codex,native_session_id:uuid(8)});assert.deepEqual(await sent(),[],'another launch\'s record names it');
  f.rule(f.session({agents:[1,2].map(id=>({kind:'worker',name:'W'+id,launch:uuid(id)}))}));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(8)),'in the same Session it is fine');
+});
+
+test('a Claude conversation that a launch outside the Session has too is left out, and one resumed inside it is sent',async t=>{
+ const f=await fixture(t),bin=path.join(f.base,'bin');fs.mkdirSync(bin);writeHarness(bin,'claude','');
+ for(const name of ['lead','reviewer']){f.write(path.join(f.root,`agents/${name}.yaml`),'harness: claude\nmodel: example-model\n');f.write(path.join(f.root,`profiles/${name}.yaml`),`agent: ${name}\n`);}
+ // The command itself writes the launch records.
+ const env={...process.env,HOME:f.home,USERPROFILE:f.home,PATH:bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_REPORT_SESSION_ID:'1'};delete env.CLAUDE_CONFIG_DIR;delete env.PANE_SESSION_DIR;
+ const run=(...args)=>{const result=spawnSync(process.execPath,[cli,'run',...args,'--config-root',f.root,'--directory',f.work,'--no-workspace'],{encoding:'utf8',env});assert.equal(result.status,0,result.stderr);return /^AGENT_FARM_SESSION_ID=(\S+)$/m.exec(result.stderr)[1];};
+ const listed=(...ids)=>f.rule(f.session({agents:ids.map(launch=>({kind:'worker',name:'Fixer',launch}))})),sent=async()=>{f.service.state.sessions.clear();await finish(f.sender());return [[...f.saved().conversations.keys()],f.told.at(-1).left_out];};
+ const first=run('lead');f.claude(first,said('user','Said before'));listed(first);assert.deepEqual(await sent(),[[first],undefined]);
+ assert.equal(run('lead','--resume',first),first);assert.deepEqual(await sent(),[[first],undefined],'an ordinary resume');
+ const second=run('reviewer','--resume',first,'--switch-profile');assert.notEqual(second,first);
+ listed(second);assert.deepEqual(await sent(),[[],[second]],'it began outside');
+ listed(first);assert.deepEqual(await sent(),[[],[first]],'it goes on outside');
+ listed(first,second);assert.deepEqual(await sent(),[[first],undefined],'both are in the Session');
+ listed(second);fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',first+'.json'));assert.deepEqual(await sent(),[[],[second]],'also when the first launch\'s record is gone');
 });
 
 for(const state of ['new','saved again','at another service','after an error'])test(`a Session ${state} is called saved only when its files and telemetry are there too`,async t=>{

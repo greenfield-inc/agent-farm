@@ -146,7 +146,7 @@ export class Sender{
    for(const file of agent.transcripts??[])add(file,agent.kind,agent.name);
   }
   for(const record of own)if(!session.agents.some(agent=>agent.launch===record.id))for(const file of this.transcripts(session,record))add(file,'worker',record.profile);
-  memory.leftOut=own.filter(record=>record.harness!=='claude'&&!(record.harness==='codex'&&this.codexNames(session,record).all)&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
+  memory.leftOut=own.filter(record=>!(record.harness==='claude'?this.claudeOwn(session,record):record.harness==='codex'&&this.codexNames(session,record).all)&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
 
   const lead=[...transcripts.keys()][0];
   const facts=async()=>{
@@ -260,7 +260,7 @@ export class Sender{
  }
  /** The conversations a launch wrote, where that is certain. */
  private transcripts(session:SavedSession,record:LaunchRecord):string[]{
-  if(record.harness==='claude')return this.find(record,record.id,()=>this.claudeTranscript(record));
+  if(record.harness==='claude')return !this.claudeOwn(session,record)?[]:this.find(record,record.id,()=>this.claudeTranscript(record));
   return this.codexNames(session,record).ids.flatMap(id=>this.find(record,id,()=>this.codexTranscript(record,id)));
  }
  /** One not found is looked for again, less often as the launch gets older. */
@@ -273,11 +273,18 @@ export class Sender{
   const projects=path.join(record.claude_home??this.env.CLAUDE_CONFIG_DIR??path.join(this.home,'.claude'),'projects'),name=(record.native_session_id??record.id)+'.jsonl';
   try{return fs.readdirSync(projects).map(folder=>path.join(projects,folder,name)).find(file=>fs.existsSync(file));}catch{return undefined;}
  }
+ private inside(session:SavedSession){return new Set([...session.agents.map(agent=>agent.launch),...(this.owned.get(session.id)??[]).map(item=>item.id)]);}
+ /** Whether a Claude launch's conversation belongs to this Session alone. Claude names one after the launch that began it,
+  *  and --switch-profile continues it under a new launch: both must be in this Session, and no launch outside may have it. */
+ private claudeOwn(session:SavedSession,record:LaunchRecord){
+  const inside=this.inside(session),id=record.native_session_id??record.id;
+  return inside.has(id)&&![...this.records.values()].some(({record:other})=>other.native_session_id===id&&!inside.has(other.id));
+ }
  /** The conversations known to be a Codex launch's: Codex names them in every event it reports to the launch's own
   *  telemetry, and a resume records one that was. Left out are one a resume only guessed, and one that a launch outside
   *  this Session names too. `all` is false when any was left out, or none is known. */
  private codexNames(session:SavedSession,record:LaunchRecord):{ids:string[];all:boolean}{
-  const inside=new Set([...session.agents.map(agent=>agent.launch),...(this.owned.get(session.id)??[]).map(item=>item.id)]),named=new Set(record.native_session_id?[record.native_session_id]:[]);
+  const inside=this.inside(session),named=new Set(record.native_session_id?[record.native_session_id]:[]);
   for(const item of this.telemetry.values())if(item.launch===record.id)for(const id of item.conversations)named.add(id);
   const elsewhere=(id:string)=>[...this.records.values()].some(({record:other})=>other.native_session_id===id&&!inside.has(other.id))||[...this.telemetry.values()].some(item=>item.conversations.has(id)&&!inside.has(item.launch));
   const ids=[...named].filter(id=>(id!==record.native_session_id||record.native_session_known)&&!elsewhere(id));
