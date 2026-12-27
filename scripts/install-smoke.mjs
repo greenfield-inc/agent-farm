@@ -23,7 +23,7 @@ npm(['install','--global','--prefix',prefix,tarball,fake],{stdio:'inherit'});
 
 const bin=windows?prefix:path.join(prefix,'bin');
 const pathKey=Object.keys(process.env).find(k=>k.toUpperCase()==='PATH')??'PATH';
-const env={...process.env,HOME:home,USERPROFILE:home,FAKE_RECORD:record,AGENT_FARM_CONFIG_ROOT:path.join(home,'.config','agent-farm'),[pathKey]:bin+path.delimiter+process.env[pathKey]};
+const env={...process.env,HOME:home,USERPROFILE:home,FAKE_RECORD:record,AGENT_FARM_SIGNIN_CHECK:'off',AGENT_FARM_CONFIG_ROOT:path.join(home,'.config','agent-farm'),[pathKey]:bin+path.delimiter+process.env[pathKey]};
 execFileSync('git',['init','-q'],{cwd:repo});
 const cli=path.join(prefix,windows?'':'lib','node_modules','@greenfieldco','agent-farm','dist','cli.js');
 // The npm bin shim must start the CLI; later calls skip cmd.exe so arguments keep their spaces.

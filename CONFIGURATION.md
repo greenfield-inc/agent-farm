@@ -745,8 +745,11 @@ In a repository, add `/.agent-farm/snapshots/` to `.gitignore`, as for
 ## Launch overrides and context
 
 The repeatable `--arg key=value` flag sets declared arguments. `--model`,
-`--reasoning`, and `--speed` override only the entry agent's model for that
-launch; compiled child models do not change. Reasoning and speed use the same
+`--reasoning`, and `--speed` override the entry agent's settings for that launch.
+Native and process child bindings can set `inherit_overrides: true` to take the parent's
+explicit model name and reasoning from a preset, workspace or command line.
+Each unspecified field keeps its child setting. A model name also selects
+the parent harness for that child. Speed stays local to the entry. Reasoning and speed use the same
 harness-specific validation as agent frontmatter. Speed is Codex-only and
 accepts `standard`, `fast`, or `ultrafast` (Codex's `service_tier`; `standard`
 is Codex's `default` tier); any non-Codex agent with a speed fails to load.
@@ -759,9 +762,8 @@ agent-farm run my-implementer \
   --arg mode=fast --arg review=full
 ```
 
-Process children's dispatchers accept the same flags. They forward only values
-passed to that dispatcher; a child never inherits its parent's overrides or
-arguments.
+Process children's dispatchers accept the same flags. Dispatcher flags override the
+compiled child settings. Arguments stay local to each launch.
 A dispatcher given `--message` starts the child with no stdin, so it runs the
 same in the foreground or from a background shell that leaves stdin open.
 Without `--message`, the child reads its prompt from stdin.
@@ -1667,7 +1669,24 @@ connections:
     env_vars: [CLOUD_TOKEN]
 ```
 
-Only `name`, `connections`, `instructions`, and `telemetry` are accepted. The
+Use `models` to set the model or effort for a launch in a repository workspace,
+personal fallback workspace or personal overlay. Use the full launch name,
+including the resolved variant even when you launch the default.
+
+```yaml
+models:
+  greenfield/reviewer:claude:
+    name: claude-opus-5-6
+    reasoning: high
+  greenfield/reviewer:codex:
+    reasoning: high
+```
+
+Each field follows this priority, highest first. CLI flags win, followed by the
+personal overlay, the selected workspace, the launch link and the profile.
+Agent defaults supply any remaining fields.
+
+Only `name`, `connections`, `instructions`, `models`, and `telemetry` are accepted. The
 optional [telemetry block](#workspace-telemetry-settings) configures local collection.
 `name` is required
 and uses the configuration-name rule: a lowercase letter followed by up to 63
@@ -1699,7 +1718,7 @@ repository are refused.
 ### Personal overlays
 
 Put personal settings in `<config-root>/overlays/<name>.yaml`, where `name` is
-from the repository file. The overlay accepts `connections`, `instructions`, and `telemetry`,
+from the repository file. The overlay accepts `connections`, `instructions`, `models`, and `telemetry`,
 without a `name` field, and needs no approval. It stays available across worktrees
 because it lives outside the repository.
 

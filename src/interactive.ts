@@ -7,7 +7,7 @@ import * as p from '@clack/prompts';
 import {listProfiles, inspectProfile} from './inspect.js';
 import {build,modelSummary,orderedVariants,resolveProfile,splitVariant} from './compiler.js';
 import type {ResolvedWorkspace} from './workspaces.js';
-import {harnessNames,nativeCommand,run,type SignInCheck} from './runtime.js';
+import {harnessNames,harnessSignIn,loadProvider,loginCommand,nativeCommand,run,type SignInCheck} from './runtime.js';
 import {signInGaps} from './mcp-auth.js';
 import {installPlugin} from './plugins.js';
 import {fileURLToPath} from 'node:url';
@@ -540,7 +540,14 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
   // Prerequisites
   console.log(`  ${bold('Prerequisites')}`);
   console.log(`    Node        ${nodeOk ? green('✓') : yellow('✗')} ${nodeVersion}${nodeOk ? '' : dim(' (need 22.15+)')}`);
-  for(const harness of harnessNames)console.log(`    ${harness.padEnd(10)}  ${installed[harness] ? green('✓') : yellow('–')} ${installed[harness] ? 'found' : dim('not found')}`);
+  let provider;
+  try { provider=loadProvider(configRoot); } catch { /* Config checks below report invalid settings. */ }
+  for(const harness of harnessNames) {
+    const status=installed[harness] && (!provider || provider.match==='slash-models') ? harnessSignIn(harness,process.env,directory) : undefined;
+    const detail=status==='signed out' ? yellow(`signed out, run ${loginCommand(harness)}`) : status;
+    const scope=provider?.match==='slash-models' ? 'native models: ' : '';
+    console.log(`    ${harness.padEnd(10)}  ${installed[harness] ? green('✓') : yellow('–')} ${installed[harness] ? 'found' : dim('not found')}${detail ? ', '+scope+detail : ''}`);
+  }
   console.log('');
 
   // Config directory

@@ -94,6 +94,11 @@ The implementer is the model on its own with a few house habits. Before each act
 The orchestrator owns acceptance. Each handoff carries the original request
 and a short matrix of observable outcomes, checks and evidence. The lead
 reviewer checks it independently and probes external tools at runtime.
+Reviews report the model and effort for the lead and each specialist.
+Use `agent-farm run greenfield/reviewer:claude --model claude-opus-5-6 --reasoning high`
+or set [workspace models](../../CONFIGURATION.md#workspaces-and-repositories).
+Each override applies to the lead and its specialists.
+
 One medium-effort lead handles the review alone by default. A large diff or
 an unresolved authentication, security, data-loss or concurrency risk can
 justify up to two specialists. Follow-ups stay with the lead.

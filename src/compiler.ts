@@ -68,6 +68,8 @@ export interface Resolution{nodes:Record<string,Agent>;profile:string;profile_na
 export interface ResolveOptions{hostRoot?:string;namespace?:Namespace;profileDocument?:Record<string,unknown>;
  /** Look the name up as an agent only, as a launch link's target is. */
  agentOnly?:boolean;
+ /** Flags needed when compiling opt-in child bindings before the entry launches. */
+ modelFlags?:{name?:string;reasoning?:string};
  /** A launch link's model, applied over the entry's preset (a flag still wins). */
  linkModel?:{name?:string;reasoning?:string;speed?:string};
  /** A launch link's description, which replaces the entry agent's. */
@@ -94,7 +96,11 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
   if(profileDefinition.variants!==undefined){const chosen=selectVariant(profileDefinition,selectedProfileFile?`Profile ${shown}`:`Agent ${shown}`,variantRequest,!!selectedProfileFile);variants=chosen.variants;defaultVariant=chosen.default;variant=chosen.variant;profileDefinition=chosen.entry;}
   else if(variantRequest!==undefined)throw new Error(`Profile ${shown} has no variants`);
   fields(profileDefinition,['agent','model','args']);if(profileDefinition.model!==undefined){profileModel=mapping(profileDefinition.model);fields(profileModel,['name','reasoning','speed']);}if(profileDefinition.args!==undefined)profileArguments=profileDefinition.args;if(profileDefinition.model!==undefined||profileDefinition.args!==undefined)preset=variant?`${entryName}:${variant}`:entryName;}
- if(options.linkModel&&Object.keys(options.linkModel).length){profileModel={...profileModel,...options.linkModel};preset??=variant?`${entryName}:${variant}`:entryName;}
+ const workspaceModel=workspace?.models?.[variant?`${shown}:${variant}`:shown];
+ if(workspaceModel||Object.keys(options.linkModel??{}).length){
+  profileModel={...profileModel,...options.linkModel,...workspaceModel};
+  preset??=variant?`${entryName}:${variant}`:entryName;
+ }
  const ws=workspace??noWorkspace(),defaults=ws.connections,workspaceInstructions=ws.instructions,nodes:Record<string,Agent>=Object.create(null),dependencyMap=new Map<string,{version?:string;references:Set<string>}>(),entryPlugin=selected.plugin;
  const dependency=(context:Namespace,reference:string)=>{if(context.plugin&&context.plugin!==entryPlugin){const current=dependencyMap.get(context.plugin)??{version:context.version,references:new Set<string>()};current.references.add(reference);dependencyMap.set(context.plugin,current);}};
  const referenceContext=(value:unknown,current:Namespace,kind:string)=>{const ref=qualifiedName(value),context=ref.plugin?contextFor(ref.plugin,`${kind} ${String(value)}`):current;dependency(context,`${kind}:${String(value)}`);return {context,name:ref.name};};
@@ -127,7 +133,29 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
   const node:Agent={source_file:agentPath,name:agentName,qualified_name:context.plugin?`${context.plugin}/${agentName}`:agentName,plugin:context.plugin,plugin_version:context.version,mode,description:data.description as string|undefined,harness:data.harness,model:selectedModel.name!,speed:selectedModel.speed,instructions:[workspaceInstructions,toolInstructions,data.instructions].filter(Boolean).join('\n\n'),reasoning_effort:selectedModel.reasoning,skills,skill_sources,skill_plugins,...(references?{references}:{}),connections:merged,children:Object.create(null),argument_definitions:definitions,launch:{model:{name:selectedModel.name!,reasoning:selectedModel.reasoning,speed:selectedModel.speed,sources:modelSources},arguments:launchArguments,...(route==='main'&&preset?{preset}:{}),...(route==='main'&&profileModel?{override:'preset' as const}:{}),headless:false}};nodes[route]=node;
   for(const [alias,child] of Object.entries(mapping(data.subagents??{}))){configurationName(alias);if(typeof child==='string')throw new Error(`Child ${alias} requires an explicit agent and mode: native, process or launch`);const binding=mapping(child);const childMode=binding.mode;if(childMode!=='native'&&childMode!=='process'&&childMode!=='launch')throw new Error(`Child ${alias} mode must be native, process or launch`);
    if(childMode==='launch'){node.links??=Object.create(null);node.links![alias]=launchLink(alias,binding,context,identity);continue;}
-   fields(binding,['agent','description','harness','model','mode','variant']);if(typeof binding.agent!=='string')throw new Error(`Child ${alias} requires an agent name`);if(binding.variant!==undefined&&typeof binding.variant!=='string')throw new Error(`Child ${alias} variant must be text`);const {agent:unused,mode:unusedMode,variant:pinned,...childOverrides}=binding;if(childOverrides.model!==undefined)childOverrides.reasoning_effort=undefined;const childRoute=route+'/children/'+alias;node.children[alias]=childRoute;visit(binding.agent,context,[...trail,identity],childRoute,childOverrides,merged,childMode,undefined,pinned as string|undefined);const childNode=nodes[childRoute]!;if(childMode==='native'&&childNode.harness!==node.harness)throw new Error('Native children must use the parent harness; use mode: process for cross-harness children');if(childMode==='native'&&Object.keys(childNode.children).length)throw new Error('Nested native child definitions are not supported yet; use process mode');}
+   fields(binding,['agent','description','harness','model','mode','variant','inherit_overrides']);if(typeof binding.agent!=='string')throw new Error(`Child ${alias} requires an agent name`);if(binding.variant!==undefined&&typeof binding.variant!=='string')throw new Error(`Child ${alias} variant must be text`);const {agent:unused,mode:unusedMode,variant:pinned,inherit_overrides,...childOverrides}=binding;
+   if(inherit_overrides!==undefined && typeof inherit_overrides!=='boolean')throw new Error(`Child ${alias} inherit_overrides must be a boolean`);
+   if(childOverrides.model!==undefined)childOverrides.reasoning_effort=undefined;
+   const childRoute=route+'/children/'+alias;
+   node.children[alias]=childRoute;
+   visit(binding.agent,context,[...trail,identity],childRoute,childOverrides,merged,childMode,undefined,pinned as string|undefined);
+   const childNode=nodes[childRoute]!;
+   if(inherit_overrides && route==='main'){
+    childNode.inherit_overrides=true;
+    const name=options.modelFlags?.name??profileModel?.name,reasoning=options.modelFlags?.reasoning??profileModel?.reasoning;
+    const model=childNode.launch!.model;
+    if(name!==undefined)childNode.harness=node.harness;
+    const selected=validateModel(childNode.harness,{...model,name:name??model.name,reasoning:reasoning??model.reasoning},childNode.name);
+    if(name!==undefined){
+     childNode.model=model.name=selected.name!;
+     model.sources.name=options.modelFlags?.name!==undefined?'flag':'preset';
+    }
+    if(reasoning!==undefined){
+     childNode.reasoning_effort=model.reasoning=selected.reasoning;
+     model.sources.reasoning=options.modelFlags?.reasoning!==undefined?'flag':'preset';
+    }
+   }
+   if(childMode==='native'&&childNode.harness!==node.harness)throw new Error('Native children must use the parent harness; use mode: process for cross-harness children');if(childMode==='native'&&Object.keys(childNode.children).length)throw new Error('Nested native child definitions are not supported yet; use process mode');}
  }
  if(profileDefinition)visit(profileDefinition.agent,selected,[],'main');else visit(entryName,selected,[],'main');
  const expectedHarness=variant==='neon'?'agy':variant;
