@@ -18,6 +18,12 @@ function timestamp(value){
 }
 
 const text=value=>typeof value==='string' && !!value.trim();
+function orderedDetail(value){
+  if(Array.isArray(value))return value.map(orderedDetail);
+  if(!value || typeof value!=='object')return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key=>[key,orderedDetail(value[key])]));
+}
+
 function keyFor(item){
   const loop=item.loop??item.id.split(/[-:/]/,1)[0];
   const source=item.source??item.repo??(item.worker==='live-qa-runner'?item.worker:undefined);
@@ -27,6 +33,7 @@ function keyFor(item){
     throw new Error('Expected a loop, source, optional commit SHA and path or finding');
   const identity=[loop,source,sha?.toLowerCase()??null,finding];
   if(blocked(item))identity.push('blocked',item.id);
+  else if(item.detail!==undefined)identity.push(orderedDetail(item.detail));
   return createHash('sha256').update(JSON.stringify(identity)).digest('hex');
 }
 

@@ -12,6 +12,7 @@ export function validate(item){
   const {worker,status,buildSha,environment,actions,expected,observed,evidence,notRun,cleanupVerified}=item;
   if(worker!=='live-qa-runner'){
     const patrol=status==='not_run' && text(worker) && text(item.repo??item.source);
+    if(patrol && !text(notRun) && !list(notRun))throw new Error('A skipped patrol requires reasons in notRun');
     if('buildSha' in item || 'cleanupVerified' in item || ('actions' in item && 'observed' in item) || (blocked(item) && !patrol))
       throw new Error('Live QA requires worker live-qa-runner');
     return;
@@ -50,13 +51,19 @@ function escape(value){
   return raw.replaceAll('\u2014','-').replaceAll('&','&amp;').replaceAll('<','&lt;')
     .replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;");
 }
-function card({id,part,title,status,summary,nextAction,...fields}){
+function card(item){
+  const {id,part,title,status,summary,nextAction,...fields}=item;
+  const skipped=blocked(item);
+  const label=skipped ? (status==='blocked'?'Blocked':'Not run') : status;
+  const reasons=text(fields.notRun)?[fields.notRun]:list(fields.notRun)?fields.notRun:[];
+  if(reasons.length)delete fields.notRun;
   const details=Object.entries(fields).map(([key,value])=>
     `<dt>${escape(key)}</dt><dd>${escape(value)}</dd>`).join('');
   return `<article>
-<header><small>${escape(id)}${part==null?'':' / Part '+escape(part)}</small>${status?`<b>${escape(status)}</b>`:''}</header>
+<header><small>${escape(id)}${part==null?'':' / Part '+escape(part)}</small>${status?`<b${skipped?' class="skipped"':''}>${escape(label)}</b>`:''}</header>
 ${title?`<h2>${escape(title)}</h2>`:''}
 ${summary?`<p>${escape(summary)}</p>`:''}
+${reasons.length?`${skipped?'':'<strong>Not run</strong>'}<ul>${reasons.map(reason=>`<li>${escape(reason)}</li>`).join('')}</ul>`:''}
 ${nextAction?`<p><strong>Next step</strong> ${escape(nextAction)}</p>`:''}
 ${details?`<details><summary>Receipt details</summary><dl>${details}</dl></details>`:''}
 </article>`;
@@ -76,6 +83,7 @@ article{padding:1.25rem;border:1px solid var(--line);border-radius:12px;backgrou
 header{display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 small,dt{color:var(--muted);font:600 .875rem/1.6 ui-monospace,monospace}
 b,summary{color:var(--accent);font-weight:600}b{background:var(--soft);padding:.15rem .65rem;border-radius:1rem;font-size:.875rem}
+.skipped{background:var(--bg);color:var(--muted)}ul{padding-left:1.25rem;margin:.5rem 0 0}
 summary{cursor:pointer}details{border-top:1px solid var(--line);padding-top:.75rem;margin-top:1rem}
 dd{white-space:pre-wrap;margin:0 0 .75rem}
 </style></head><body><main>
