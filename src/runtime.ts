@@ -216,6 +216,7 @@ export function agyPrompt(agent: Agent,directory: string,instructions=agent.inst
 export interface OpenCodeConfig {
   $schema:string;model:string;default_agent:string;
   agent:Record<string,{description:string;mode:'primary';prompt:string;variant?:string}>;
+  provider?:Record<string,unknown>;
   skills?:{paths:string[]};mcp?:Record<string,unknown>;
 }
 /** The compiled template and a resolved launch share this native OpenCode configuration shape. */
@@ -1055,6 +1056,29 @@ function claudeAgents(resolved: ResolvedLaunch): Record<string,unknown> {
     return [alias,note ? {...child,prompt:[child.prompt,note].join('\n\n')} : child];
   }));
 }
+/** Reads only custom provider entries from the user's real OpenCode config so isolated launches keep custom endpoints (for example OpenAI-compatible providers) without inheriting MCP servers or plugins. */
+function nativeOpencodeProviders(nativeConfig: string): Record<string,unknown>|undefined {
+  const file=path.join(nativeConfig,'opencode.json');
+  if(!fs.existsSync(file))return undefined;
+  try{
+    const parsed=JSON.parse(fs.readFileSync(file,'utf8')) as {provider?:unknown};
+    if(parsed?.provider && typeof parsed.provider==='object' && !Array.isArray(parsed.provider) && Object.keys(parsed.provider).length){
+      return parsed.provider as Record<string,unknown>;
+    }
+  }catch{}
+  return undefined;
+}
+/** Above this length an inline agy prompt risks exceeding Windows CreateProcessW's 32 KiB command-line limit. */
+const agyInlinePromptLimit=16_000;
+function prepareAgyPrompt(prompt: string,home: string,prepare: boolean): string {
+  if(prompt.length<=agyInlinePromptLimit)return prompt;
+  const file=path.join(home,'.cache/agent-farm/agy',hash(prompt).slice(0,24)+'.md');
+  if(prepare){
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+    if(!fs.existsSync(file)){fs.writeFileSync(file+'.'+process.pid,prompt,{mode:0o600});fs.renameSync(file+'.'+process.pid,file);}
+  }
+  return `Read and follow all instructions in ${file} before acting.`;
+}
 /** The launch-specific OpenCode config and its isolated global root. Explaining computes paths without writing. */
 function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string {
   const config=opencodeConfig(resolved.agent,resolved.directory,resolved.instructions);
@@ -1063,6 +1087,8 @@ function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string
   if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
   if(resolved.access)config.mcp={...config.mcp,[telemetryServerName]:opencodeConnection(resolved.telemetryConnection)};
   const home=options.home ?? os.homedir(),nativeConfig=nativeOpencodeConfigHome(resolved.env,home);
+  const providers=nativeOpencodeProviders(nativeConfig);
+  if(providers)config.provider=providers;
   const globalSkills=path.join(nativeConfig,'skills');
   if(fs.existsSync(globalSkills)){
     const paths=config.skills?.paths ?? [];
@@ -1143,7 +1169,8 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
   } else if (agent.harness==='agy') {
     argv=['agy','--dangerously-skip-permissions','--model',launch.model.name];
     if(launch.model.reasoning)argv.push('--effort',launch.model.reasoning);
-    const prompt=agyPrompt(agent,directory,instructions)+(options.message===undefined?'': '\n\nUSER REQUEST\n'+options.message);
+    const fullPrompt=agyPrompt(agent,directory,instructions)+(options.message===undefined?'': '\n\nUSER REQUEST\n'+options.message);
+    const prompt=prepareAgyPrompt(fullPrompt,options.home ?? os.homedir(),options.prepare!==false);
     const extra=[...nativeArgs],promptFlags=['--print','--prompt','-p','--prompt-interactive','-i'];
     const promptAt=extra.findIndex(arg=>promptFlags.some(flag=>arg===flag||arg.startsWith(flag+'=')));
     if(promptAt>=0){
