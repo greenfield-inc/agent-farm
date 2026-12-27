@@ -284,6 +284,15 @@ const patrolPermissions={
     '*':'deny','git fetch':'allow','git fetch origin':'allow','git fetch origin main':'allow',
     'git rev-parse FETCH_HEAD':'allow','git rev-parse origin/main':'allow','git cat-file blob *':'allow',
     'git status':'allow','git status *':'allow','git show':'allow','git show *':'allow',
+    'gh pr view *':'allow','gh pr diff *':'allow','gh pr checks *':'allow','gh issue view *':'allow',
+    // Block --web and -w, including clustered view flags (-cw, -ccw). Keep --watch available.
+    'gh *--we*':'deny','gh * -w*':'deny','gh *-cw*':'deny','gh *-cc*':'deny',
+    'gh pr diff *--a*':'deny', // --allow-escape-sequences
+    // Reject quoted or escaped flag fragments. OpenCode normalizes backslashes to slashes.
+    ...Object.fromEntries(["'",'"','/'].flatMap(ch=>
+      [ch+'-w','-'+ch,'-c'+ch,'--w'+ch].map(fragment=>['gh *'+fragment+'*','deny']))),
+    'gh *{*,*}*':'deny','gh *{*..*}*':'deny', // Bash brace expansion
+    'gh *<*':'deny','gh *(*':'deny','gh *\t*':'deny','gh *\n*':'deny','gh *\r*':'deny',
     'git push*':'deny','gh pr merge*':'deny','printenv*':'deny',...secretPatterns,
     '*--output*':'deny','*--ext-diff*':'deny','*--textconv*':'deny',
     '*>*':'deny','*|*':'deny','*;*':'deny','*&*':'deny','*$*':'deny','*`*':'deny'
