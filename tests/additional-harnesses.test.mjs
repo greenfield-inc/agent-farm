@@ -201,19 +201,26 @@ test('new harness telemetry keeps the lifecycle environment but adds no Codex CL
  }
 });
 
-test('OpenCode isolated launches preserve custom provider definitions from the native config without inheriting MCP servers',t=>{
+test('OpenCode keeps the SDK and model from a Windows provider config while excluding user plugins and MCP',t=>{
   const f=fixture(t,'opencode'),nativeDir=path.join(f.home,'.config/opencode');
-  fs.mkdirSync(nativeDir,{recursive:true});
-  const provider={custom:{name:'Custom',npm:'@ai-sdk/openai-compatible',options:{baseURL:'https://inference.example/v1'},models:{m:{name:'M'}}}};
-  fs.writeFileSync(path.join(nativeDir,'opencode.json'),JSON.stringify({provider,mcp:{leaked:{type:'local',command:['bad']}}}));
+  for(const dir of ['plugins','node_modules'])fs.mkdirSync(path.join(nativeDir,dir),{recursive:true});
+  for(const file of ['service.json','package.json','package-lock.json','opencode.json.bak-dec26'])fs.writeFileSync(path.join(nativeDir,file),'{}');
+  fs.writeFileSync(path.join(nativeDir,'plugins/status.js'),'throw Error("user plugin loaded")');
+  const provider={custom:{name:'Custom',npm:'@ai-sdk/openai-compatible',options:{baseURL:'https://inference.example/v1',apiKey:'{env:SECRET_FIXTURE}'},models:{m:{name:'M'}}}};
+  fs.writeFileSync(path.join(nativeDir,'opencode.json'),'\uFEFF'+JSON.stringify({provider,plugin:['unwanted'],mcp:{leaked:{type:'local',command:['bad']}}}));
   const bundle=build(f.root,'planner',f.target);
   for(const env of [f.env,{...f.env,XDG_CONFIG_HOME:'relative'}]){
-    const prepared=command(bundle,'main',{...f.options,env,prepare:true});
+    const prepared=command(bundle,'main',{...f.options,env,prepare:true,headless:true,model:'custom/m'});
     const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+    assert.equal(config.model,'custom/m');
     assert.deepEqual(config.provider,provider);
     assert.equal(config.mcp,undefined);
+    assert.equal(config.plugin,undefined);
     assert.ok(path.isAbsolute(prepared.env.XDG_CONFIG_HOME));
-    assert.notEqual(path.join(prepared.env.XDG_CONFIG_HOME,'opencode'),nativeDir);
+    for(const dir of [path.join(prepared.env.XDG_CONFIG_HOME,'opencode'),prepared.env.OPENCODE_CONFIG_DIR]){
+      assert.equal(fs.existsSync(path.join(dir,'plugins/status.js')),false);
+      assert.equal(fs.existsSync(path.join(dir,'service.json')),false);
+    }
   }
 });
 

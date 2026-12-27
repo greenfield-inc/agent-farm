@@ -40,7 +40,8 @@ export function nativeOpencodeConfigHome(env: NodeJS.ProcessEnv,home=os.homedir(
 /** Only a plain provider config can stay in the native root. Unknown settings require isolation. */
 function nativeOpencodeProviders(native: string) {
   try {
-    const settings=JSON.parse(fs.readFileSync(path.join(native,'opencode.json'),'utf8'));
+    // Windows PowerShell writes a UTF-8 BOM that JSON.parse rejects.
+    const settings=JSON.parse(fs.readFileSync(path.join(native,'opencode.json'),'utf8').trimStart());
     const provider: unknown=settings?.provider;
     if(provider && typeof provider==='object' && !Array.isArray(provider) && Object.keys(provider).length){
       return {provider:provider as Record<string,unknown>,onlyProviders:Object.keys(settings).every(k=>k==='provider'||k==='$schema')};
