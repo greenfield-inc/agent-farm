@@ -1578,7 +1578,7 @@ unreadable, and an entry with a mistake in it.
 
 ```json
 {"sessions": [{
-  "id": "SESSION-ID", "organization": "acme", "name": "Pay button charges twice", "computer": "maya-laptop",
+  "id": "SESSION-ID", "organization": "ORGANIZATION-KEY", "name": "Pay button charges twice", "computer": "maya-laptop",
   "directory": "/absolute/path/to/session-folder",
   "started_at": "2026-11-12T10:00:00Z", "ended_at": null,
   "agents": [
@@ -1587,6 +1587,8 @@ unreadable, and an entry with a mistake in it.
   ]}]}
 ```
 
+- `organization` is the organization's permanent `key`, as `history sign-in` prints it, not its
+  display name, which can change.
 - A listed Session is sent from its beginning. Removing it, changing its organization or
   signing out stops sending at once, also in the middle of a request. What was saved
   stays until someone deletes it at the service.

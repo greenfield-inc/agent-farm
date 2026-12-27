@@ -91,6 +91,16 @@ test('trouble is quiet and catches up; a deleted Session stays deleted until it 
  await finish(f.sender());assert.deepEqual(f.texts(uuid(1)),['One','Two']);
 });
 
+test('while the service can\'t say who is a member, the sender keeps everything, then goes on where it was',async t=>{
+ const f=await fixture(t),file=f.claude(uuid(1),said('user','One'));f.rule(f.session());const sender=f.sender();await finish(sender);
+ f.service.state.refuse=[503,{error:'Can\'t check memberships',retry_after:1}];fs.appendFileSync(file,said('user','Two'));f.write(path.join(f.folder,'why.md'),'Why');
+ const now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);await finish(sender);later=31_000;await finish(sender);
+ assert.equal(f.told.at(-1).state,'waiting');assert.match(f.told.at(-1).reason,/503/);assert.deepEqual(f.texts(uuid(1)),['One']);
+ f.service.state.refuse=undefined;fs.appendFileSync(file,said('user','Three'));later=100_000;await finish(sender);
+ assert.equal(f.told.at(-1).state,'saved');assert.deepEqual(f.texts(uuid(1)),['One','Two','Three']);assert.ok(f.saved().files.has('why.md'));
+ assert.deepEqual(f.saved().records.get(`conversation.${uuid(1)}.jsonl`),fs.readFileSync(file));
+});
+
 test('workers: listed ones anywhere, and ones without a tab under the launch that started them',async t=>{
  const f=await fixture(t),parent={parent_launch_id:uuid(1),parent_ref:'team/lead'};
  f.claude(uuid(1),said('user','Lead'));f.launch(uuid(2),{directory:path.join(f.base,'elsewhere')});f.claude(uuid(2),said('user','Listed'));
@@ -122,6 +132,10 @@ test('a Codex conversation is sent when it is known to be the launch\'s, and is 
  assert.deepEqual([...f.saved().conversations.keys()],[uuid(9)]);assert.deepEqual(f.texts(uuid(9)),['Add a key','shell: {"cmd":"ls"}','a.ts']);assert.equal(f.saved().facts.model,'example-codex');assert.equal(f.told.at(-1).left_out,undefined);
  // One begun with /new is reported there as well.
  rollout(f,uuid(11),'Next');fs.appendFileSync(path.join(f.home,'.local/state/agent-farm/telemetry',uuid(20),'logs.jsonl'),names(uuid(11)));await finish(f.sender());assert.ok(f.saved().conversations.has(uuid(11)));
+});
+
+test('a launch whose conversation can\'t be found is named as left out, whatever its harness',async t=>{
+ const f=await fixture(t);f.launch(uuid(1),{harness:'opencode'});f.rule(f.session());await finish(f.sender());assert.deepEqual(f.told.at(-1).left_out,[uuid(1)]);
 });
 
 test('a resumed or named Codex conversation is sent',async t=>{
@@ -288,6 +302,12 @@ test('an agent gets the search tools only when it starts in a saved Session',asy
  const bundle=build(f.root,'lead',f.work),launch=env=>command(bundle,'main',{configRoot:f.root,home:f.home,env:{PATH:process.env.PATH,AGENT_FARM_SIGNIN_CHECK:'off',...env},launchId:uuid(1)}).argv.join(' ');
  assert.doesNotMatch(launch({}),/search_history|telemetry-mcp/);assert.doesNotMatch(launch({PANE_SESSION_DIR:f.work}),/telemetry-mcp/);
  const argv=launch({PANE_SESSION_DIR:f.folder});assert.match(argv,/search_history/);assert.match(argv,/telemetry-mcp/);
+ // OpenCode gets them too; agy takes no MCP server for one launch, so it isn't told it has them.
+ for(const [harness,model] of [['opencode','example/model'],['agy','example-model']]){
+  f.write(path.join(f.root,`agents/${harness}.yaml`),`harness: ${harness}\nmodel: ${model}\n`);f.write(path.join(f.root,`profiles/${harness}.yaml`),`agent: ${harness}\n`);
+  const {argv,envOverrides}=command(build(f.root,harness,f.work),'main',{configRoot:f.root,home:f.home,env:{PATH:process.env.PATH,AGENT_FARM_SIGNIN_CHECK:'off',PANE_SESSION_DIR:f.folder},launchId:uuid(1)});
+  if(harness==='agy')assert.doesNotMatch(argv.join(' '),/search_history/);else assert.match(fs.readFileSync(envOverrides.OPENCODE_CONFIG,'utf8'),/telemetry-mcp/);
+ }
  const ask=(id,method,params)=>JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n';
  const child=spawn(process.execPath,[path.join(bundle,'telemetry-mcp.mjs'),JSON.stringify({directory:f.base,projectDirectory:f.work,scope:'project',history:{root:f.root,launch:uuid(1),only:true}})],{env:{...process.env,HOME:f.home}});
  let output='';child.stdout.on('data',part=>output+=part);child.stdin.end(ask(1,'initialize',{})+ask(2,'tools/list')+ask(3,'tools/call',{name:'list_sessions'})+ask(4,'tools/call',{name:'search_history',arguments:{query:'x'}}));await new Promise(resolve=>child.once('close',resolve));

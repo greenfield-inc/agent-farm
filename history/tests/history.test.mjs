@@ -33,7 +33,7 @@ before(async()=>{
 });
 after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
- await db.query('TRUNCATE people, organizations CASCADE');fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
+ await db.query('TRUNCATE people, organizations CASCADE');await db.query(`INSERT INTO organizations (key, name) VALUES ('acme', 'Acme Shop'), ('globex', 'Globex')`);fs.rmSync(stored,{recursive:true,force:true});hub.state.answer=undefined;
  for(const args of [['add-member','acme',...maya],['add-member','acme',...omar],['add-admin','acme',...ada],['add-admin','globex',...gus]])await admin(...args);
  await serve();
 });
@@ -125,7 +125,7 @@ test('only members with two-factor on sign in; removing a member and ending sign
  assert.equal((await signIn([999,'stranger-example'])).status,403);assert.equal((await signIn(maya,false)).status,403);
  hub.state.answer={error:'authorization_pending'};assert.equal((await signIn(maya)).status,202);hub.state.answer=undefined;
  const mine=await as(maya),his=await as(omar),phone=await as(omar);await send(his);
- assert.deepEqual((await mine('GET','me')).value.organizations,[{name:'acme',admin:false}]);
+ assert.deepEqual((await mine('GET','me')).value.organizations,[{key:'acme',name:'Acme Shop',admin:false}]);
  assert.ok(!JSON.stringify((await db.query('SELECT * FROM sign_ins')).rows).includes('afh_'));
  assert.equal((await mine('PUT',S,facts())).status,403,'a member reads, but adds nothing to someone else\'s Session');
  assert.equal((await mine('POST',`${S}/conversations/lead/messages`,{from:2,messages:say('x')})).status,403);
@@ -136,10 +136,40 @@ test('only members with two-factor on sign in; removing a member and ending sign
  for(const [method,route] of [['GET',S],['DELETE',S],['GET','organizations/acme/sessions'],['PUT',S]])assert.equal((await back(method,route,method==='PUT'?facts():undefined)).status,404);
  assert.equal((await signIn(omar)).status,403);assert.equal((await mine('GET',S)).status,200,'the organization keeps the Session');
  // A sign-in is extended by use, ends without it, and ends on signing out.
- const days=async()=>Math.round(((await db.query('SELECT expires_at FROM sign_ins WHERE person = $1',[maya[0]])).rows[0].expires_at-Date.now())/86_400_000);
+ const days=async()=>Math.round(((await db.query('SELECT s.expires_at FROM sign_ins s JOIN accounts a ON a.person = s.person WHERE a.id = $1',[maya[0]])).rows[0].expires_at-Date.now())/86_400_000);
  await db.query(`UPDATE sign_ins SET expires_at = now() + interval '2 days'`);await mine('GET','me');assert.equal(await days(),30);
  await db.query(`UPDATE sign_ins SET expires_at = now() - interval '1 second'`);assert.equal((await mine('GET','me')).status,401);
  const again=await as(maya);await again('POST','sign-out');assert.equal((await again('GET','me')).status,401);
+});
+
+test('a person and an organization keep their ids whatever they are called',async()=>{
+ const run=async(...args)=>(await admin(...args)).stdout.trim(),key=await run('add-organization','Lighthouse & Co'),keeper=[105,'keeper-example'];assert.match(key,/^[a-z][a-z0-9-]{0,63}$/);
+ await run('add-member',key,...keeper);await run('add-admin','acme',...keeper);const mine=await as(keeper),session=`organizations/${key}/sessions/pay`;await send(mine,session);
+ const {id,...me}=(await mine('GET','me')).value;assert.match(id,/^[0-9a-f-]{36}$/);
+ assert.deepEqual(me,{login:'keeper-example',name:null,organizations:[{key:'acme',name:'Acme Shop',admin:true},{key,name:'Lighthouse & Co',admin:false}]});
+ // A new display name, and a login renamed at GitHub.
+ await run('rename-organization',key,'Harbour');const renamed=await as([105,'renamed-example']);
+ assert.deepEqual((await renamed('GET','me')).value,{id,login:'renamed-example',name:null,organizations:[{key:'acme',name:'Acme Shop',admin:true},{key,name:'Harbour',admin:false}]});
+ const owner={id,login:'renamed-example',name:null};
+ for(const shown of [(await renamed('GET',session)).value,(await renamed('GET',`organizations/${key}/sessions`)).value.sessions[0],(await search(renamed,'charged twice',{},key)).results[0].session])assert.deepEqual(shown.owner,owner);
+ assert.equal((await renamed('PUT',session,facts())).status,200,'still theirs');
+ // Someone else who takes the old login is someone else.
+ assert.equal((await signIn([106,'keeper-example'])).status,403);
+ const {organizations,people}=JSON.parse(await run('list'));assert.deepEqual(organizations.map(item=>item.name),['Acme Shop','Globex','Harbour']);
+ assert.deepEqual(people.find(item=>item.id===id),{...owner,github_id:'105',organizations:[{key:'acme',admin:true},{key,admin:false}].sort((a,b)=>a.key<b.key?-1:1)});
+ for(const args of [['add-member','nowhere',...keeper],['rename-organization','nowhere','X'],['rename-organization',key,' '],['add-organization',''],['remove-member','globex',105]])await assert.rejects(admin(...args),args.join(' '));
+});
+
+test('when memberships can not be read the answer is 503, never a no, and sending goes on afterwards',async()=>{
+ const mine=await as(maya);await send(mine);const lead=`${S}/conversations/lead/messages`,late={from:2,messages:say('Late.')},slow=await slowly(maya,'POST',lead,late),log=console.error;console.error=()=>{};
+ await db.query('ALTER TABLE members RENAME TO away');
+ try{
+  const refused=[await signIn(maya),await signIn([999,'stranger-example'])];assert.equal(refused.pop().status,403,'nobody the service knows');
+  for(const [method,route,body] of [['GET','me'],['GET',S],['PUT',S,facts()],['POST',lead,late],['DELETE',S],['POST','organizations/acme/search',{q:'x'}],['GET','organizations/nowhere/sessions']])refused.push(await mine(method,route,body));
+  for(const answer of refused){assert.equal(answer.status,503);assert.ok(Number(answer.headers.get('retry-after'))>0);}
+  assert.equal((await slow.finish()).status,503,'also when only the check after the body fails');
+ }finally{await db.query('ALTER TABLE away RENAME TO members');console.error=log;}
+ assert.equal((await mine('GET',lead)).value.next,2);assert.deepEqual((await mine('POST',lead,late)).value,{next:3});
 });
 
 test('sending again, after a break or from two places makes no duplicates and no gaps',async()=>{

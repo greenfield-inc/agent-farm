@@ -1,21 +1,30 @@
--- People are GitHub accounts, by GitHub's permanent number: a login can be renamed and taken by someone else.
+-- Everything points at a person by this id, never at the account they sign in with. No email address is kept anywhere.
 CREATE TABLE people (
-  github_id bigint PRIMARY KEY,
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   login text NOT NULL,
   name text
 );
+-- What a person signs in with, by the provider's permanent number: a login can be renamed and taken by someone else.
+CREATE TABLE accounts (
+  provider text NOT NULL,
+  id text NOT NULL,
+  person uuid NOT NULL REFERENCES people,
+  PRIMARY KEY (provider, id)
+);
+-- The key is made here once and stands in addresses and on people's computers. Only the name can change.
 CREATE TABLE organizations (
-  name text PRIMARY KEY
+  key text PRIMARY KEY DEFAULT 'w-' || gen_random_uuid(),
+  name text NOT NULL
 );
 CREATE TABLE members (
   organization text NOT NULL REFERENCES organizations,
-  person bigint NOT NULL REFERENCES people,
+  person uuid NOT NULL REFERENCES people,
   admin boolean NOT NULL DEFAULT false,
   PRIMARY KEY (organization, person)
 );
 CREATE TABLE sign_ins (
   token_hash text PRIMARY KEY,
-  person bigint NOT NULL REFERENCES people,
+  person uuid NOT NULL REFERENCES people,
   expires_at timestamptz NOT NULL
 );
 
@@ -32,7 +41,7 @@ CREATE TABLE sessions (
   key uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   organization text NOT NULL REFERENCES organizations,
   id text NOT NULL,
-  owner bigint NOT NULL REFERENCES people,
+  owner uuid NOT NULL REFERENCES people,
   name text NOT NULL,
   computer text NOT NULL,
   agent text NOT NULL,
@@ -50,7 +59,7 @@ CREATE INDEX ON sessions USING gin (search);
 CREATE TABLE deleted_sessions (
   organization text NOT NULL REFERENCES organizations,
   id text NOT NULL,
-  owner bigint NOT NULL REFERENCES people,
+  owner uuid NOT NULL REFERENCES people,
   PRIMARY KEY (organization, id)
 );
 CREATE TABLE conversations (

@@ -4,7 +4,7 @@ The service that keeps an organization's Sessions: conversations, files and Agen
 Farm's telemetry. Members read and search them, people and agents alike. Postgres holds
 the facts, the messages and the search; a file store holds files and raw records.
 It is separate from the [registry](../registry/README.md), with its own database and
-bucket, because this data is private. Nothing is deployed yet, and nothing sends to it yet.
+bucket, because this data is private. Nothing is deployed yet.
 
 [CONTRACT.md](CONTRACT.md) has every request, who sees what, and the limits.
 
@@ -20,7 +20,8 @@ export DATABASE_URL=postgres://127.0.0.1/history_dev FILE_STORE=../tmp/history
 export GITHUB_CLIENT_ID=stand-in GITHUB_STAND_IN=http://127.0.0.1:8081
 
 node dist/history/src/admin.js setup
-node dist/history/src/admin.js add-admin acme 101 mira-example
+ORG=$(node dist/history/src/admin.js add-organization "Acme Shop")   # its key
+node dist/history/src/admin.js add-admin "$ORG" 101 mira-example
 node ../registry/dev/fake-github.mjs &   # signs everyone in as account 101
 node dist/history/src/server.js          # http://127.0.0.1:8090
 ```
@@ -47,12 +48,16 @@ There are no invites. The operator runs `node dist/history/src/admin.js` with:
 | Command | What it does |
 | --- | --- |
 | `setup` | Creates the tables in an empty database |
-| `add-member ORGANIZATION GITHUB-ID LOGIN` | Adds a member, and the organization if it's new |
-| `add-admin ORGANIZATION GITHUB-ID LOGIN` | The same, as an admin, who can delete any of its Sessions. `add-member` makes them a plain member again |
-| `remove-member ORGANIZATION GITHUB-ID` | Ends their access to it at once. Their Sessions stay |
+| `list` | Prints every organization with its key, and every person with their id, GitHub number and organizations |
+| `add-organization NAME` | Makes an organization and prints its key, which never changes |
+| `rename-organization KEY NAME` | Changes the name people see |
+| `add-member KEY GITHUB-ID LOGIN` | Adds a member |
+| `add-admin KEY GITHUB-ID LOGIN` | The same, as an admin, who can delete any of its Sessions. `add-member` makes them a plain member again |
+| `remove-member KEY GITHUB-ID` | Ends their access to it at once. Their Sessions stay |
 | `end-sign-ins GITHUB-ID` | Signs a person out everywhere at once, for a lost computer |
 
-People are added by GitHub's permanent account number, since a login can change hands.
+People are added by GitHub's permanent account number, since a login can change hands. The service
+gives each person an id of its own, and everything but the `accounts` table points at that.
 
 ## Before it goes online
 

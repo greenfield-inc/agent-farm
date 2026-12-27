@@ -4,7 +4,7 @@ import {readJson,Refusal} from '../../registry/src/common.js';
 import type {GitHub} from '../../registry/src/github.js';
 import {deployed} from '../../registry/src/google.js';
 import type {FileStore} from '../../registry/src/store.js';
-import {createLimits,createRoom,membership,signedIn,startSignIn,type Person} from './access.js';
+import {createLimits,createRoom,logFailure,membership,organizationsOf,signedIn,startSignIn,type Person} from './access.js';
 import {filePath,inTime,mostBytes,parseFields,readBytes,whole} from './input.js';
 import {createReading} from './reading.js';
 import {createSending} from './sending.js';
@@ -70,7 +70,7 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   const who=await signedIn(db,token);
   limit(`person ${who.id}`,1,600);
   if(method==='POST'&&route==='sign-out'){await db.query('DELETE FROM sign_ins WHERE token_hash = $1',[who.hash]);return {body:{}};}
-  if(method==='GET'&&route==='me')return {body:{login:who.login,name:who.name,organizations:(await db.query('SELECT organization AS name, admin FROM members WHERE person = $1 ORDER BY 1',[who.id])).rows}};
+  if(method==='GET'&&route==='me')return {body:{id:who.id,login:who.login,name:who.name,organizations:await organizationsOf(db,who.id)}};
   for(const {method:wanted,pattern,handler} of patterns){
    const match=wanted===method?pattern.exec(route):null;if(!match)continue;
    const organization=match[1]!,{admin}=await membership(db,who,organization);
@@ -91,9 +91,7 @@ export function createApp({db,sendingDb,files,github,limits:{bodyTime=120_000,he
   catch(error){
    if(error instanceof Refusal){status=error.status;body={error:error.message,...error.more};if(error.more.retry_after)headers={'retry-after':String(error.more.retry_after)};}
    else{
-    // Never the message: the database quotes the text it was given in some of them.
-    const {code,name,stack=''}=error as Error&{code?:string};console.error('Request failed:',code??name,stack.split('\n').filter(line=>/^\s+at /.test(line)).join('\n'));
-    status=500;body={error:'The service had a problem. Try again.'};
+    logFailure(error);status=500;body={error:'The service had a problem. Try again.'};
    }
   }
   const raw=Buffer.isBuffer(body);
