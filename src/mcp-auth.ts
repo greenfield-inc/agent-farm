@@ -28,7 +28,7 @@ export function loginCommand(root: string, directory: string, connection: string
   }
   if(harness==='opencode'){
     env.OPENCODE_CONFIG=opencodeProbeConfig(connection,value,options.home);
-    Object.assign(env,opencodeIsolation(options.home),{OPENCODE_DISABLE_PROJECT_CONFIG:'1'});
+    Object.assign(env,opencodeIsolation(env,directory,options.home).overrides);
     fs.mkdirSync(env.OPENCODE_CONFIG_DIR!,{recursive:true,mode:0o700});
     return {argv:['opencode','--pure','mcp','auth',name],cwd:directory,env};
   }

@@ -305,14 +305,20 @@ provides native OAuth through `agent-farm mcp login`; the login gets a private
 config under `~/.cache/agent-farm/mcp-login/`, the same isolated config
 environment as a launch, and never puts a token in it.
 
-OpenCode launches are strict by construction: `XDG_CONFIG_HOME` and
-`OPENCODE_CONFIG_DIR` select the empty private
-`~/.cache/agent-farm/opencode-empty-config/`, `OPENCODE_CONFIG_CONTENT` is `{}`,
-`OPENCODE_DISABLE_PROJECT_CONFIG=1`, and external Claude/`~/.agents` skill scans
-are disabled with `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and
-`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. This prevents inherited user, project, or
-inline config from adding tools or agents. `--inherit-mcp` and Agent Farm
-host-provider overrides are therefore explicitly unsupported. Native child
+OpenCode loads global settings even with `OPENCODE_CONFIG` set. Agent Farm
+keeps the native `XDG_CONFIG_HOME` when the OpenCode directory is absent or
+contains only runtime files such as `service.json` and `node_modules` and an
+optional `opencode.json` with just `provider` and an optional `$schema`. Empty or
+relative roots fall back to the home config for provider and skill discovery.
+For nested launches, invalid roots or directories with other settings,
+Agent Farm points `XDG_CONFIG_HOME` at `~/.cache/agent-farm/opencode-empty-config/`
+and copies only custom providers from the native `opencode.json` into the
+launch config. Both launches and login use the private directory for
+`OPENCODE_CONFIG_DIR` and `OPENCODE_TEST_HOME` to exclude inherited settings
+and the separate `~/.opencode` scan. They set `PWD` to the target directory,
+`OPENCODE_CONFIG_CONTENT` to `{}`, and `OPENCODE_DISABLE_PROJECT_CONFIG`,
+`OPENCODE_DISABLE_EXTERNAL_SKILLS` and `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`
+to `1`. Agent Farm rejects `--inherit-mcp` and host-provider overrides. Native child
 agents and Agent Farm-managed `--resume`/`--print-acp` are also unsupported; use
 `mode: process` and native `opencode --session ID` passthrough instead. Unlike
 `agy`, OpenCode global skills are supported at `~/.config/opencode/skills` (or the
@@ -320,6 +326,47 @@ corresponding directory under `XDG_CONFIG_HOME`). When that directory exists,
 the launch adds it to `skills.paths` so the isolated config still discovers it;
 `AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME` preserves its location for Agent Farm
 commands run inside a launch.
+
+#### Standalone headless OpenCode jobs
+
+For concurrent sweeps, give each standalone `--exec` worker its own SQLite
+file. Strip the caller's Pane identity, launch parent and snapshot **before**
+Agent Farm resolves the worker. Use a subshell so interactive sessions keep
+their database. Keep the original environment for linked or resumed launches.
+
+In Bash, set `repo` to the absolute path of a disposable clone, `scratch` to
+an absolute private scratch directory and `task` to the worker's assignment.
+Save the [read-only patrol template](plugins/greenfield/instructions/autonomous-rules.md)
+as `$scratch/patrol.json` for OpenCode 1.19. Run this once per job.
+
+```bash
+(
+  set -eu
+  if [[ -n ${AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:-} ]]; then
+    XDG_CONFIG_HOME=$(node -p 'require("node:path").dirname(process.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME)')
+    export XDG_CONFIG_HOME
+  fi
+  unset "${!PANE_@}" "${!AGENT_FARM_@}"
+  job=$(mktemp -d "${scratch:?}/patrol.XXXXXXXX")
+  export OPENCODE_DB="$job/opencode.db"
+  permission=$(cat "$scratch/patrol.json")
+  export OPENCODE_PERMISSION="${permission:?}"
+  cd "${repo:?}"
+  agent-farm run greenfield/proof-auditor --directory "$repo" --no-workspace \
+    --exec --message "${task:?}" > "$job/events.jsonl"
+)
+```
+
+The subshell restores the native provider location before clearing the
+parent's variables. The opt-in template denies every shell command outside
+the Git allowlist, including `runpane *`. To check the template alone, run
+`opencode debug config --pure` inside the subshell before `agent-farm run`
+and inspect only the permission field. For the effective worker configuration,
+replace `--exec` with `--print-launch` and run the same check with the
+returned `env` overrides and `cwd`. Agent Farm supplies fresh launch
+metadata and sets `OPENCODE_CONFIG_CONTENT` to `{}`.
+Keep the database and event log private until the job finishes, then remove
+the job directory once its receipts are saved.
 
 ## Profiles
 
@@ -1621,8 +1668,8 @@ An untrusted repository file blocks noninteractive use; it does not select the
 fallback. An orchestrator can run `agent-farm run PROFILE --directory /other/repo`
 to use that project's workspace automatically.
 
-Discovery walks up to the nearest `.git` directory or linked-worktree `.git`
-file. A bare repository has no working-tree workspace; absent an enclosing
+Discovery walks up to the nearest `.git` directory or file.
+A bare repository has no working-tree workspace. Without an enclosing
 working tree, it uses the fallback. Malformed Git directory entries fail with an
 error. Symlinked workspace files and workspace paths resolving outside the
 repository are refused.
@@ -1671,14 +1718,24 @@ previous version was approved, it shows that version and changed field paths.
 `--yes` still prints the summary. Approval is stored under
 `~/.local/state/agent-farm/workspace-trust/`, keyed by the real Git common directory
 and SHA-256 of the workspace bytes. Identical files in linked worktrees share
-approval. Changed content needs approval; `untrust` revokes all approved versions
-for that repository. Personal overlays and the user fallback are user-owned.
+approval. Agent Farm checks that a linked worktree's `.git` file points to a
+registration under the common directory's `worktrees/` folder and that the
+registration points back to that file. A direct pointer to another checkout's
+`.git` directory is invalid. Changed content needs approval. `untrust` revokes
+all approved versions for that repository. Personal overlays and the user
+fallback are user-owned.
 
 Each approval is a record at
 `workspace-trust/<sha256(real common directory)>/<sha256(file bytes)>.json`
 containing `{ "version": 1, "common": "<real common directory>", "sha256": "<file hash>" }`.
 A private `last.json` beside it keeps the last approved content, which `trust`
 uses to show changes. Directories use mode 0700 and files mode 0600.
+
+For submodules and checkouts created with `git init --separate-git-dir`, Git
+stores no worktree registration for the main checkout. Run `agent-farm workspace trust`
+once in that checkout, even if you approved it under version 1. Its version 2
+record adds `repository`, the canonical checkout path. Registered worktrees can
+use that approval too.
 
 An interactive `run` asks about an untrusted file. Declining launches without any
 workspace and says so. `--exec`, `--print-launch`, `--print-acp`, `--build`, `--explain`, `inspect`,
@@ -1690,7 +1747,8 @@ anything. Its output includes literal non-secret environment settings.
 
 Process children retain their parent's resolved workspace snapshot and launch
 directory. Dispatch checks approval again and refuses a changed, missing, or
-revoked repository workspace; rebuild through `run` after approving a new version.
+revoked repository workspace. Each bundle contains its own runtime. Rebuild with
+`agent-farm run` to pick up new checks or an updated workspace.
 Overlay edits affect subsequent builds, not existing child snapshots.
 
 `inspect`, `--explain`, `--print-launch`, `--print-acp`, and bundle manifests report
