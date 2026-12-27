@@ -11,28 +11,9 @@ You operate a proactive, always-on 24/7 fleet built on unlimited **Coral Bricks*
 
 ## Stage 1 and 2 read-only patrols
 
-For a standalone OpenCode 1.19 patrol, set `OPENCODE_PERMISSION` to the following JSON for that job only. Run one worker per job with an absolute target directory and a fresh private `OPENCODE_DB`. Strip inherited host and Agent Farm identity before starting the job. Keep the parent environment and linked launches intact.
+For standalone OpenCode 1.19 patrols, use `agent-farm run` with an absolute `--directory` and `--exec --isolated-db --read-only-permissions --idle-timeout 360`. Keep linked and resumed launches on their original database.
 
-```json
-{
-  "*": "deny",
-  "edit": "deny",
-  "external_directory": "deny",
-  "bash": {
-    "*": "deny",
-    "git fetch origin main": "allow",
-    "git rev-parse FETCH_HEAD": "allow",
-    "git rev-parse origin/main": "allow",
-    "git cat-file blob *": "allow",
-    "git push*": "deny",
-    "gh pr merge*": "deny",
-    "*API_KEY*": "deny",
-    "printenv*": "deny"
-  }
-}
-```
-
-Check the effective permissions before dispatch. OpenCode auto-approves commands without a matching denial. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. Return `not_run` for any check that needs wider access.
+Check the effective permissions before dispatch. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. Return `notRun` for any check that needs wider access.
 
 ## 1. Depth Over Speed (4 to 6 Hour Sequential Cycles)
 - Runtime is not a bottleneck. Prefer deep, sequential, verified runs (up to 4 to 6 hours per cycle) over rushed shallow sweeps.

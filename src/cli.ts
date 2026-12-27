@@ -77,7 +77,8 @@ function launchArguments(values:Record<string,string|boolean|string[]|undefined>
   if (values.explain) args.push('--explain');
   if (values['print-launch']) args.push('--print-launch');
   if (values['print-acp']) args.push('--print-acp');
-  for (const key of ['acp-adapter','model','reasoning','speed']) if (values[key]!==undefined) args.push(`--${key}=${values[key]}`);
+  for (const key of ['acp-adapter','model','reasoning','speed','idle-timeout']) if (values[key]!==undefined) args.push(`--${key}=${values[key]}`);
+  for (const key of ['isolated-db','read-only-permissions']) if (values[key]) args.push('--'+key);
   for (const value of (values.arg as string[]|undefined) ?? []) args.push('--arg='+value);
   if (values.message!==undefined) args.push('--message='+values.message);
   if (values.resume!==undefined) args.push('--resume='+values.resume);
@@ -116,12 +117,16 @@ try {
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
     save:{type:'string'},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},harness:{type:'string'},'no-workspace':{type:'boolean'},yes:{type:'boolean'},directory:{type:'string',default:process.cwd()},'base-url':{type:'string'},'api-key-env':{type:'string'},
     build:{type:'boolean'},exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},
+    'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
     'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
   }});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? rawArgs.length;
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
   const nativeArgs=[...(values['native-arg'] ?? []),...rawArgs.slice(separator+1)];
   const runCommand=['run','agent'].includes(positionals[0] ?? '');
+  if (values['isolated-db'] && (!runCommand || !values.exec || values.parent!==undefined || values.resume!==undefined)) throw new Error('--isolated-db requires a standalone --exec launch without --parent or --resume');
+  if (values['read-only-permissions'] && (!runCommand || !(values.exec || values['print-launch'] || values.build))) throw new Error('--read-only-permissions requires --exec, --print-launch or --build');
+  if (values['idle-timeout']!==undefined && (!runCommand || !values.exec)) throw new Error('--idle-timeout requires --exec');
   settleChanges(path.resolve(values['config-root']!));
   if ((values['print-launch'] || values['print-acp'] || values['acp-adapter']!==undefined || values['native-arg'] || values.resume!==undefined || values['switch-profile'] || separator<rawArgs.length) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('Prepared launches, --resume, --switch-profile and native arguments require run or agent');
   if ((values['strict-mcp'] || values['inherit-mcp']) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('--strict-mcp and --inherit-mcp require run or agent');
@@ -313,7 +318,7 @@ try {
     const record=values.resume!==undefined ? readLaunchRecord(values.resume) : undefined;
     // The snapshot this launch resolves from (D-2): --snapshot, the resumed record's, an inherited AGENT_FARM_SNAPSHOT,
     // else a new one of what is installed. --reload always takes a new one. One that can't be read is refused (D-3).
-    const inherited=process.env[snapshotVariable] || undefined;
+    const inherited=values['isolated-db'] ? undefined : process.env[snapshotVariable] || undefined;
     const earlier=!values.reload&&(values.snapshot!==undefined||!!record?.snapshot||!!inherited);
     launchRoot=realRoot;
     if(!earlier)await beforeStart(realRoot,{update:!values.build&&!values.explain});
@@ -344,7 +349,7 @@ try {
     // A launch with a parent must be one of its links (D2). The flag wins over the token this shell inherited.
     // A resume keeps the parent and link recorded at its first launch, so it is not checked again.
     if (values.parent==='') throw new Error('--parent needs a parent token (PLUGIN/NAME[:VARIANT]@LAUNCH-ID)');
-    const token=values.parent ?? (process.env[parentVariable] || undefined);
+    const token=values['isolated-db'] ? undefined : values.parent ?? (process.env[parentVariable] || undefined);
     const checked=token!==undefined && values.resume===undefined ? checkParent(root,requested,token,workspace,values.parent!==undefined?'--parent':'AGENT_FARM_PARENT') : undefined;
     const cli=path.basename(process.argv[1] ?? '')==='agent-farm' ? [path.resolve(process.argv[1]!)] : [process.execPath,path.resolve(process.argv[1] ?? fileURLToPath(import.meta.url))];
     let context:LaunchContext|undefined=checked?.context;
@@ -365,7 +370,7 @@ try {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
-    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built});
+    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,readOnlyPermissions:values['read-only-permissions']});
     resolvingFrom=launchRoot=undefined;
     // Another variant of a pulled profile is pulled too, so this failure suggests none.
     const starting=launching;launching=undefined;refusePulled(realRoot,root,bundle);launching=starting;

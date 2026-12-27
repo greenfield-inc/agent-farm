@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {build,resolveProfile} from '../dist/compiler.js';
 import {acpLaunch,command,nativeCommand,nativeResume} from '../dist/runtime.js';
@@ -96,6 +97,74 @@ test('opencode compilation generates native config and runtime mounts prompt, sk
  assert.equal(JSON.stringify(config).includes('do-not-copy'),false);
  const overridden=command(bundle,'main',{...f.options,reasoning:'max',model:'openai/gpt-test'});assert.equal(overridden.argv[overridden.argv.indexOf('--model')+1],'openai/gpt-test');
  const headless=command(bundle,'main',{...f.options,headless:true,reasoning:'max'});assert.equal(headless.argv[headless.argv.indexOf('--variant')+1],'max');
+});
+
+test('five standalone OpenCode jobs keep providers and share neither host identity nor SQLite files',async t=>{
+ const f=fixture(t,'opencode'),native=path.join(f.home,'native/opencode');
+ fs.mkdirSync(native,{recursive:true});
+ fs.writeFileSync(path.join(native,'opencode.json'),JSON.stringify({provider:{custom:{name:'Custom'}}}));
+ Object.assign(f.env,{AGENT_FARM_PARENT:'stale',AGENT_FARM_SNAPSHOT:'missing',PANE_PANEL_ID:'caller',AGENT_FARM_SESSION_ID:'caller',
+  AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:native,XDG_CONFIG_HOME:path.join(f.home,'isolated'),OPENCODE_DB:'shared.db'});
+ writeHarness(f.bin,'opencode',`
+  const fs=require('node:fs'),db=process.env.OPENCODE_DB;
+  fs.writeFileSync(db,'private',{flag:'wx'});
+  console.log(JSON.stringify({db,cwd:process.cwd(),keys:Object.keys(process.env).filter(k=>/^(PANE_|AGENT_FARM_)/i.test(k)),
+    provider:JSON.parse(fs.readFileSync(process.env.OPENCODE_CONFIG)).provider}));
+ `);
+ const jobs=await Promise.all(Array.from({length:5},async(_,i)=>{
+  const {stdout}=await promisify(execFile)(process.execPath,[cli,'run','planner','--config-root',f.root,'--directory',f.target,'--no-workspace','--exec','--isolated-db','--message','check'],
+   {env:{...f.env,AGENT_FARM_TELEMETRY:i===0?'on':'off'},timeout:30000});
+  return JSON.parse(stdout);
+ }));
+ assert.equal(new Set(jobs.map(job=>job.db)).size,5);
+ for(const job of jobs){
+  assert.equal(job.cwd,f.target);assert.deepEqual(job.keys,[]);
+  assert.deepEqual(job.provider,{custom:{name:'Custom'}});
+  assert.ok(path.isAbsolute(job.db));assert.ok(!fs.existsSync(path.dirname(job.db)));
+ }
+ const bundle=build(f.root,'planner',f.target);
+ const resume=command(bundle,'main',{...f.options,nativeArgs:['--session','existing']});
+ assert.equal(resume.env.OPENCODE_DB,'shared.db');assert.equal(resume.env.PANE_PANEL_ID,'caller');
+ assert.match(f.invoke(['--exec','--isolated-db','--parent','explicit']).stderr,/standalone/);
+ assert.match(f.invoke(['--exec','--isolated-db','--','run','--attach','http://localhost']).stderr,/without native arguments/);
+});
+
+test('OpenCode patrol permissions apply to both the bundle and the effective launch',t=>{
+ const f=fixture(t,'opencode');
+ f.env.OPENCODE_PERMISSION='{"*":"allow"}';
+ const printed=f.invoke(['--print-launch','--read-only-permissions']);
+ assert.equal(printed.status,0,printed.stderr);
+ const {bundle,env,argv}=JSON.parse(printed.stdout);
+ assert.ok(!argv.includes('--auto'));assert.equal(env.OPENCODE_PERMISSION,'{}');
+ for(const file of [path.join(bundle,'main/opencode.json'),env.OPENCODE_CONFIG]){
+  const {permission}=JSON.parse(fs.readFileSync(file,'utf8'));
+  assert.equal(permission.edit,'deny');assert.equal(permission.external_directory,'deny');
+  const match=(rules,value)=>Object.entries(rules).findLast(([pattern])=>
+   new RegExp('^'+pattern.replace(/[.$|]/g,'\\$&').replaceAll('*','.*')+'$').test(value))?.[1];
+  for(const cmd of ['git fetch','git fetch origin main','git show HEAD','git status','git status --short','git cat-file blob FETCH_HEAD:src/cli.ts'])
+   assert.equal(match(permission.bash,cmd),'allow',cmd);
+  for(const cmd of ['git push origin main','gh pr merge 2','printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report'])
+   assert.equal(match(permission.bash,cmd),'deny',cmd);
+  assert.equal(match(permission.read,'README.md'),'allow');assert.equal(match(permission.read,'.env.local'),'deny');
+ }
+});
+
+test('idle timeout restarts on both streams and preserves partial output on exit 124',t=>{
+ const f=fixture(t,'opencode');
+ writeHarness(f.bin,'opencode',`
+  setTimeout(()=>process.stdout.write('first'),100);
+  setTimeout(()=>process.stderr.write('progress'),250);
+  setTimeout(()=>{require('node:fs').writeFileSync(process.env.RECORD,String(Date.now()));process.stdout.write(' last');},400);
+  setTimeout(()=>process.exit(9),5000);
+ `);
+ const result=f.invoke(['--exec','--idle-timeout','0.3','--message','check']);
+ assert.equal(result.status,124,result.stderr);
+ const elapsed=Date.now()-Number(fs.readFileSync(f.record,'utf8'));
+ assert.ok(elapsed>=280 && elapsed<3500,`stopped ${elapsed}ms after last output`);
+ assert.equal(result.stdout,'first last');
+ const [progress,note]=result.stderr.trim().split(/\r?\n/).slice(-2);
+ assert.equal(progress,'progress');
+ assert.deepEqual(JSON.parse(note),{event:'stall',idleSeconds:0.3,exitCode:124});
 });
 
 test('fake agy and opencode executables receive literal Windows/POSIX argv, cwd, and prepared env',t=>{
