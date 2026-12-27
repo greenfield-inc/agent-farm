@@ -110,13 +110,13 @@ agent-farm run greenfield/codebase-audit --directory /path/to/project \
 | --- | --- | --- |
 | `explorer`, `cold-reader` | implementer | Sonnet 5.6 medium, native (Astra 6.3 medium under `:codex`); codebase facts and a fresh read of prose |
 | `qa-and-verify` (agent `pr-qa`) | implementer | Astra 6.3 medium on both variants: process under `:claude`, native under `:codex`; a full QA pass on a finished pull request |
-| `refactor`, `cold-reader` | simplify-and-refactor | Astra 6.3 medium under `:codex`; Opus 5.6 medium for `refactor` and Sonnet 5 medium for `cold-reader` under `:claude`; native. A fresh `refactor` runs each analysis, lens and adversarial pass |
+| `refactor`, `cold-reader` | simplify-and-refactor | Astra 6.3 medium under `:codex`; Opus 5.6 medium for `refactor` and Sonnet 5.6 medium for `cold-reader` under `:claude`; native. A fresh `refactor` runs each analysis, lens and adversarial pass |
 | `second-opinion` (agent `pr-reviewer`) | implementer | Astra 6.3 medium under `:claude`, Opus 5.6 medium under `:codex`, process; an opt-in quick review with `review` |
 | `finder`, `codex-finder` (agent `smell-finder`) | code-smell-fixes | Sonnet 5.6 low, native, one per lens; Astra 6.3 medium, process, one per pair of lenses. Read-only |
 | `researcher` (agent `codebase-audit-researcher`), `curator` (agent `codebase-audit-curator`), `cold-reader` | codebase-audit | Sonnet 5.6 medium, native, one per research slice; Opus 5.6 medium, native, merges and verifies the 50 opportunities; Sonnet 5.6 medium, native, cold-reads the page. Read-only |
 | `codebase-explorer` | reviewer, qa-and-fix, seo-reviewer | Targeted repository questions; a process child under `reviewer:claude` |
 | business reviewers, `cold-reader` | business | Context, research adversary, spec and artifact reviewers (Astra 6.3 low for the spec and artifact reviewers under `:codex`) |
-| `cold-reader` | seo-strategist, seo-writer, seo-reviewer, seo-measurer, seo-investigator | Sonnet 5 medium, native; a stranger's read of every page before the person sees it |
+| `cold-reader` | seo-strategist, seo-writer, seo-reviewer, seo-measurer, seo-investigator | Sonnet 5.6 medium, native; a stranger's read of every page before the person sees it |
 | `socrates` | planner | Astra 6.3 high (process under Claude planner, native under Codex planner); challenge unnecessary scope |
 | `investigator`, `researcher` | planner, customer-insights-loop, seo-strategist, seo-investigator; `investigator` also under bug-reporter and seo-measurer, where the SEO roles call it `evidence-gatherer` | Opus 5.6 high (Astra 6.3 medium under Codex planner and Codex bug-reporter); bounded evidence questions |
 | `qa` | bug-reporter | Opus 5.6 medium (Astra 6.3 medium under `:codex`); reproduce a bug in the app |
@@ -140,7 +140,7 @@ An orchestrator passes the planner its source as `source` and a status JSON path
 
 ## Skills and source layout
 
-- `profiles/` holds the three profiles and their SVG photos; `agents/` defines every agent, the variant sets (`*.yaml`), models, bindings, launch links and launch arguments.
+- `profiles/` holds the four profiles and their SVG photos; `agents/` defines every agent, the variant sets (`*.yaml`), models, bindings, launch links and launch arguments.
 - `instructions/` defines shared roles, permissions, and completion rules.
 - `plan` and its cover-sheet reference define the high-level handoff and “How we will know it works” section.
 - `verify-app` and `prepare-pr` support the planner's small-fix route; `prepare-pr`, `babysit-pr` and `quick-verify` support the implementer.
