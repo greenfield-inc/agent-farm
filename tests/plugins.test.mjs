@@ -49,6 +49,17 @@ function cliRun(root,args){
  return spawnSync(process.execPath,[cli,...args,'--config-root',root],{encoding:'utf8'});
 }
 
+test('Orchestra exposes Playwright to the standalone verifier and the Claude session that hosts it',t=>{
+ const root=fixture(t);
+ installPlugin(fileURLToPath(new URL('../plugins/orchestra',import.meta.url)),root);
+ for(const profile of ['orchestra/frontend-verifier','orchestra/overseer:claude']){
+  const bundle=build(root,profile,root);
+  const {mcpServers}=JSON.parse(fs.readFileSync(path.join(bundle,'main/mcp.json'),'utf8'));
+  assert.equal(mcpServers.orchestra_playwright.command,'npx');
+  assert.ok(mcpServers.orchestra_playwright.args.some(arg=>arg.startsWith('@playwright/mcp@')));
+ }
+});
+
 test('plugins install into isolated namespaces and list overlapping profiles',t=>{
  const root=fixture(t),source=makePlugin(root);
  put(root,'workspace.yaml','LOCAL');

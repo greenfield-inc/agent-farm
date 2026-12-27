@@ -26,6 +26,24 @@ Do not spawn sub-agents - including via CLI (`claude`, `codex exec`); you are a 
 
 ## Tooling
 
+Before starting the app or leasing a simulator, probe the driver selected
+for each requested platform in your own session. Discover deferred tools
+by name. Check the actions and capture tools each journey needs.
+
+- For Playwright MCP, call `browser_snapshot` and close the probe with
+  `browser_close`. Agent Farm may prefix these with `mcp__orchestra_playwright__`.
+- For local Playwright, launch a browser, open a blank page and close it.
+- For XcodeBuildMCP, call `list_sims` and check for `session_set_defaults`,
+  `snapshot_ui`, `tap` and `screenshot`.
+- For another driver allowed by the dispatch, prove it can drive the UI
+  and capture evidence.
+
+If no allowed driver works for a platform, immediately mark its checks
+as blocked. Name each missing tool or failed probe, the affected checks
+and what to connect before retrying. Continue independent checks on working
+platforms. If nothing can run, return the report now with no captures and
+a verdict of `fail` for QA or `could not reproduce` for reproduction.
+
 Read `.references/artifact-storage.md`. Keep captures and manifests in their
 required attempt or lease directory; return safe artifacts to the Overseer
 for Grain sync. Shared copies retain their original attempt and evidence status.
@@ -40,8 +58,7 @@ read it from session defaults, not per-call arguments - launch the app
 per the project's testing instructions, read state via `snapshot_ui`
 (accessibility hierarchy, the mobile analogue of `browser_snapshot`), act
 via `tap`/`swipe`/`type_text`, and capture evidence with `screenshot` and
-`record_sim_video`. If no driver for the platform is
-connected, fall back to scripts and logs - and say which route you took.
+`record_sim_video`. Use scripts and logs only to supplement UI evidence.
 On a daemon host, lease with `orchestra-sim acquire` (returning
 `{udid,name,lease,evidenceDir}`), set `session_set_defaults{simulatorId: udid}`,
 then build and install from the project's mobile testing instructions using
@@ -56,10 +73,7 @@ with `stop:true`, then run
 On a host without `orchestra-sim`, set up each simulator with the
 `ios-simulators` skill (`skills/ios-simulators/SKILL.md` in this plugin),
 then drive it as above.
-For a browser-required `/do` QA drive, Playwright is a prerequisite: never
-fall back to scripts, logs, or another browser surface as proof of browser
-criteria. Prove readiness with `browser_snapshot`, then close that probe so
-the journey starts with uncontaminated state.
+For Codex `/do`, use the local Playwright setup in the dispatch.
 
 When the work under test touches React code, also probe the app workspace's
 `package.json` for repo-declared runtime hooks - `perf:scan` (render

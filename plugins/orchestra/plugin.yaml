@@ -1,5 +1,5 @@
 name: orchestra
-version: 0.1.11
+version: 0.1.12
 cli_major: 0
 source:
   repository: https://github.com/dcouple/orchestra
@@ -8,7 +8,7 @@ checksums:
   agents/code-researcher.md: 102f108ede110dfbce5765cfad904e06e91cca837e5eb89173c34d1ef2ae5c32
   agents/code-reviewer.md: cc522a092937228c172cd5f4f30980b31f32219097453d245c1d384522c7c4fd
   agents/codex-overseer.md: 8e17d40ff6cc5e76a1c0e9f490a1664fe1224d07a7a0541290c0b747ebcbc998
-  agents/frontend-verifier.md: 8bf5e435c8f78fa260539719e781c70defc833e5f07f53c48d56ffc53c912b76
+  agents/frontend-verifier.md: dfa3ff45fe85ef16230e26e98ed3700e55975f838ca908f39d04b36fa9cf6ea1
   agents/overseer.md: 2e15965d715893e7630d63cb41b4ae59f7b2c8a83f928ee72afeebd2af58854f
   agents/plan-reviewer.md: ab82b7bb841d4962c0365752fef280980ad10f23431201ee5917b95c88ec2699
   agents/socrates.md: bb9e47014243b812369b4a6d2e4ee01c42cdf57edfeddc48833e561a795398c8
@@ -35,7 +35,7 @@ checksums:
   references/orchestra/brief-template.html: 63f23cb76e98942b07047f9985fa62bf286eb8f4c91749320ea1bdae451a2c20
   references/orchestra/claude-agents/code-researcher.md: ff079f9d21afaee5bf7ce9f25ddb7e3f240d3198ea52eb2aeec3fed948e1ece4
   references/orchestra/claude-agents/code-reviewer.md: 126e98257a3806756659c77e2acb874718f62b2104ce5951f86cd09acfee2e40
-  references/orchestra/claude-agents/frontend-verifier.md: 3db4daefb24bda90313421847b71ad920acd98fd65009aa14d4aaabacf6b469e
+  references/orchestra/claude-agents/frontend-verifier.md: 11b4d59eb7e94564ba4fa9bf6c9160b05d0f379f639dfacf0a3630cccf14bf53
   references/orchestra/claude-agents/plan-reviewer.md: 980a4ee74b65b281a72e1de15b16c7efc9c4087887b92b9c340e903d5ea16b93
   references/orchestra/claude-agents/socrates.md: fed56fbf5786c15e208d0f384c2dc490695aaf6dce64100fda822fd08792855f
   references/orchestra/claude-agents/web-researcher.md: 8e817693a2897d9bb00801a94adff0ef5b51c21a79f2202264e71fc788821416
@@ -104,7 +104,7 @@ checksums:
   skills/excalidraw-pr-diagrams/references/pyproject.toml: b68f2d373a50b623bb04f3f96e9ce12118d89b01d5ac7a538820f64e7fbdcdd0
   skills/excalidraw-pr-diagrams/references/render_excalidraw.py: c4c7dad78a7f2328e3eea68a90cf4db96576ce4a34f8fe06d04979bfd03c9ae8
   skills/excalidraw-pr-diagrams/references/render_template.html: 5caa1087d0fa68cdc873103aa761590cb16d2ae888d67a08d517ebab01ca110d
-  skills/frontend-verifier/SKILL.md: b22ebaeb39df9ce692d847654102579aab8f77cf02d7604764af525dd7278c22
+  skills/frontend-verifier/SKILL.md: 4fcd5e169bfe39466e2fb3d97c1f36acbd2334676bf152169e4b0e2d4a960172
   skills/hillclimb/SKILL.md: c49c61645ce6b837c4fa57c583a0104dfe958e39b61bd307de0bfbe51314acd4
   skills/implementer/SKILL.md: a7b70edd5654615d376213acfccfb35083837f1dc83cb22b6e839e04e82efe27
   skills/implementer/agents/openai.yaml: 936cda21b99ad63b4337da3d0ab3cf693d54f343af639ee2d805f561a3d8d701

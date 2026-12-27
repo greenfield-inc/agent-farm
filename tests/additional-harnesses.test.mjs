@@ -326,6 +326,9 @@ test('nativeCommand runs a Windows .cmd shim directly when it wraps a native .ex
   fs.writeFileSync(exeCmd,'@ECHO off\r\n"%dp0%\\bin\\opencode.exe" %*\r\n',{mode:0o755});
   fs.writeFileSync(jsCmd,'@ECHO off\r\nnode "%dp0%\\bin\\tool.js" %*\r\n',{mode:0o755});
   const env={PATH:dir,PATHEXT:'.CMD;.EXE'};
-  assert.deepEqual(nativeCommand(['opencode.cmd','run','--model','boundless/moonshotai/kimi-k3.1-pro'],env),[exePath,'run','--model','boundless/moonshotai/kimi-k3.1-pro']);
-  assert.deepEqual(nativeCommand(['tool.cmd','--version'],env),[process.execPath,jsPath,'--version']);
+  const shim=name=>process.platform==='win32'?name:name+'.cmd';
+  assert.deepEqual(nativeCommand([shim('opencode'),'run','--model','boundless/moonshotai/kimi-k3.1-pro'],env),[exePath,'run','--model','boundless/moonshotai/kimi-k3.1-pro']);
+  assert.deepEqual(nativeCommand([shim('tool'),'--version'],env),[process.execPath,jsPath,'--version']);
+  fs.writeFileSync(exeCmd,'@ECHO off\r\n"%~dp0\\bin\\Native Tool.COM"   %*\r\n');
+  assert.deepEqual(nativeCommand([shim('opencode'),'two words'],env),[path.join(dir,'bin','Native Tool.COM'),'two words']);
 });

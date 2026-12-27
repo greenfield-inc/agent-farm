@@ -386,7 +386,11 @@ try {
       } catch(error) { console.error('Warning: unable to inspect global skills:',error instanceof Error?error.message:error); }
     }
     if (values.build) console.log(bundle);
-    else run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot});
+    else {
+      // An explicit suffix can name the default too. A pinned link can supply a missing suffix.
+      const variantSource=splitVariant(positionals[1]!).variant ? 'flag' : checked && splitVariant(requested).variant ? 'link' : 'default';
+      run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot,variantSource});
+    }
     }
   }
   }

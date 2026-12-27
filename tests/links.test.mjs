@@ -183,6 +183,7 @@ test('a listed launch runs as the link says and records its parent, even one thi
  for(const name of ['builder','implementer','team/implementer']){
   const r=f.invoke([name,'--explain','--parent',parent]);assert.equal(r.status,0,r.stderr);
   const out=JSON.parse(r.stdout);assert.equal(out.trace_identity,'team/implementer:codex@1.0.0',name);
+  assert.equal(out.variant_source,'link');
   assert.deepEqual([out.launch.model.reasoning,out.launch.model.sources.reasoning],['high','preset']);
  }
  // A flag still wins over the link.

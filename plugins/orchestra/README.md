@@ -19,7 +19,13 @@ Both variants also get Agent Farm's `babysit-pr`, `tdd`, `codebase-design`, `ses
 Both variants select `references: orchestra`, which holds orchestra's `references/` folder, its Claude agent files under `claude-agents/`, and `templates/`.
 Skills cite `.references/<path>`; Agent Farm maps that to the bundled folder at launch.
 
-Text is copied unchanged except for 26 patches listed in the vendor script:
+Text is copied unchanged except for 32 patches listed in the vendor script:
+- `references/orchestra/claude-agents/frontend-verifier.md`: the verifier checks the required drivers in its own session before starting the app.
+- `references/orchestra/claude-agents/frontend-verifier.md`: UI verification requires a working driver.
+- `references/orchestra/claude-agents/frontend-verifier.md`: the dispatch selects the allowed browser driver.
+- `skills/frontend-verifier/SKILL.md`: the verifier checks the required drivers in its own session before starting the app.
+- `skills/frontend-verifier/SKILL.md`: UI verification requires a working driver.
+- `skills/frontend-verifier/SKILL.md`: the dispatch selects the allowed browser driver.
 - `references/orchestra/verification-methods.md`: iOS simulator QA points to the bundled ios-simulators skill.
 - `references/orchestra/claude-agents/frontend-verifier.md`: the Claude frontend-verifier sets up iOS simulators with the bundled ios-simulators skill.
 - `skills/frontend-verifier/SKILL.md`: the Codex frontend-verifier sets up iOS simulators with the bundled ios-simulators skill.
@@ -30,7 +36,7 @@ Text is copied unchanged except for 26 patches listed in the vendor script:
 - `skills/do/SKILL.md`: /do browser preflight detects a daemon or local run; a local run without a browser records a note instead of stopping.
 - `skills/do/SKILL.md`: /do Step 5 accepts local run and attempt ids.
 - `references/orchestra/claude-agents/frontend-verifier.md`: frontend-verifier accepts a dispatch-supplied evidence directory on local runs.
-- `skills/codex/SKILL.md`: codex dispatches run gpt-6.2-sol on the ultrafast tier (Agent Farm default; upstream still names gpt-6.1-sol).
+- `skills/codex/SKILL.md`: the dispatch description names the model Agent Farm uses.
 - `skills/codex/SKILL.md`: codex dispatches run gpt-6.2-sol on the ultrafast tier.
 - `skills/codex/SKILL.md`: codex role efforts: reviewers low, every other role medium, all on gpt-6.2-sol ultrafast.
 - `skills/codex/SKILL.md`: codex dispatch command selects gpt-6.2-sol on the ultrafast tier.
@@ -45,7 +51,7 @@ Text is copied unchanged except for 26 patches listed in the vendor script:
 - `skills/refactor-simple/SKILL.md`: the refactor-simple role names its gpt-6.2-sol dispatch and effort.
 - `skills/codex-do/SKILL.md`: codex-do runs its implementer at medium effort.
 - `skills/codex-do/SKILL.md`: codex-do runs its implementer at medium effort (Step 2).
-- `references/orchestra/model-prices.md`: model prices say codex dispatches moved to gpt-6.2-sol, whose ultrafast rates are not recorded yet.
+- `references/orchestra/model-prices.md`: the price table identifies the former Codex dispatch model.
 
 Orchestra's Claude agents restrict their tools (reviewers and researchers are read-only). Agent Farm native subagents get a prompt, model, and effort only, so those allowlists are not enforced; the agents stay read-only by their written charters.
 

@@ -62,7 +62,7 @@ test('listings show one entry per profile with its variants, default first',t=>{
  assert.deepEqual(planner.variants,['claude','codex']);assert.equal(planner.default_variant,'codex');assert.equal(planner.harness,'codex');
  const result=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{encoding:'utf8',env:{...process.env,AGENT_FARM_TELEMETRY:'off'}});
  assert.equal(result.status,0,result.stderr);
- assert.match(result.stdout,/^planner \(codex: gpt-6.3-astra high · claude: claude-fable-5-2\) -> planner-codex/m);
+ assert.match(result.stdout,/^planner \(codex \[default\]: gpt-6.3-astra high · claude: claude-fable-5-2\) -> planner-codex/m);
  assert.match(result.stdout,/^plain -> planner-claude/m);
 });
 
@@ -141,6 +141,28 @@ test('a bare name on a terminal launches the default variant without asking',{sk
  assert.equal(f.launched(),'codex');
  assert.match(result.stdout+result.stderr,/Using planner:codex \(default\)\. Other variants: agent-farm run planner:claude/);
  assert.doesNotMatch(result.stdout+result.stderr,/Which .*variant/);
+});
+
+test('a copied config and a previous launch of another variant leave the declared default in effect',t=>{
+ const f=launcher(t);
+ const previous=f.invoke('planner:claude');
+ assert.equal(previous.status,0,previous.stderr);assert.equal(previous.launched,'claude');
+ const original=path.join(f.base,'original');
+ fs.renameSync(f.root,original);
+ fs.cpSync(original,f.root,{recursive:true});
+ const result=f.invoke('planner',['--exec','--message','plan']);
+ assert.equal(result.status,0,result.stderr);assert.equal(result.launched,'codex');
+ assert.match(result.stderr,/Using planner:codex \(default\)/);
+});
+
+test('explain distinguishes a default from an explicit choice of the same variant',t=>{
+ const f=launcher(t);
+ for(const [name,variant,source] of [['planner','codex','default'],['planner:codex','codex','flag'],['planner:claude','claude','flag'],['plain',undefined,undefined]]){
+  const result=f.invoke(name,['--explain']);
+  assert.equal(result.status,0,result.stderr);
+  const out=JSON.parse(result.stdout);
+  assert.deepEqual([out.variant,out.variant_source],[variant,source]);
+ }
 });
 
 test('a named variant launches without the default notice',t=>{

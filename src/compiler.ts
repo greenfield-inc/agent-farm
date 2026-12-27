@@ -167,11 +167,17 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
 export function orderedVariants(variants:string[],defaultVariant?:string):string[]{return defaultVariant?[defaultVariant,...variants.filter(v=>v!==defaultVariant)]:variants;}
 /** `agent-farm run NAME:VARIANT` for each variant but `except`, default first; empty for a profile without variants. */
 export function variantCommands(name:string,resolution:{variants?:string[];default_variant?:string},except?:string):string[]{return orderedVariants(resolution.variants??[],resolution.default_variant).filter(v=>v!==except).map(v=>`agent-farm run ${splitVariant(name).name}:${v}`);}
-/** ` (claude · codex)` for a profile with variants, empty otherwise. */
 /** `gpt-6.3-astra medium fast`: a model with its reasoning and non-standard speed tier, as listings show it. */
 export function modelSummary(model:{name:string;reasoning?:string;speed?:string}):string{return [model.name,model.reasoning,model.speed==='fast'||model.speed==='ultrafast'?model.speed:undefined].filter(Boolean).join(' ');}
-/** ` (opus: claude-opus-5-6 medium · astra: gpt-6.3-astra medium)` for a profile with variants, default first; names only when models are unknown. */
-export function variantLabel(profile:{variants?:string[];default_variant?:string;variant_models?:Record<string,{name:string;reasoning?:string;speed?:string}>}):string{if(!profile.variants)return '';return ` (${orderedVariants(profile.variants,profile.default_variant).map(v=>profile.variant_models?.[v]?`${v}: ${modelSummary(profile.variant_models[v]!)}`:v).join(' · ')})`;}
+/** List the default first and include each model that resolved. */
+export function variantLabel(profile:{variants?:string[];default_variant?:string;variant_models?:Record<string,{name:string;reasoning?:string;speed?:string}>}):string{
+ if(!profile.variants)return '';
+ const labels=orderedVariants(profile.variants,profile.default_variant).map(v=>{
+  const name=v===profile.default_variant ? `${v} [default]` : v, model=profile.variant_models?.[v];
+  return model ? `${name}: ${modelSummary(model)}` : name;
+ });
+ return ` (${labels.join(' · ')})`;
+}
 
 /** Claude Code SessionStart hook (startup, resume, clear, compact) telling the host which conversation its terminal is on.
  *  A host sets AGENT_FARM_SESSION_HOOK to an executable; the hook runs it as `<exe> session-start` with Claude's hook input
