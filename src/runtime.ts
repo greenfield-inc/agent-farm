@@ -256,6 +256,7 @@ export function toml(value: unknown): string {
 export const harnessNames=['claude','codex','agy','opencode'] as const;
 export type Harness=typeof harnessNames[number];
 export interface Agent {
+  inherit_overrides?: boolean;
   read_only_permissions?: boolean;
   source_file?: string; name: string; description?: string; mode?: 'native' | 'process'; harness: Harness; model: string;
   speed?: Speed; reasoning_effort?: string; instructions?: string; skills: string[];
@@ -895,7 +896,7 @@ export function snapshotReference(snapshot: string, directory: string): string {
   // With / on every OS, so a record still reads after a move to another one.
   return relative && relative!=='..' && !relative.startsWith('..'+path.sep) && !path.isAbsolute(relative) ? relative.split(path.sep).join('/') : snapshot;
 }
-const refPattern=/^(?:[a-z][a-z0-9_-]{0,63}\/)?[a-z][a-z0-9_-]{0,63}(?::[a-z][a-z0-9_-]{0,63})?$/;
+export const refPattern=/^(?:[a-z][a-z0-9_-]{0,63}\/)?[a-z][a-z0-9_-]{0,63}(?::[a-z][a-z0-9_-]{0,63})?$/;
 /** `ref@launch-id`: who a child launch's parent is. It holds the parent's ref, so a machine without the parent's record can still check the link. */
 export function parentToken(ref: string, id: string): string { return `${ref}@${id}`; }
 export function parseParentToken(token: string): {ref: string; launch_id: string} {
@@ -1086,6 +1087,18 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
       return `- ${name}${variants.length?` (${variants.join(', ')})`:''}${called}${link.description?`: ${link.description}`:''}`;
     });
     linksBlock=['Launch links. Start an agent with this command, changing only NAME to a name below: as a host tab, or in the background with --exec --message "…" added at the end. Keep every flag. Any other name is refused:',shared,'Names (variants in brackets, default first; pick one as NAME:VARIANT):',...lines].join('\n');
+  }
+  const {name,reasoning,sources}=launch.model;
+  const overrides={
+    ...(sources.name!=='agent' && {model:name}),
+    ...(sources.reasoning && sources.reasoning!=='agent' && {reasoning_effort:reasoning}),
+  };
+  const specialists=Object.values(agent.children).map(r=>manifest.nodes[r]!).filter(child=>child.inherit_overrides);
+  if (specialists.length) {
+    instructions+=`\nLead model: ${name}, effort: ${reasoning ?? 'default'}. Specialist overrides: ${JSON.stringify(overrides)}.`;
+    for (const child of specialists) {
+      instructions+=`\n${child.name} model: ${child.model}, effort: ${child.reasoning_effort ?? 'default'}.`;
+    }
   }
   const context=['LAUNCH CONTEXT',`headless: ${launch.headless}`,...Object.entries(launch.arguments).map(([key,value])=>`${key}: ${value}`)].join('\n');
   // Links first: a harness that cuts long instructions cuts the end.
@@ -1322,7 +1335,7 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
   }
   Object.assign(env,envOverrides);
   argv=wrapLaunch(resolved,argv,undefined,options.launchId,options.context,options.isolatedDb);
-  return {argv,env,envOverrides,cwd:manifest.directory,launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable,mcp:resolved.mcp};
+  return {argv,env,envOverrides,provider:resolved.provider,cwd:manifest.directory,launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable,mcp:resolved.mcp};
 }
 /** Launch-time MCP note for the inherit opt-in: a profile connection shadows a user server. The default prints nothing. Names only, never configuration. */
 export function mcpWarnings(report:McpReport):string[] {
@@ -1398,6 +1411,61 @@ export function acpLaunch(bundle: string, route: string, options: AcpLaunchOptio
     session,model:launch.model.name,...(launch.model.reasoning?{effort:launch.model.reasoning}:{}),mode:adapter.mode,
     launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable};
 }
+export function checkDisk(directory: string) {
+  let stats;
+  try { stats=fs.statfsSync(directory,{bigint:true}); }
+  catch { console.error(`Warning: could not check free disk space at ${directory}`); return; }
+  const free=stats.bavail*stats.bsize;
+  const message=`${directory} has ${free} bytes free. Free up space or choose another volume with --directory.`;
+  if (free<500_000_000n) throw new Error(`Launch requires 500 MB free. ${message}`);
+  if (free<2_000_000_000n) console.error(`Warning: less than 2 GB free. ${message}`);
+}
+
+/** Only an explicit signed-out response can stop a launch. Never echo credential output. */
+export function harnessSignIn(harness: Harness, env: NodeJS.ProcessEnv, directory: string): string | undefined {
+  if (env.AGENT_FARM_SIGNIN_CHECK==='off' || (harness!=='claude' && harness!=='codex')) return;
+  const codex=harness==='codex';
+  const keys=codex ? ['OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','CODEX_ACCESS_TOKEN']
+    : ['ANTHROPIC_API_KEY','ANTHROPIC_AUTH_TOKEN','ANTHROPIC_BASE_URL','CLAUDE_CODE_OAUTH_TOKEN','CLAUDE_CODE_USE_BEDROCK','CLAUDE_CODE_USE_VERTEX','CLAUDE_CODE_USE_FOUNDRY'];
+  if (keys.some(key=>env[key])) return;
+  try {
+    if (codex) {
+      const home=nativeCodexHome(env);
+      for (const file of [...projectCodexConfigs(directory),path.join(home,'config.toml')]) {
+        const {lines,values}=tomlSkeleton(readText(file));
+        const setting=lines.find(line=>/^model_provider\s*=/.test(line));
+        if (!setting) continue;
+        const index=/^model_provider\s*=\s*\0(\d+)\0$/.exec(setting)?.[1];
+        if (!index || values[Number(index)]!=='openai') return;
+        break;
+      }
+      env={...env,CODEX_HOME:home};
+    } else {
+      const config=env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(),'.claude');
+      for (const file of [path.join(config,'settings.json'),path.join(directory,'.claude','settings.json'),path.join(directory,'.claude','settings.local.json')]) {
+        const settings=readJson(file);
+        if (settings?.apiKeyHelper || keys.some(key=>Object.hasOwn(settings?.env ?? {},key))) return;
+      }
+    }
+    const [file,...args]=nativeCommand(codex ? ['codex','login','status'] : ['claude','auth','status','--json'],env);
+    const result=spawnSync(file!,args,{cwd:directory,env,encoding:'utf8',timeout:4000,windowsHide:true,stdio:['ignore','pipe','pipe']});
+    if (result.error || result.status===null) return 'status unknown';
+    if (codex) {
+      if (/^not logged in\.?$/im.test([result.stdout,result.stderr].join('\n').trim())) return 'signed out';
+      if (result.status===0 && /logged in/i.test(result.stdout+result.stderr)) return 'signed in';
+    } else {
+      const status=JSON.parse(result.stdout);
+      if (status.loggedIn===true) return 'signed in';
+      if (status.loggedIn===false && (!status.authMethod || status.authMethod==='none')) return 'signed out';
+    }
+  } catch { /* An older CLI or unreadable settings leave sign-in unknown. */ }
+  return 'status unknown';
+}
+
+export function loginCommand(harness: Harness) {
+  return harness==='codex' ? 'codex login' : 'claude auth login';
+}
+
 /** Finds argv[0] on PATH. Windows has no shebangs, so an npm .cmd shim runs its JS script with this Node, or runs a wrapped .exe directly. */
 export function nativeCommand(argv: string[], environment: NodeJS.ProcessEnv): string[] {
   const name=argv[0]!,executable=findExecutable(name,environment);
@@ -1556,7 +1624,10 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const manifest: Manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
   assertWorkspaceTrust(manifest.workspace_source);
   const selected=manifest.nodes[route]; if (!selected) throw new Error('Unknown bundled child');
-  bundle=materializeLaunch(bundle,route,resolveLaunch(selected,requested));
+  const launchModel=resolveLaunch(selected,requested);
+  const preflight=!values.explain && !values['print-launch'] && !values['print-acp'] && process.env.AGENT_FARM_PREFLIGHT!=='off';
+  if (preflight) checkDisk(manifest.directory);
+  bundle=materializeLaunch(bundle,route,launchModel);
   if (values['print-acp']) {
     const metadata={workspace_source:manifest.workspace_source,profile:manifest.profile,...(manifest.variant?{variant:manifest.variant}:{}),plugin:manifest.plugin,plugin_version:manifest.plugin_version,trace_identity:manifest.trace_identity,cross_plugin_dependencies:manifest.cross_plugin_dependencies,...snapshotMetadata(manifest)};
     // An ACP host spawns this later and loads sessions itself: it gets a launch ID for its children and telemetry, but no record to resume.
@@ -1575,6 +1646,8 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const record=session.record ?? (values.resume ? readLaunchRecord(values.resume) : undefined);
   const context=record ? {entry_kind:record.entry_kind ?? manifest.entry_kind,...(record.parent_launch_id && record.parent_ref ? {parent:{launch_id:record.parent_launch_id,ref:record.parent_ref}} : {}),...(record.link ? {link:record.link} : {})} : launchContext(manifest,route,started);
   const launch=launchCommand(bundle,route,{...requested,nativeArgs,message:values.message,prepare:!values.explain,configRoot,resume:session.resume,sessionId:session.sessionId,launchId,cli:start.cli,context,mcp});
+  if (preflight && !nativeArgs.length && !launch.provider && harnessSignIn(selected.harness,launch.env,launch.cwd)==='signed out')
+    throw new Error(`${selected.harness} is signed out. Run ${loginCommand(selected.harness)} and retry.`);
   if (session.record && !values.explain) {
     if (session.record.harness==='codex') session.record.codex_home=launch.env.CODEX_HOME;
     writeLaunchRecord(session.record);

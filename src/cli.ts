@@ -373,7 +373,7 @@ try {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
-    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,outputRoot:isolatedRoot,readOnlyPermissions:values['read-only-permissions']});
+    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,modelFlags:{name:values.model,reasoning:values.reasoning},outputRoot:isolatedRoot,readOnlyPermissions:values['read-only-permissions']});
     resolvingFrom=launchRoot=undefined;
     // Another variant of a pulled profile is pulled too, so this failure suggests none.
     const starting=launching;launching=undefined;refusePulled(realRoot,root,bundle);launching=starting;

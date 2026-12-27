@@ -58,6 +58,23 @@ agent's permissions. Under `inherit`, Claude also starts the servers in the
 repository's `.mcp.json` without its approval prompt, because launches run with
 `--dangerously-skip-permissions`; use `inherit` only in repositories you trust.
 
+### Launch checks
+
+Before starting a harness, Agent Farm checks the volume containing the target
+directory. It warns below 2 GB and refuses below 500 MB. Both messages show
+the available bytes. Free space or choose another volume with `--directory`.
+
+For Claude and Codex, `agent-farm doctor` and launches check sign-in with
+`claude auth status --json` or `codex login status`. An explicit signed-out
+response stops the launch and shows the login command. An inconclusive check
+allows the launch. Agent Farm skips the probe for recognized API credentials,
+custom providers and launches with native arguments.
+
+`--build`, `--explain`, `--print-launch` and `--print-acp` skip these checks.
+Set `AGENT_FARM_SIGNIN_CHECK=off` to skip harness probes and launch-time MCP checks.
+For fixture harnesses, `AGENT_FARM_PREFLIGHT=off` skips the disk and harness
+checks on launch.
+
 ### MCP sign-ins before launch
 
 Before each Claude or Codex launch (`run`, `--exec`, `--print-launch` and

@@ -15,13 +15,14 @@ subagents:
   codebase-explorer:
     agent: codebase-explorer
     mode: process
+    inherit_overrides: true
   implementer:
     agent: implementer
     mode: launch
     description: "Builds one approved plan or authorized fix into one PR, at full validation."
 ---
 
-You lead one independent review at medium effort. Check the original request
+You lead one independent review. Check the original request
 first. Apply the `review` skill's evidence and severity checks before reporting.
 
 ## Startup
@@ -76,8 +77,10 @@ principled-review as its `DIFF_RANGE` for every finder, and run the principles
 for that size, with principle 13 (security and PHI) on every review.
 Scale review lenses to diff size and risk. Check them yourself by default.
 Use at most two specialists total under the risk rules in `principled-review`,
-including `codebase-explorer`, which keeps its configured model and effort.
-Other Claude specialists use claude-sonnet-5-6 with reasoning: medium.
+including `codebase-explorer`. Use the launch's specialist overrides for
+each field they set. Use the defaults below for the remaining fields. In each review summary, name the model
+and effort used by the lead and each specialist. Mark unknowns explicitly.
+Other Claude specialists default to claude-sonnet-5-6 with reasoning: medium.
 For follow-ups, work alone and rerun only targeted checks on the changed lines
 and sent findings. Verify each Must-Fix and Should-Fix yourself as the review
 skill says.

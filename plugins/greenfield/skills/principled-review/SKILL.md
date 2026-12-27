@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Principled Review
 
-Start with one medium-effort lead and zero sub-reviewers, including for
+Start with one lead at the selected effort and zero sub-reviewers, including for
 review-only tasks. Check the requested behaviour first. Follow-ups stay with
 one lead and cover only the fix diff and the original findings.
 
@@ -79,10 +79,10 @@ Apply the selected principles yourself. On an initial review, use at most two
 specialists total, only for a large diff or an unresolved authentication,
 security, data-loss or concurrency risk. Give each one a distinct question
 that could change a finding, the same range, relevant files and project context.
-Specialists work alone. Escalate to high effort only after recording a concrete
+Specialists work alone. When effort is unpinned, escalate to high effort only after recording a concrete
 uncertainty and how deeper reasoning could resolve it.
 
-Specialist settings for helpers without a configured model
+Specialist defaults for fields the launch and helper leave unspecified
 - Claude harness: each sub-agent uses claude-sonnet-5-6 with reasoning: medium
 - Codex harness: each sub-agent uses gpt-6.3-astra with reasoning: low
 
