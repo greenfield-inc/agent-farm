@@ -35,6 +35,6 @@ Use supplied artifact paths when present; `.business/` is the default layout.
 
 ## Document handoff
 
-- Read and update all workflow artifacts in the supplied folder at the document destination your workspace instructions name, or that destination's default folder; this overrides local-only storage in invoked skills.
-- Pass its ID and storage rule to every stage; sync outputs for agents without access.
-- Keep local working files and privacy limits. Without a destination, continue locally silently.
+- Read and update all workflow artifacts in the supplied folder, or a local task folder. Publish to the document destination your workspace instructions name only when the person asks to keep or share the work.
+- Pass the folder and this storage rule to every stage; sync outputs for agents without access.
+- Keep local working files and privacy limits.

@@ -192,8 +192,8 @@ unmerged work.
 
 ## Document handoff
 
-- Keep the audit tables and evidence in the supplied task folder at
-  the document destination your workspace instructions name, or that destination's default folder. Retain the default
+- Keep the audit tables and evidence in the supplied task folder, or a local one.
+  Publish them to the document destination your workspace instructions name only
+  when the person asks to keep or share them. Retain the default
   branch SHA so later agents can detect a stale audit.
-- Keep required local files and privacy limits; without a destination,
-  continue normally silently. Publishing documents does not authorize GitHub mutation.
+- Keep required local files and privacy limits. Publishing documents does not authorize GitHub mutation.

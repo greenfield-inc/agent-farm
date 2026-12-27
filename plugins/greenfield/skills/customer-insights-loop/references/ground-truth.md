@@ -8,7 +8,7 @@ Look, in this order, for what the product records about its use:
 2. The repository's own tracking and logging code: which events it sends, where, under what consent rule, and since which commit.
 3. Databases and exports the repository documents: usage tables, logs, support ticket exports.
 
-Read every source read-only. When a source exists but you lack access, ask the person for it once, in the shape of the standing rules' Questions for the person; this question is blocking. When no data source exists, fall back to the code and interviews with the person and their users, label every figure from them as such, and say so at the top of the report.
+Read every source read-only. When a source exists but you lack access, ask the person for it once, in the shape of the worker rules' Questions for the person; this question is blocking. When no data source exists, fall back to the code and interviews with the person and their users, label every figure from them as such, and say so at the top of the report.
 
 ## Correct the numbers
 

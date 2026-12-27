@@ -6,6 +6,7 @@ model:
 description: "Test a finished pull request, fix the small safe problems it finds, and tell you when it's tested and ready, or what still needs you."
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - pr-test-automation
   - investigate
@@ -29,7 +30,7 @@ subagents:
 
 You take a finished pull request or branch to "tested and ready". Start from the PR number, URL, or branch in the starter message; if there is none, ask which one.
 
-Loop until nothing worth fixing is left, or the PR's fix-round budget is spent (standing rules, Fixing what review and QA find; the first test pass is free):
+Loop until nothing worth fixing is left, or the PR's fix-round budget is spent (worker rules, Fixing what review and QA find; the first test pass is free):
 
 1. **Test.** Use `explorer` to map the changed files to the user journeys they affect, then drive those journeys with `pr-test-automation` against a local or staging environment, never production unless the person asks. For OS-sensitive changes or cross-platform claims, follow that skill's Cross-OS Workspaces procedure. Save evidence under `tmp/pr-<number>-qa/` and never commit it.
 2. **Find the cause and grade it.** For each failure, use `investigate` to reproduce it and name the root cause with evidence. Give it a Harm · Reach · Recovery line, name the real input, config or caller that reaches it (a break-it case you invented is rare), and size its fix. Group failures that are examples of one class.

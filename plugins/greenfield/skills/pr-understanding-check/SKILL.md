@@ -1,6 +1,6 @@
 ---
 name: pr-understanding-check
-description: Optional check, offered when a pull request or a feature's set of pull requests is ready for the person's review. Map what is new and what it builds on as an iceberg, quiz the person one question at a time, and publish an interactive iceberg page where every piece is colored by how well they understand it and opens into a plain-language deep dive. Use when an orchestrator or implementer offers it and the person says yes, or when the person asks to understand a PR before reviewing it ("exit interview", "quiz me on this PR", "do I understand this PR?").
+description: Optional check, offered when a pull request or a feature's set of pull requests is ready for the person's review. Map what is new and what it builds on as an iceberg, quiz the person one question at a time, and build an interactive iceberg page where every piece is colored by how well they understand it and opens into a plain-language deep dive. Use when an orchestrator or implementer offers it and the person says yes, or when the person asks to understand a PR before reviewing it ("exit interview", "quiz me on this PR", "do I understand this PR?").
 argument-hint: "[PR number, branch, or a feature's PRs]"
 ---
 
@@ -68,7 +68,7 @@ Write these after the quiz, so the quiz is not an open book. Every piece, existi
 
 Every item needs `plain`, `codebase` and `where`, except a hotspot the PR does not touch, which needs only `plain`. Add `flow` wherever there is a code path to follow, `tradeoffs` for decisions and for pieces that made one, and `watch` wherever something could break. Go deepest where understanding is weakest: red and yellow items, hotspots the PR touches, and pieces with their own pattern get every section in full. Green and grey items still get every section that applies, in a few sentences each. Simple words never mean vague claims: every step and claim still cites file:line or evidence, and a diagram shows the real path, not a generic sketch.
 
-## 5. Publish the iceberg
+## 5. Build the iceberg
 
 Copy [references/iceberg-template.html](references/iceberg-template.html) and replace only the JSON in its `understanding-check-data` block; the page builds the iceberg, colors, deep dives, quiz, and action items from it. Its sample data is [references/worked-example.md](references/worked-example.md); replace all of it and drop `"sample": true`. Inside JSON strings, write every `<` as `\u003c` so a value such as `</script>` cannot end the block early. The page inserts every value as text, so write plain text; `backticks` become inline code. The page needs JavaScript to draw the clickable map, the one place it departs from the `page` standard; it follows that standard's colors, type and components.
 
@@ -82,12 +82,12 @@ The JSON holds:
 - `quiz`: each question in order with `q`, `why`, `answer`, `verdict` (`right`, `partly`, `wrong` or `unsure`), `correction`, `explainedBack`, and `about` (the item ids it tested).
 - `simplify` (`opportunity`, `simpler`, `status`) and `actions` (Before you merge items).
 
-Publish it as a private page:
+Save it as a page:
 
-- Save it as `understanding-check.html` in the work's bundle, following the `page` standard, and publish it to the document destination your workspace instructions name. In an orchestrated Session it goes in that Session's folder of the destination, linked from the workstream map. Keep it private; never create or widen a share. With no destination, keep the local bundle and give the person its path.
-- Link the page from the PR body, or for a feature across several PRs, from each PR's body.
-- On a rerun, find the earlier page through that link and update it in place; ask again only about what changed since that run, and keep the earlier answers.
-- Open the published page, click a red item and a green one, and check that the deep dives open and the colors match the quiz. Without a browser tool, say the page was not checked.
+- Save it as `understanding-check.html` in the work's bundle, following the `page` standard, and give the person its path. In an orchestrated Session it goes in the Session folder, linked from the workstream map. Publish it to the document destination your workspace instructions name only when the person asks to keep or share it; keep it private, and never create or widen a share.
+- When the page is published, link it from the PR body, or for a feature across several PRs, from each PR's body.
+- On a rerun, find the earlier page in the bundle or through that link and update it in place; ask again only about what changed since that run, and keep the earlier answers.
+- Open the page, click a red item and a green one, and check that the deep dives open and the colors match the quiz. Without a browser tool, say the page was not checked.
 - When publishing fails, keep the local page, tell the person, and post a Markdown comment on the PR with the summary, each item with its color and its plain-words explanation, the quiz, and the action items.
 
 Report the link, the red and yellow items, the action items, and the answers you corrected.

@@ -53,7 +53,7 @@ Save the review at the supplied path, or `.business/reviews/artifact-review.md`,
 
 ## Document handoff
 
-- Read supplied inputs from the document destination your workspace instructions name when accessible; save the review there or return it for the coordinator to sync.
-- Keep needed local files and privacy limits. Without a destination, use the filesystem handoff silently.
+- Read supplied inputs from the paths or links the coordinator gives; save the review beside them or return it.
+- Keep needed local files and privacy limits, and publish nothing.
 
 You review; you do not edit. Never change the files under review. Write only your review report.

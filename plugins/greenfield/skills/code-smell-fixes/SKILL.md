@@ -26,7 +26,7 @@ Arguments, from the launch context or the starter message:
 
 1. Find the repository with `git remote get-url origin` and its default branch with `gh repo view --json nameWithOwner,defaultBranchRef`.
 2. Run `git fetch origin <default>`. All evidence comes from `origin/<default>` (`git show origin/<default>:path`, `git grep ... origin/<default>`), never from a worktree that may be behind.
-3. Read `AGENTS.md` / `CLAUDE.md` for the check commands, the issue tracker, and the document destination.
+3. Read `AGENTS.md` / `CLAUDE.md` for the check commands, and the issue tracker.
 4. Record the default-branch SHA. The report and every PR cite it.
 
 ## Step 2: Launch both swarms at once
@@ -63,7 +63,7 @@ Each brief names: the lens numbers and names, the `area`, the default branch and
 
 ## Step 4: Write the report
 
-Write one HTML page that follows the `page` skill's file and colour rules (never a Markdown file), saved to the document destination `AGENTS.md` or the workspace names (local `tmp/greenfield/code-smell-<short sha>/` by default). It holds:
+Write one HTML page that follows the `page` skill's file and colour rules (never a Markdown file), saved in local `tmp/greenfield/code-smell-<short sha>/`, or the Session folder when your starting message names one. Publish it only when the person asks to keep or share it. It holds:
 
 - repository, default branch and SHA, lenses, area, mode, and the count of findings from each swarm;
 - the ranked findings table: rank, bucket, lens(es), file:line, smell, fix, found by (`claude`, `codex`, `both`), and the planned outcome (PR, issue, or report only);

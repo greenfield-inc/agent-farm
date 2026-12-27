@@ -33,7 +33,7 @@ When no row acted, the tick is quiet. A missed or skipped tick changes nothing: 
 5. **Keep going while it pays.** A tick that dispatched work watches it as `orchestrate-sessions` says, until each item reports, blocks or is handed to the person. An approval is posted without blocking the session; its answer arrives as the host delivers it and is acted on then, as row 1.
 6. **End.** Fill the tick's entry and write memory. Write the tick's line as the status page's summary, with the open approvals' Q-ids and how long each has waited, and as the tick's last message: what this tick was, what it did, what it waits on, the next due date, and the cost of this tick and of the month so far when the host reports them. For example: "Read due: dispatched the 42-day read of 2026-10-06-retitle-pricing. Waiting on: nothing. Next: 2026-12-01. Cost $0.41 (month $3.10)."
 
-Under a scheduled run, autonomy is fully automatic up to the picks unless `.seo/access.md` saves another level. A tick never merges a PR and never shares or publishes beyond the private document destination.
+Under a scheduled run, autonomy is fully automatic up to the picks unless `.seo/access.md` saves another level. A tick never merges a PR and never shares or publishes a page.
 
 ## Questions as approvals
 

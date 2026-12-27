@@ -72,14 +72,14 @@ Build `round-1/index.html` from the template, keeping its sections in order:
     approved/             the approved design, saved with the brief
 ```
 
-For a single feature, `<root>` is the folder the person names. Images sit next to the pages as relative files, with no external requests. Publish to the place the person names, and share only with the audience they name.
+For a single feature, `<root>` is the folder the person names. Images sit next to the pages as relative files, with no external requests. Publish only when the person asks to keep or share it, to the place they name, and share only with the audience they name.
 
 ## Running several features
 
 1. Write one shared brief from [references/shared-brief.md](references/shared-brief.md): the product, the decisions, the sources, the fidelity rules, the output layout. Every agent reads it first.
 2. Ask the person which model to use and how many agents may run at once. Launch one agent per feature, in parallel. Each prompt tells the agent to load this skill and read the brief, then names its feature, its slug, the states to cover, and any research files specific to it.
 3. When a packet returns, verify its load-bearing claims cheaply before relaying them: grep the cited `file:line`, fetch a cited link, look at a screenshot. Correct the packet or send it back.
-4. Build the root index, publish, and give the person the link with each packet's recommendation and questions.
+4. Build the root index, and give the person its path with each packet's recommendation and questions.
 5. Collect the person's picks for every feature in one message. Send each feature's picks back to its agent, which draws the next round. Feature agents never open a grid or ask the person directly.
 
 For a single feature, do the work yourself, and skip the shared brief and the root index.
@@ -99,4 +99,4 @@ In order:
 - Every round is rendered on the real product, checked, and laid out in `compare.html`.
 - The orchestrator has spot-checked the load-bearing claims.
 - The person approved a design, and it is saved in `approved/`.
-- The pages are published, and linked from the tracker when there is one.
+- The pages are saved, and linked from the tracker when there is one.

@@ -6,6 +6,7 @@ model:
 description: "Audit a whole codebase for polish and publish one visual map: architecture, scores per part, a timeline, your priorities checked against the code, and 50 verified opportunities."
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - codebase-audit
   - cold-read

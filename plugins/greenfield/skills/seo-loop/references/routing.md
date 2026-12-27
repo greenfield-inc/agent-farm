@@ -1,8 +1,8 @@
 # Routing: each step, its worker and its starting message
 
-Every item is one workspace in the product's repository, created with its first worker as `orchestrate-sessions` says. Every starting message names: the source and its revision, the access tier and the missing sources, the status-file path, the document destination and the Session folder, the Session name, the validation level for a writer, the product's local folder (the pre-check's `memory`; raw pulls go in its `data/`), and "follow the rules in seo-loop, Rules for the whole loop". A worker that opens a `.seo/` PR also gets the answers saved only in memory (autonomy, cadence, sources to go without, the loop decision) and writes them into `.seo/access.md` in that PR. Write it to an absolute file and pass that file as the message.
+Every item is one workspace in the product's repository, created with its first worker as `orchestrate-sessions` says. Every starting message names: the source and its revision, the access tier and the missing sources, the status-file path, the Session folder, the Session name, the document destination when the person asked to publish, the validation level for a writer, the product's local folder (the pre-check's `memory`; raw pulls go in its `data/`), and "follow the rules in seo-loop, Rules for the whole loop". A worker that opens a `.seo/` PR also gets the answers saved only in memory (autonomy, cadence, sources to go without, the loop decision) and writes them into `.seo/access.md` in that PR. Write it to an absolute file and pass that file as the message.
 
-The strategist, measurer and investigator also take `--arg source=<file>` and `--arg parent=<status file>`, and `--arg docs=<destination>` when the repository's workspace instructions name no document destination (see `orchestrate-sessions`, Document destinations).
+The strategist, measurer and investigator also take `--arg source=<file>` and `--arg parent=<status file>`, and `--arg docs=<destination>` when the person named a place to keep or share the pages (see `orchestrate-sessions`, Document destinations).
 
 ## Step 2: history read-back (measurer)
 

@@ -32,5 +32,5 @@ Return the artifact paths, material gaps, and whether stakeholder research or di
 
 ## Document handoff
 
-- Read and update artifacts in the coordinator's folder at the document destination your workspace instructions name; standalone, use that destination's default folder.
-- Keep needed local files and privacy limits; without a destination, continue locally silently.
+- Read and update artifacts in the coordinator's folder; standalone, use a local task folder. Publish to the document destination your workspace instructions name only when the person asks to keep or share the work.
+- Keep needed local files and privacy limits.

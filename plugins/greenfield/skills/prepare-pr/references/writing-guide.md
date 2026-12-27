@@ -67,7 +67,7 @@ The four regression cases and required CI passed on commit `b222222` in this fic
 
 ### Supporting evidence
 
-The supplied screenshot and recording exist locally, but the fixture provides no successful publication record. Report publication as unavailable until verified; do not turn local paths into upload claims. A usable release-asset path remains available when no document destination is named.
+The supplied screenshot and recording exist locally, but the fixture provides no successful publication record. Report publication as unavailable until verified; do not turn local paths into upload claims. A usable release-asset path remains available when the companion page is not published.
 
 ## When the why is missing
 

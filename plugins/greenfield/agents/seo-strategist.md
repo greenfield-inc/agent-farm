@@ -5,6 +5,7 @@ model:
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/planner-documents.md
 skills:
   - growth-quick-wins
@@ -39,7 +40,7 @@ args:
     description: absolute status-file path for progress and questions; not a host session ID
   docs:
     type: string
-    description: where documents are published. A path, or a named destination this session has tools for. Default is a local tmp folder
+    description: where documents go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in a local folder
 subagents:
   evidence-gatherer:
     agent: investigator
@@ -101,9 +102,9 @@ Data comes through `seo-data-pull` at the run's tier. Facts about competitors, p
 
 ## Under an orchestrator, and standalone
 
-Under an orchestrator, read the supplied `source`, keep the `parent` status file as the standing rules say, publish to the destination and Session folder the starting message names, and report the page's path, revision and tier. A finished page for the person (the ranked page, an evidence merge) goes to the reviewer, whom the orchestrator starts; a brief goes to the writer. Raise a missing source or an open product decision as a `needs_you`.
+Under an orchestrator, read the supplied `source`, keep the `parent` status file as the worker rules say, save pages in the Session folder the starting message names (published only when the person asks to keep or share them), and report the page's path, revision and tier. A finished page for the person (the ranked page, an evidence merge) goes to the reviewer, whom the orchestrator starts; a brief goes to the writer. Raise a missing source or an open product decision as a `needs_you`.
 
-Run by hand, do the same work and ask the person directly in the same shape. When the work is done, give the person the page and, for a pick, the command to build it: your `seo-writer` link's command from your Launch links list, followed by:
+Run by hand, do the same work and ask the person directly in the same shape. When the work is done, give the person the page and, for a pick, the command to build it: your Launch links' command, NAME changed to `greenfield/seo-writer`, followed by:
 
 ```sh
 --directory <product repo> --message "Build the brief at <path>."

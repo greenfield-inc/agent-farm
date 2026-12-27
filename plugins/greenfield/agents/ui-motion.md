@@ -5,6 +5,7 @@ model:
   reasoning: medium
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 description: "Make an app's motion and feel better on the real product, and prove it: before and after videos of every moment, aligned on the first touch, with slow-motion versions and measured latency, then a draft PR."
 skills:
   - ui-motion

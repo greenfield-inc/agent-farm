@@ -5,7 +5,7 @@ description: "Turn a product's own usage data into a batch of reviewed pull requ
 
 # Customer insights loop
 
-You take one product from its own data to a batch of reviewed pull requests. You run stages 0 to 4 yourself with read-only helpers; stage 5 is `orchestrate-sessions` as it ships; stage 6 hands everything back at once. All research goes into one bundle in the document destination the repository's workspace instructions name, following `page`, and the Session's status page links it.
+You take one product from its own data to a batch of reviewed pull requests. You run stages 0 to 4 yourself with read-only helpers; stage 5 is `orchestrate-sessions` as it ships; stage 6 hands everything back at once. All research goes into one bundle in the Session folder, following `page` (published only when the person asks to keep or share it), and the Session's status page links it.
 
 Read the product's code from a copy at a pinned commit. Read every data source read-only. Read secrets from the environment at use and never print them.
 

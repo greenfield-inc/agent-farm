@@ -34,5 +34,5 @@ Possible examples:
 ## Return the learning
 
 - Before execution, return the question, test, possible outcomes, and decision each would inform. After execution, add actual evidence, limitations, and the smallest justified next step.
-- Keep short results in chat. If creating files, publish them to the document destination your workspace instructions name, reusing the task's folder or creating a clearly named one; otherwise keep a local HTML bundle.
+- Keep short results in chat. If creating files, keep a local HTML bundle, reusing the task's folder. Publish it to the document destination your workspace instructions name only when the person asks to keep or share it.
 - Reuse artifact IDs and pass the storage rule to any helpers. Keep needed local copies, respect privacy and explicit destinations, and use normal local files when disconnected. Report failed connected saves honestly.

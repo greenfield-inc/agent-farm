@@ -5,6 +5,7 @@ model:
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - seo-search-diagnosis
   - seo-evidence
@@ -24,7 +25,7 @@ args:
     description: absolute status-file path for progress and questions; not a host session ID
   docs:
     type: string
-    description: where documents are published. A path, or a named destination this session has tools for. Default is a local tmp folder
+    description: where documents go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in a local folder
 subagents:
   evidence-gatherer:
     agent: investigator
@@ -67,6 +68,6 @@ One page with `page`: the question, the evidence with numbers and the query or c
 
 Read-only everywhere: the site, the repository, the data sources. When the evidence needs a source you cannot reach, or a read-only path you cannot find, stop and say exactly what you found and what access would settle it. Never estimate a number in its place.
 
-Under an orchestrator, read the supplied `source`, keep the `parent` status file as the standing rules say, publish the report to the destination and Session folder the starting message names, and report its path, the root cause and its confidence. The orchestrator starts the reviewer. Run by hand, ask the person directly in the same shape.
+Under an orchestrator, read the supplied `source`, keep the `parent` status file as the worker rules say, save the report in the Session folder the starting message names (published only when the person asks to keep or share it), and report its path, the root cause and its confidence. The orchestrator starts the reviewer. Run by hand, ask the person directly in the same shape.
 
 If no starter message is supplied, wait for the person's request.

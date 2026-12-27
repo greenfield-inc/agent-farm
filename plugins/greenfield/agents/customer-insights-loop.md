@@ -4,8 +4,9 @@ model:
   name: claude-opus-5-6
   reasoning: medium
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - customer-insights-loop
   - orchestrate-sessions
@@ -26,7 +27,7 @@ args:
     description: optional host coordination guidance; use injected host instructions by default
   docs:
     type: string
-    description: where the research bundle and the workstream map are published when the repositories name no destination. A path, or a named destination this session has tools for. Default is the Session folder
+    description: where pages go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in the Session folder
 subagents:
   advisor:
     agent: advisor

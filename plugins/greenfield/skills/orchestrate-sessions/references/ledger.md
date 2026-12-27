@@ -14,7 +14,7 @@ Use host durable state when available; otherwise `.agent/ledger.json`. Keep one 
       "id": "ENG-123",
       "repo": "/absolute/repo",
       "depends_on": [],
-      "destination": "named destination, or null for a local bundle",
+      "destination": "null for a local bundle, or where the person asked to publish it",
       "trace_capture": "granted by repository workspace | granted by person | not granted",
       "source": "/absolute/bundle/cover-sheet.html",
       "urgency": "normal",

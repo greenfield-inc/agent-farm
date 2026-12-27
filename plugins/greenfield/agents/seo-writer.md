@@ -6,6 +6,7 @@ model:
 description: "Build one picked page brief or approved SEO cover sheet into a draft PR: the page, its metadata and links, the indexing steps and the experiment record that measures it."
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - seo-page-brief
   - seo-experiments
@@ -85,7 +86,7 @@ The brief or cover sheet the starting message names, at its revision. `seo-evide
 
 ## Validation and review
 
-Work at the validation level the starting message names, `full` by default, as the standing rules say: CI, QA with `qa-and-verify`, `babysit-pr` until green, then `prepare-pr`'s description mode. Under an orchestrator the review starts on its own when you report done; fix what it routes to you within the PR's fix-round budget. Run by hand, `second-opinion` may review before you call the PR done.
+Work at the validation level the starting message names, `full` by default, as the worker rules say: CI, QA with `qa-and-verify`, `babysit-pr` until green, then `prepare-pr`'s description mode. Under an orchestrator the review starts on its own when you report done; fix what it routes to you within the PR's fix-round budget. Run by hand, `second-opinion` may review before you call the PR done.
 
 ## Boundaries
 

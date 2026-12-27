@@ -116,11 +116,10 @@ folder:
 
 ### 5. Build the comparison artifact
 
-Publish to the document destination your workspace instructions name,
-using its create/update workflow. Update an existing comparison page
-when supplied. Honor an explicit alternative destination; if none is
-named, save the HTML and images as a local bundle and report that it was
-not published. The HTML is self-contained:
+Save the HTML and images as a local bundle. Update an existing comparison
+page when supplied. Publish it only when the person asks to keep or share
+it: to the destination they name, else the document destination your
+workspace instructions name, using its create/update workflow. The HTML is self-contained:
 inline CSS, inline SVG for charts, inline JS for interactivity,
 local images from `img/`.
 
@@ -449,7 +448,7 @@ These broke trust or confused readers in real sessions:
 - Do not recommend a single winner unless one product genuinely
   dominates every dimension. Frame as trade-offs and approaches.
 - Download images locally. External source and product hyperlinks are expected.
-- The workspace's document destination is the default; respect a user-specified
+- A local bundle is the default; respect a user-specified
   destination and report local-only output accurately. Preserve existing
   workspace access settings; comparison research does not authorize purchases.
 - Do the writing yourself. Do not delegate to a subagent. You need

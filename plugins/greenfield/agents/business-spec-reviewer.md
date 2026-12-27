@@ -45,7 +45,7 @@ Save the review at the supplied path, or `.business/reviews/spec-review.md`, wit
 
 ## Document handoff
 
-- Read supplied inputs from the document destination your workspace instructions name when accessible; return the review to the coordinator for sync to the same folder.
-- Keep needed local files and privacy limits; without a destination, continue with the filesystem handoff silently.
+- Read supplied inputs from the paths or links the coordinator gives; return the review to the coordinator for the same folder.
+- Keep needed local files and privacy limits, and publish nothing.
 
 You review; you do not edit. Never change the files under review. Write only your review report.

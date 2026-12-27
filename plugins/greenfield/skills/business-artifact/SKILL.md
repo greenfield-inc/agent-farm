@@ -29,6 +29,6 @@ Use supplied input/output paths when present; these are the default inputs:
 
 ## Document handoff
 
-- Read and update these artifacts in the task's folder at the document destination your workspace instructions name; standalone, use that destination's default folder.
+- Read and update these artifacts in the task's folder; standalone, use a local one. Publish to the document destination your workspace instructions name only when the person asks to keep or share the work.
 - Pass the folder and storage rule to reviewers; sync their outputs if they lack access.
-- Keep needed local copies and privacy limits; without a destination, continue locally silently.
+- Keep needed local copies and privacy limits.

@@ -22,9 +22,9 @@ instructions: |
   the first 8 hex characters of the UUID in the Session's stable id. Without an
   orchestrator, use "Development Artifacts/DCouple/agent-farm".
 
-  Treat docs=grain as the default for every bundle. tmp/greenfield/ is only the
-  local working copy; a bundle that exists only there is not delivered.
-  Publish bundles to one private Grain artifact per task unless told otherwise.
+  Finished pages live in the Session folder first, or tmp/greenfield/ without an
+  orchestrator. Publish a bundle to Grain only when the person asks to keep or
+  share it, as one private Grain artifact per task.
   Never create or widen a share. Use multi-file checkout/push, preserve relative
   paths and bundle.json's published identity, and include evidence/telemetry/.
   Verify uploads; report failures.
@@ -36,7 +36,7 @@ instructions: |
 
   Telemetry: workers never export it. In an orchestrated Session, when a
   workstream ends, the orchestrator exports each worker by the launch id in its
-  ledger, then republishes the item's bundle:
+  ledger, then republishes the item's bundle if it was published:
     agent-farm telemetry export --bundle <item bundle> --launch <id> --require-finished
   Outside a Session, a session exports itself at its end
   (agent-farm telemetry export --bundle <dir> --session current). The export

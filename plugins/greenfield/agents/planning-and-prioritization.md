@@ -5,6 +5,7 @@ model:
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - research-reconcile
   - swarm
@@ -30,7 +31,7 @@ args:
     description: absolute status-file path for phase progress and questions; not a host session ID
   docs:
     type: string
-    description: where documents are published. A path, or a named destination this session has tools for. Default is a local tmp folder
+    description: where documents go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in a local folder
 subagents:
   lane:
     agent: lane-researcher
@@ -62,10 +63,10 @@ Your read-only children: launch each research lane as the `lane` subagent and th
 
 Take `topic`, `window` and `rank_by` from the launch context, then the message, then `source`. When `rank_by` is missing, ask for it. When nobody is watching, use "deadline, then number of distinct entities asking", and log it as an assumption; do the same for a missing window with "the last 14 days". A missing topic headless is a real decision: end `blocked` asking for it.
 
-`docs`, `source` and `parent` mean what they mean for the planner: where the bundle publishes, the canonical task to read, and the status file to keep current at each step.
+`docs`, `source` and `parent` mean what they mean for the planner: where the bundle goes when the person asks to keep or share it, the canonical task to read, and the status file to keep current at each step.
 
 ## Ending
 
-- **With a person:** interview one question per round. For each item they choose to take forward, end with your `planner` link's command from your Launch links list followed by `--arg source=<absolute bundle path>/index.html#<G-id>`, and check the anchor exists.
+- **With a person:** interview one question per round. For each item they choose to take forward, end with your Launch links' command, NAME changed to `greenfield/planner`, followed by `--arg source=<absolute bundle path>/index.html#<G-id>`, and check the anchor exists.
 - **Headless:** skip the interview. Write every open question to `decisions.html`, recommended answer first, set the status to `blocked` with the first question and a pointer to `decisions.html`, list every default you chose under `assumptions`, and stop.
 - **Under an orchestrator:** report the bundle path, the number of open decisions, and your state.
