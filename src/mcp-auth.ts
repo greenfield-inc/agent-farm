@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {resolveWorkspace} from './workspaces.js';
-import {claudeProbeDirectory,codexConnection,connectionName,findExecutable,hash,loginHint,nativeCodexHome,nativeConnections,nativeSignIns,opencodeConnection,opencodeIsolation,toml,type Connection,type Harness,type SignInCheck,type SignInState} from './runtime.js';
+import {claudeProbeDirectory,codexConnection,connectionName,findExecutable,hash,loginHint,nativeCodexHome,nativeConnections,nativeSignIns,opencodeConnection,opencodeIsolation,projectMcpWarnings,toml,type Connection,type Harness,type SignInCheck,type SignInState} from './runtime.js';
 interface LoginOptions {home?:string;env?:NodeJS.ProcessEnv;noWorkspace?:boolean}
 function nativeConnection(root: string, directory: string, connection: string, options: LoginOptions): Connection {
   const value=resolveWorkspace(root,{directory,home:options.home,noWorkspace:options.noWorkspace}).connections[connection];
@@ -49,7 +49,7 @@ export function signInGaps(root: string, directory: string, options: LoginOption
   const harnesses=(['claude','codex','opencode'] as const).filter(harness=>findExecutable(harness,env));
   const results=harnesses.flatMap(harness=>Object.entries(check(harness,connections,env,home)).map(([connection,state])=>({connection,harness,state:state as SignInState})));
   const login=(connection: string)=>loginHint(connection,directory,path.resolve(root),home);
-  return {source:workspace.metadata.source,connections:Object.keys(connections),harnesses,
+  return {source:workspace.metadata.source,warnings:projectMcpWarnings(directory,workspace.connections,root),connections:Object.keys(connections),harnesses,
     missing:results.filter(r=>r.state==='missing').map(r=>({...r,login:login(r.connection)})),
     unknown:results.filter(r=>r.state==='unknown')};
 }

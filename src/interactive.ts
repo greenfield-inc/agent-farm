@@ -576,6 +576,7 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
   console.log(`  ${bold('MCP sign-ins')}  ${dim(directory)}`);
   try {
     const gaps = signInGaps(configRoot, directory, {check});
+    for (const warning of gaps.warnings) console.log('    '+yellow('!')+' '+warning);
     if (!gaps.connections.length) console.log(`    ${green('✓')} No auth: native connections in this workspace`);
     else if (!gaps.harnesses.length) console.log(`    ${yellow('–')} No harness installed to check ${gaps.connections.join(', ')}`);
     else {

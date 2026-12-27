@@ -1869,6 +1869,10 @@ Claude needs none of this by default: strict MCP mode ignores the project's
 `.mcp.json`. Under the [inherit opt-in](#your-own-mcp-servers), Claude loads the
 project's servers, duplicates included, as a native session does.
 
+Run `agent-farm doctor` to find workspace endpoints repeated in
+`.codex/config.toml` or `.mcp.json`. It also warns about environment variable
+placeholders in Codex command arguments, which Codex passes literally.
+
 To sign in to a remote OAuth server, use the same workspace and connection name:
 
 ```sh
@@ -1904,7 +1908,13 @@ By design, launches are strict: they load the workspace and agent connections,
 not MCP servers you set up yourself in Claude or Codex. Claude gets
 `--strict-mcp-config`. Under a host provider, Codex gets a generated config
 without your `[mcp_servers]`. Without a provider, Codex reads your own
-`config.toml`, so your servers already load there. The default prints nothing.
+`config.toml`, so your servers already load there.
+
+When the default leaves out servers that inheritance can load, Agent Farm tells
+you and the agent how many it skipped. The hint names up to three personal
+servers and counts project servers without naming them. Use `--inherit-mcp` in a trusted
+repository to load them. Choosing strict mode explicitly silences the hint.
+
 OpenCode has an isolated generated config as described under
 [Supported harnesses](#supported-harnesses); `agy` cannot accept per-launch MCP
 servers. Neither accepts `--inherit-mcp`.
@@ -1932,7 +1942,7 @@ table out) and the launch prints one line naming it. Telemetry tools
 [sign-in](docs/operations.md#mcp-sign-ins-before-launch) stays out in both modes;
 your own servers are not checked. `--print-acp` follows the same mode.
 `--explain` and `--print-launch` report an `mcp` field with `mode`,
-`user_servers`, and the `overridden` names.
+`user_servers`, the `overridden` names, and `hint` when present.
 
 ## Connection descriptions
 
