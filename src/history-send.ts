@@ -56,7 +56,7 @@ export function readPiece(file:string,offset:number,limit=pieceLimit):Buffer|und
 
 /** Sends the Sessions session-history.json lists. It keeps nothing on disk: the service says what it has. */
 export class Sender{
- private memories=new Map<string,Memory>();private records=new Map<string,{changed:number;record:LaunchRecord}>();private owned=new Map<string,LaunchRecord[]>();private telemetry=new Map<string,{launch:string;codex:boolean;read:number;conversations:Set<string>}>();
+ private memories=new Map<string,Memory>();private records=new Map<string,{changed:number;record:LaunchRecord}>();private owned=new Map<string,LaunchRecord[]>();private telemetry=new Map<string,{launch:string;codex:boolean;content:boolean;read:number;conversations:Set<string>}>();
  private found=new Map<string,{file?:string;again:number}>();private secrets:Secrets;private waitUntil=0;private behindUntil=0;
  constructor(private readonly root:string,private readonly tell:(line:object)=>void=()=>{},private readonly env:NodeJS.ProcessEnv=process.env,private readonly home=os.homedir()){this.secrets=new Secrets(env);}
 
@@ -146,7 +146,7 @@ export class Sender{
    for(const file of agent.transcripts??[])add(file,agent.kind,agent.name);
   }
   for(const record of own)if(!session.agents.some(agent=>agent.launch===record.id))for(const file of this.transcripts(session,record))add(file,'worker',record.profile);
-  memory.leftOut=own.filter(record=>!(record.harness==='claude'?this.claudeOwn(session,record):record.harness==='codex'&&this.codexNames(session,record).all)&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
+  memory.leftOut=this.leftOut(session,own,new Set([...transcripts.keys()].map(conversationId)),memory.remote);
 
   const lead=[...transcripts.keys()][0];
   const facts=async()=>{
@@ -215,8 +215,10 @@ export class Sender{
  /** Agent Farm's telemetry for the Session's launches. A resumed launch has one folder for each start, so streams are named by folder. */
  private async launches(session:SavedSession,memory:Memory){
   const store=this.store(),launches=new Set([...session.agents.flatMap(agent=>agent.launch??[]),...(this.owned.get(session.id)??[]).map(record=>record.id)]);
-  for(const [folder,{launch}] of this.telemetry){
+  for(const [folder,{launch,content}] of this.telemetry){
    const facts=path.join(store,folder,'session.json');if(!launches.has(launch)||!identifier.test(folder))continue;
+   // Telemetry that captures content holds the conversation too.
+   if(content&&memory.leftOut.includes(launch))continue;
    const next=(stream:string)=>memory.remote!.records.find(item=>item.stream===stream)?.next??0;
    for(const signal of ['logs','traces','metrics']){
     const stream=`telemetry.${folder}.${signal}.jsonl`;
@@ -256,7 +258,7 @@ export class Sender{
  private store(){return resolveTelemetry(this.root,undefined,this.env,this.home).directory;}
  private readTelemetry(){
   const store=this.store();let folders:string[];try{folders=fs.readdirSync(store);}catch{return;}
-  for(const folder of folders)if(!this.telemetry.has(folder))try{const {attributes}=JSON.parse(fs.readFileSync(path.join(store,folder,'session.json'),'utf8'));this.telemetry.set(folder,{launch:String(attributes['agent_farm.launch.id']),codex:attributes['agent_farm.harness']!=='claude',read:0,conversations:new Set()});}catch{/* not written yet */}
+  for(const folder of folders)if(!this.telemetry.has(folder))try{const {attributes}=JSON.parse(fs.readFileSync(path.join(store,folder,'session.json'),'utf8'));this.telemetry.set(folder,{launch:String(attributes['agent_farm.launch.id']),codex:attributes['agent_farm.harness']!=='claude',content:attributes['agent_farm.capture_content']===true,read:0,conversations:new Set()});}catch{/* not written yet */}
  }
  /** The conversations a launch wrote, where that is certain. */
  private transcripts(session:SavedSession,record:LaunchRecord):string[]{
@@ -280,15 +282,24 @@ export class Sender{
   const inside=this.inside(session),id=record.native_session_id??record.id;
   return inside.has(id)&&![...this.records.values()].some(({record:other})=>other.native_session_id===id&&!inside.has(other.id));
  }
+ /** The launches with a conversation that isn't sent: one that is not this Session's alone, or none found at all, unless
+  *  the host named one for the launch or the service has it from before. */
+ private leftOut(session:SavedSession,own:LaunchRecord[],sent:Set<string>,remote?:Remote):string[]{
+  return [...new Set([...session.agents.flatMap(agent=>agent.launch??[]),...own.map(record=>record.id)])].filter(launch=>{
+   const record=this.records.get(launch)?.record,claude=record?.harness==='claude'?[record.native_session_id??launch]:undefined;
+   const {ids,others}=claude?this.claudeOwn(session,record!)?{ids:claude,others:[]}:{ids:[],others:claude}:record?.harness==='codex'?this.codexNames(session,record):{ids:[launch],others:[]};
+   return others.some(id=>!sent.has(id))||(!ids.some(id=>sent.has(id)||remote?.conversations.some(item=>item.id===id))&&!session.agents.some(agent=>agent.launch===launch&&agent.transcripts?.length));
+  });
+ }
  /** The conversations known to be a Codex launch's: Codex names them in every event it reports to the launch's own
   *  telemetry, and a resume records one that was. Left out are one a resume only guessed, and one that a launch outside
-  *  this Session names too. `all` is false when any was left out, or none is known. */
- private codexNames(session:SavedSession,record:LaunchRecord):{ids:string[];all:boolean}{
+  *  this Session names too. `others` are those left out. */
+ private codexNames(session:SavedSession,record:LaunchRecord):{ids:string[];others:string[]}{
   const inside=this.inside(session),named=new Set(record.native_session_id?[record.native_session_id]:[]);
   for(const item of this.telemetry.values())if(item.launch===record.id)for(const id of item.conversations)named.add(id);
   const elsewhere=(id:string)=>[...this.records.values()].some(({record:other})=>other.native_session_id===id&&!inside.has(other.id))||[...this.telemetry.values()].some(item=>item.conversations.has(id)&&!inside.has(item.launch));
   const ids=[...named].filter(id=>(id!==record.native_session_id||record.native_session_known)&&!elsewhere(id));
-  return {ids,all:ids.length>0&&ids.length===named.size};
+  return {ids,others:[...named].filter(id=>!ids.includes(id))};
  }
  private codexTranscript(record:LaunchRecord,id:string){
   const sessions=path.join(record.codex_home??'','sessions');let name:string|undefined;

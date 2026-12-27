@@ -1603,6 +1603,8 @@ unreadable, and an entry with a mistake in it.
   and `send` lists the launch under `left_out`.
 - Antigravity and OpenCode conversations are sent only when the host names them in `transcripts`;
   their launches are listed under `left_out` too.
+- `left_out` also lists a launch with no conversation found yet, or with no record on this computer. When a launch is
+  listed there and `telemetry.capture_content` was on for it, its telemetry isn't sent either: it holds the conversation.
 - A Claude conversation that began in a launch outside the Session, or goes on in one, is left out
   and listed the same way. After `--resume ID --switch-profile` inside a Session, list the old launch and the new one.
 - Native subagents aren't sent on their own. Their results are in the conversation.

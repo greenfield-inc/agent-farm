@@ -16,6 +16,8 @@ const between=raw`(?:(?!\b(?:name|key|value)\b)[^{}\[\]]){1,300}`;
 /** A value in double quotes, in single ones, or in none. */
 const doubleQuoted=['"',raw`[^"\n]`],singleQuoted=["'",raw`[^'\n]`],bare=['',raw`[^\s"'${'`'},;<>(){}\[\]$*]`];
 const placeholder=/^(?:true|false|null|none|undefined|string|password|pass|x+|\*+|\.+|\d{1,6})\s*$/i;
+/** Between the words of an entry over several lines, which may be numbered, quoted or part of a diff. */
+const lineBreak=raw`\s{1,20}(?:(?:\d{1,6}[^\w\s"']{0,3}|[^\w\s"']{1,3})\s{0,20}){0,3}`;
 /** `"name": "session", "value": "ordinary-words"` can be anything; a sign-in has digits, or is long. */
 const ordinaryPair=({groups}:RegExpMatchArray)=>placeholder.test(groups!.value!)||(/sess|sid/i.test(groups!.name!)&&!/\d/.test(groups!.value!)&&groups!.value!.length<20);
 const plainWord=(match:RegExpMatchArray)=>!/\d/.test(match[1]!)||!/[A-Za-z]/.test(match[1]!);
@@ -58,7 +60,7 @@ const rules:Rule[]=[...secretRules,
  {pattern:re('g',curlUser,raw`["']?[^\s:"']{0,100}:([^\s"'${'`'}$<>{}][^\s"'${'`'}]{0,500})`),allowed:awayFromCurl},
  {pattern:re('gi',`authorization${is}`,raw`["']?Basic\s{1,5}(?![a-z]+\s)([\w+/=-]{6,2000})`)},
  // A .netrc entry, on one line or several, and a line of a .pgpass
- {pattern:/\b(?:machine\s{1,20}\S{1,200}|default\s{1,20}login\s{1,20}\S{1,200})\s{1,20}(?:(?:login|account)\s{1,20}\S{1,200}\s{1,20}){0,2}password\s{1,20}["']?([^\s"']{1,500})/g},
+ {pattern:re('g',raw`\b(?:machine\s{1,20}\S{1,200}|default${lineBreak}login\s{1,20}\S{1,200})${lineBreak}(?:(?:login|account)\s{1,20}\S{1,200}${lineBreak}){0,2}password\s{1,20}["']?([^\s"']{1,500})`)},
  {pattern:/(?<![\w.*-])[\w.*-]{1,200}:(?:543\d|6432|\*):[\w.*-]{1,100}:[\w.*-]{1,100}:([^\s"']{1,500})/g},
  // A line of an .env file
  {pattern:/\b[A-Z][A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD|PASS|DSN|CREDENTIALS?)=\s{0,2}["']?([^\s"'`$<>][^\s"'`<>]{3,2000})/g},

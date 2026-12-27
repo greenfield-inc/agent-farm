@@ -170,6 +170,29 @@ test('a Claude conversation that a launch outside the Session has too is left ou
  listed(second);fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',first+'.json'));assert.deepEqual(await sent(),[[],[second]],'also when the first launch\'s record is gone');
 });
 
+test('telemetry that captures content is not sent for a launch whose conversation is left out',async t=>{
+ const f=await fixture(t),capture=(id,launch,content)=>{telemetry(f,id,launch,JSON.stringify({body:`Said before, in ${id}`})+'\n','finished');f.write(path.join(f.home,'.local/state/agent-farm/telemetry',id,'session.json'),JSON.stringify({state:'finished',attributes:{'agent_farm.launch.id':launch,'agent_farm.harness':'claude','agent_farm.capture_content':content}}));};
+ f.launch(uuid(1),{native_session_id:uuid(7),switched_from:uuid(7)});f.launch(uuid(2));f.launch(uuid(7));f.claude(uuid(7),said('user','Said before'));f.claude(uuid(2),said('user','Hello'));const cleared=f.claude(uuid(8),said('user','After clear'));
+ capture(uuid(20),uuid(1),true);capture(uuid(21),uuid(1),false);capture(uuid(22),uuid(2),true);
+ const listed=(...launches)=>f.rule(f.session({agents:launches.map(([launch,...transcripts])=>({kind:'worker',name:'Fixer',launch,transcripts}))})),folders=()=>[...new Set([...f.saved().records.keys()].filter(name=>name.startsWith('telemetry.')).map(name=>name.split('.')[1]))].sort();
+ // Also when the host names another conversation of the same launch.
+ for(const more of [[],[cleared]]){
+  f.service.state.sessions.clear();listed([uuid(1),...more],[uuid(2)]);await finish(f.sender());
+  assert.deepEqual(f.told.at(-1).left_out,[uuid(1)]);assert.deepEqual(folders(),[uuid(21),uuid(22)]);assert.ok(!f.service.state.requests.some(item=>item.bytes.includes(`in ${uuid(20)}`)));
+ }
+ listed([uuid(1)],[uuid(2)],[uuid(7)]);await finish(f.sender());assert.equal(f.told.at(-1).left_out,undefined);assert.deepEqual(folders(),[uuid(20),uuid(21),uuid(22)],'sent once the conversation is this Session\'s alone');
+});
+
+test('left_out names every launch with a conversation that is not sent, until it is',async t=>{
+ const f=await fixture(t),sent=async(...agents)=>{f.service.state.sessions.clear();f.rule(f.session({agents:agents.map(([launch,...transcripts])=>({kind:'worker',name:'Fixer',launch,transcripts}))}));await finish(f.sender());return f.told.at(-1).left_out;};
+ const cleared=f.claude(uuid(8),said('user','After clear'));f.launch(uuid(2),{parent_launch_id:uuid(1),parent_ref:'team/lead',headless:true});
+ assert.deepEqual(await sent([uuid(1)],[uuid(66)]),[uuid(1),uuid(66),uuid(2)],'no conversation found, no record here, and a child without one');
+ assert.deepEqual(await sent([uuid(1),cleared],[uuid(66),cleared]),[uuid(2)],'the host names what the launch can\'t tell');
+ for(const id of [1,2])f.claude(uuid(id),said('user','Hello'));assert.equal(await sent([uuid(1)]),undefined);
+ // What was saved before its file or record went is still there.
+ fs.rmSync(path.join(f.home,'.claude/projects/-work',uuid(1)+'.jsonl'));fs.rmSync(path.join(f.home,'.local/state/agent-farm/launches',uuid(1)+'.json'));await finish(f.sender());assert.equal(f.told.at(-1).left_out,undefined);
+});
+
 for(const state of ['new','saved again','at another service','after an error'])test(`a Session ${state} is called saved only when its files and telemetry are there too`,async t=>{
  const f=await fixture(t),now=Date.now();let later=0;t.mock.method(Date,'now',()=>now+later);let service=f.service;
  f.claude(uuid(1),said('user','One'));f.write(path.join(f.folder,'why.md'),'Why');telemetry(f,uuid(20),uuid(1));f.rule(f.session());const sender=f.sender();
@@ -267,23 +290,23 @@ test('sign-ins are hidden however they are written: addresses, saved requests, c
   `- name: DB_PASSWORD\n  value: ${W}`,`<input name="password" type="password" value="${W}">`,`name = "API_KEY"\nvalue = "${V}"`,`["x-api-key","${V}"]`,cookies,JSON.stringify({text:cookies}),JSON.stringify({text:JSON.stringify({name:'session',value:V},null,1)}),
   `Cookie: session=${V}`,`cookie: theme=dark; sid=${W}; id=${V}`,`Set-Cookie: sid=${V}; Path=/; HttpOnly`,`{"Cookie":"a=${V}; b=${V}"}`,`{"name":"Cookie","value":"sid=${V}"}`,`document.cookie="sid=${V}"`,`curl -b 'sid=${V}' https://x`,`cookies = {"whatever": "${V}"}`,`.example.com\tTRUE\t/\tTRUE\t1790000000\tsid\t${V}`,
   `curl -u bob:${V} https://x`,`curl -u 'bob:my pass ${V}' https://x`,`curl -u "bob:${W}" https://x`,`curl -sSu bob:${W} https://x`,`curl https://x --user bob:${W}`,`curl --user=bob:${W} x`,`curl -x p:1 --proxy-user bob:${W} x`,`curl -s \\\n  -u bob:${W} \\\n  https://x`,`["curl","-u","bob:${W}"]`,`Authorization: Basic Ym9iOng=`,
-  `machine api.example.com login bob password ${V}`,`machine api.example.com\n  login bob\n  password ${W}\n`,`machine a.example.com password ${W}`,`default login bob password ${W}`,`db.example.com:5432:shop:bob:${W}`,`backup_${key}.md`,
+  `machine api.example.com login bob password ${V}`,`machine api.example.com\n  login bob\n  password ${W}\n`,`machine a.example.com password ${W}`,`default login bob password ${W}`,...[(line,n)=>`     ${n}\u2192${line}`,(line,n)=>`${n}\t${line}`,(line,n)=>`${n}:${line}`,(line,n)=>` ${n} \u2502 ${line}`,line=>'+'+line,line=>'> '+line].map(show=>['machine api.example.com','  login bob',`  password ${W}`].map((line,index)=>show(line,index+1)).join('\n')),`db.example.com:5432:shop:bob:${W}`,`backup_${key}.md`,
  ])for(const form of [text,JSON.stringify({text})]){
-  const hidden=secrets.hide(form);assert.equal(hidden.length,form.length);if(form!==text)JSON.parse(hidden);
+  const hidden=secrets.hide(form);assert.equal(hidden.length,form.length);assert.equal(secrets.hideBytes(Buffer.from(form)).includes(W),false,form);if(form!==text)JSON.parse(hidden);
   for(const value of [V,W,'my pass','Ym9i',key])assert.ok(!hidden.includes(value),`${form} became ${hidden}`);
  }
  // What stays readable, so that a saved Session can still be followed.
  const kept=['http://localhost:3000/checkout','https://shop.example.com:8443/a@b','postgres://app:$DB_PASSWORD@db/shop','postgres://user:password@localhost/db','git@github.com:acme/shop.git','https://www.npmjs.com/package/@acme/checkout','see https://medium.example.com/@maya/post-12345','PWD=/srv/shop','pwd=$(git rev-parse HEAD)',
   '{"name":"checkout","value":"twelve items"}','{"name":"author","value":"Maya Example"}','{"name":"keyboard","value":"qwerty-layout"}','{"name":"session","value":"checkout"}','{"name":"max_tokens","value":"4096"}','- name: MODE\n  value: production','- name: API_KEY\n  valueFrom:\n    secretKeyRef:\n      name: shop\n- name: MODE\n  value: production','<input name="quantity" value="1200">','["password","username","remember"]',"['client-secret','http://127.0.0.1:8081']",
   'The cookie: it holds the theme and the language.','const cookie = document.cookie.split("; ")','cookie: theme=$THEME','Set-Cookie: Path=/; Max-Age=3600; SameSite=Strict','cookies = {}','npm run build -b main','curl -u $USER:$PASS https://x','curl -o out.json https://shop.example.com:8443/x','docker run -u 1000:1000 shop','git push -u origin HEAD:main','sort -u names.txt','Authorization: Basic credentials are used here',
-  'The machine login page asks for a password again.','the default password is set at first start','src/pay.ts:120:14:error:unused','What does the session name mean? The value: anything you like.'];
+  '1\tThe machine is new\n2\tlogin works\n3\tpassword rules changed','The machine login page asks for a password again.','the default password is set at first start','src/pay.ts:120:14:error:unused','What does the session name mean? The value: anything you like.'];
  for(const text of kept)for(const form of [text,JSON.stringify({text})])assert.equal(secrets.hide(form),form);
 });
 
 test('a file whose name holds a secret, or that keeps sign-ins, is not sent; only the first is counted, without its name',async t=>{
  const f=await fixture(t);for(const name of [`notes/${key}.md`,`${key}/a.md`,`backup_${key}.txt`,'plain.md','storage-state.json','storageState.json','shop.har','cookies.txt','netrc','_netrc','storage-state.md'])f.write(path.join(f.folder,name),'text');
  f.write(path.join(f.work,'.env'),'SHOP_TOKEN=walrus-99\n');f.write(path.join(f.folder,'walrus-99.md'),'text');f.rule(f.session());await finish(f.sender());
- assert.deepEqual([...f.saved().files.keys()].sort(),['plain.md','storage-state.md']);assert.deepEqual(f.told,[{session:'pay',organization:'acme',state:'saved',left_out:[uuid(1)],left_out_files:4}].map(({left_out:_,...line})=>line));
+ assert.deepEqual([...f.saved().files.keys()].sort(),['plain.md','storage-state.md']);assert.deepEqual(f.told,[{session:'pay',organization:'acme',state:'saved',left_out:[uuid(1)],left_out_files:4}]);
  assert.ok(!JSON.stringify([f.told,f.service.state.requests.map(item=>item.route)]).includes(key));
 });
 
@@ -302,7 +325,7 @@ test('an example .env file that Claude writes holds no secrets',async t=>{
 });
 
 test('hiding takes a moment on 8 MB of one long word',()=>{
- for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5),'"name":"session",'.repeat(5e5),'name:'.repeat(1.6e6),'name: token '.repeat(7e5),'"value":"abcd",'.repeat(6e5),'value:'.repeat(1.3e6),'cookie:'.repeat(1.1e6),'cookie: a=b;'.repeat(7e5),'a='.repeat(4e6),'curl -u '.repeat(1e6),'-u a:'.repeat(1.6e6),'machine a login b '.repeat(4e5),'://'.repeat(2.6e6),'TRUE / TRUE 1 a '.repeat(5e5),'a:5432:'.repeat(1.1e6),'"token",'.repeat(1e6)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
+ for(const text of ['a'.repeat(8e6),'eyJ'.repeat(2e6),'token'.repeat(1e6),'-----BEGIN '.repeat(5e5),'-----BEGIN PRIVATE KEY-----'.repeat(3e5),'\\'.repeat(8e6),'A_'.repeat(4e6),'password="'.repeat(5e5),'"name":"session",'.repeat(5e5),'name:'.repeat(1.6e6),'name: token '.repeat(7e5),'"value":"abcd",'.repeat(6e5),'value:'.repeat(1.3e6),'cookie:'.repeat(1.1e6),'cookie: a=b;'.repeat(7e5),'a='.repeat(4e6),'curl -u '.repeat(1e6),'-u a:'.repeat(1.6e6),'machine a login b '.repeat(4e5),'machine a\n1: > login b\n'.repeat(3e5),'://'.repeat(2.6e6),'TRUE / TRUE 1 a '.repeat(5e5),'a:5432:'.repeat(1.1e6),'"token",'.repeat(1e6)]){const start=performance.now();assert.equal(new Secrets().hide(text).length,text.length);assert.ok(performance.now()-start<10_000,`${text.slice(0,12)}: ${performance.now()-start} ms`);}
 });
 
 test('only a Session\'s own work is sent as files',async t=>{
