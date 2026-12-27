@@ -1277,14 +1277,15 @@ export function acpLaunch(bundle: string, route: string, options: AcpLaunchOptio
     session,model:launch.model.name,...(launch.model.reasoning?{effort:launch.model.reasoning}:{}),mode:adapter.mode,
     launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable};
 }
-/** Finds argv[0] on PATH. Windows has no shebangs, so an npm .cmd shim runs its script with this Node instead. */
+/** Finds argv[0] on PATH. Windows has no shebangs, so an npm .cmd shim runs its JS script with this Node, or runs a wrapped .exe directly. */
 export function nativeCommand(argv: string[], environment: NodeJS.ProcessEnv): string[] {
   const name=argv[0]!,executable=findExecutable(name,environment);
   if (!executable) return argv;
   if (!/\.(cmd|bat)$/i.test(executable)) return [executable,...argv.slice(1)];
   const script=[...fs.readFileSync(executable,'utf8').matchAll(/"%~?dp0%?\\([^"]+)"\s+%\*/g)].pop()?.[1];
   if (!script) throw new Error(`Unsupported launcher ${executable}; install ${name} as an .exe or an npm package`);
-  return [process.execPath,path.resolve(path.dirname(executable),script),...argv.slice(1)];
+  const target=path.resolve(path.dirname(executable),script);
+  return /\.(exe|com)$/i.test(target) ? [target,...argv.slice(1)] : [process.execPath,target,...argv.slice(1)];
 }
 /** Returns the spawned harness on Windows, which has no exec, or when `ignoreStdin` is set; otherwise POSIX never
  *  returns at all. A caller that would otherwise exit on its own must wait for that child, or it kills the harness it just started. */
@@ -1428,7 +1429,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   if (!values.explain && !values['print-launch']) for (const warning of mcpWarnings(launch.mcp)) console.error(warning);
   if (values.explain) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,launch:launch.launch},null,2));
   else if (values['print-launch']) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,env:launch.envOverrides,launch:launch.launch},null,2));
-  else return execute(launch.argv,launch.cwd,launch.env,{ignoreStdin:dispatched && values.message!==undefined});
+  else return execute(launch.argv,launch.cwd,launch.env,{ignoreStdin:(dispatched || !!values.exec) && values.message!==undefined});
   return undefined;
 }
 
