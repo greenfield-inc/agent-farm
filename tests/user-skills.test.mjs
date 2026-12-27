@@ -52,6 +52,11 @@ test('Codex uses the original native home rather than a generated launch home',t
  loadProfile(f.root,'first',{...f.options,env:{CODEX_HOME:generated,AGENT_FARM_NATIVE_CODEX_HOME:original}});
  assert.ok(fs.existsSync(path.join(original,'skills/one')));assert.equal(fs.existsSync(generated),false);
 });
+test('OpenCode uses the preserved native config home rather than the isolated launch config',t=>{
+  const f=fixture(t),native=path.join(f.home,'native-opencode'),generated=path.join(f.home,'generated');
+  loadProfile(f.root,'first',{home:f.home,env:{XDG_CONFIG_HOME:generated,AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:native},harness:'opencode'});
+  assert.ok(fs.existsSync(path.join(native,'skills/one')));assert.equal(fs.existsSync(generated),false);
+});
 test('CLI loads, lists, and unloads in an isolated user home',t=>{
  const f=fixture(t),env={...process.env,HOME:f.home,USERPROFILE:f.home,CODEX_HOME:path.join(f.home,'.codex'),AGENT_FARM_NATIVE_CODEX_HOME:path.join(f.home,'.codex')};
  for(const args of [['load','first','--config-root',f.root],['loaded'],['unload','first']]){

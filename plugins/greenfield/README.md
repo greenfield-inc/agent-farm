@@ -1,6 +1,6 @@
 # greenfield
 
-Greenfield ships three profiles, Orchestrator, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
+Greenfield ships four profiles, Orchestrator, Autonomous, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
 
 `greenfield` is the default plugin: `agent-farm init` and a bare `agent-farm plugin install` install it.
 
@@ -10,11 +10,12 @@ For a one-page visual map of how work is routed, open [index.html](index.html). 
 
 ## Profiles
 
-A profile is what you start a Session with. Greenfield has three, each with a title, a description and a photo (`profiles/*.svg`), and a Claude and a Codex variant where both exist:
+A profile is what you start a Session with. Greenfield has four, each with a title, a description and a photo (`profiles/*.svg`), and variants where multiple harnesses exist:
 
 | Profile | Title | Entry model | What it does |
 | --- | --- | --- | --- |
-| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` | Orchestrator | Opus 5.6 medium / Astra 6.3 medium | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
+| `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` / `orchestrator:neon` | Orchestrator | Opus 5.6 medium / Astra 6.3 medium / Gemini 4 Neon high (experimental) | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
+| `autonomous` (`autonomous:neon`) / `autonomous:opencode` / `autonomous:claude` / `autonomous:codex` | Autonomous | Gemini 4 Neon high / Kimi K3.1 Pro (Boundless failover) / Opus 5.6 medium / Astra 6.3 medium | Always-on 24/7 research, defense, QA and briefing fleet on Coral Bricks and Boundless, with Neon briefings and automatic quota failover to `autonomous:opencode` |
 | `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Astra 6.3 high | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
 | `seo` | SEO | Opus 5.6 medium | Runs the SEO loop for a product or URL through the five SEO roles: checks access, takes due read-backs first, and hands back a reviewed ranked page, draft PRs and the next due date. Claude only. See [SEO loop](#seo-loop) |
 
@@ -27,7 +28,7 @@ Every other role is an agent that a profile links to. A profile's agent starts a
 | `product-researcher`, `planning-and-prioritization` | orchestrator, business |
 | `seo-strategist`, `seo-writer`, `seo-reviewer`, `seo-measurer`, `seo-investigator` | seo; `seo-writer` also from seo-strategist, and `seo-strategist` and `seo-writer` from seo-reviewer |
 
-`orchestrator` and `orchestrator:codex` link the same 14 agents, plus their `advisor` and `copy-editor` process helpers.
+All three orchestrator variants link the same 14 agents, plus their `advisor` and `copy-editor` process helpers (`orchestrator:neon` also adds `cold-reader` on Gemini 4 Neon). `autonomous` links `implementer`, `ui-polish` and `reviewer` for rare frontier escalation while delegating 24/7 work to its 7 OpenCode specialist process children (`abliterated-sec`, `x-grok-radar`, `personal-context-graph`, `prior-art-harvester`, `proof-auditor`, `live-qa-runner`, `fix-mechanic`).
 
 ## Agents
 
@@ -164,7 +165,9 @@ Compare runs using the same approved feature, current-code validation, reviewer 
 
 ## Orchestration
 
-Launch the Codex coordinator with `agent-farm run greenfield/orchestrator:codex --directory /absolute/coordination`. It starts `planner:codex` and `reviewer:codex` on Astra 6.3 high, and `implementer:codex`, `bug-reporter:codex`, `qa-and-fix:codex` and `simplify-and-refactor:codex` on Astra 6.3 medium. All use speed. Explicit user model or variant overrides take precedence. `implementer:codex` keeps its cross-vendor second opinion (Opus 5.6). Codex bug intake uses Astra 6.3 medium for investigation and QA. Shared skills are reused. `greenfield/orchestrator` still defaults to Claude.
+Run `agent-farm run greenfield/orchestrator:neon` to try Gemini 4 Neon on Antigravity, or `agent-farm run greenfield/autonomous` (default `:neon`, or `:opencode` on Boundless Kimi K3.1 Pro for zero-quota-limit failover) for always-on 24/7 research, defense, QA and briefing cycles.
+
+Launch the Codex coordinator with `agent-farm run greenfield/orchestrator:codex --directory /absolute/coordination`. It starts `planner:codex` and `reviewer:codex` on Astra 6.3 high, and `implementer:codex`, `bug-reporter:codex`, `qa-and-fix:codex` and `simplify-and-refactor:codex` on Astra 6.3 medium. Explicit user model or variant overrides take precedence. `implementer:codex` keeps its cross-vendor second opinion (Opus 5.6). Codex bug intake uses Astra 6.3 medium for investigation and QA. Shared skills are reused. `greenfield/orchestrator` still defaults to Claude.
 
 `greenfield/orchestrator` routes all work the same way: 1 feature = 1 branch = 1 workspace (one worktree); reviews, audits, fixes and QA for it run as fresh agents in that workspace, never in a new one. The host creates the feature's workspace once, with its first worker, and opens every later role in it, each started with its launch link's command (which carries `--parent`):
 

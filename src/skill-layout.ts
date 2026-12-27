@@ -1,9 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {files,hash,hardLinked,symlink} from './runtime.js';
+import {files,hash,hardLinked,symlink,type Harness} from './runtime.js';
 
 /** Authoring names are independent of the harness's on-disk skill convention. */
-export function skillFiles(folder: string, harness: 'claude'|'codex'): {relative:string;source:string}[] {
+export function skillFiles(folder: string, harness: Harness): {relative:string;source:string}[] {
   const inputs=files(folder).map(source=>({relative:path.relative(folder,source),source}));
   const metadata=path.join('metadata','codex.yaml'),native=path.join('agents','openai.yaml');
   if (inputs.some(f=>f.relative===metadata) && inputs.some(f=>f.relative===native)) throw new Error(`Ambiguous Codex skill metadata: ${folder}`);
@@ -11,7 +11,7 @@ export function skillFiles(folder: string, harness: 'claude'|'codex'): {relative
 }
 
 /** Global loads retain live source links while exposing the native directory layout. */
-export function userSkillSource(folder: string, harness: 'claude'|'codex', home: string): string {
+export function userSkillSource(folder: string, harness: Harness, home: string): string {
   const entries=skillFiles(folder,harness);
   if (!fs.existsSync(path.join(folder,'metadata/codex.yaml'))) return folder;
   const cache=path.join(home,'.cache/agent-farm/user-skill-layouts');

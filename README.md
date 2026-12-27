@@ -9,8 +9,8 @@ an AI model — instructions, tools, permissions, and checks. Agent Farm lets yo
 save different setups and switch between them without reinstalling everything
 for every conversation.
 
-Pick a setup, point it at a repo, and Agent Farm opens your native Claude Code
-or Codex terminal with that configuration loaded.
+Pick a setup, point it at a repo, and Agent Farm opens your native Claude Code,
+Codex, Antigravity (`agy`), or OpenCode terminal with that configuration loaded.
 
 Think of each setup as a desk prepared for a job. For SEO, you might lay out site
 references, search tools, and a skill that walks through researching and improving
@@ -20,8 +20,10 @@ to the work.
 
 ## Install
 
-Requires **Node 22.15+** on macOS, Linux, or Windows, and the Claude Code and/or
-Codex CLI installed and authenticated. On Windows, turn on Developer Mode
+Requires **Node 22.15+** on macOS, Linux, or Windows, and at least one supported
+CLI—Claude Code, Codex, `agy`, or `opencode`—installed and authenticated. See
+[Supported harnesses](CONFIGURATION.md#supported-harnesses) for harness-specific
+model syntax and limitations. On Windows, turn on Developer Mode
 (Settings > System > For developers) before launching Codex profiles or running
 `agent-farm set global`, because those link individual files.
 
@@ -42,7 +44,8 @@ upgrading Agent Farm, rerun `agent-farm plugin install` and
 package stays installed as it is until you run `agent-farm plugin uninstall NAME`.
 
 Launched agents run without permission prompts (Claude
-`--dangerously-skip-permissions`, Codex `--yolo`). Read
+`--dangerously-skip-permissions`, Codex `--yolo`, `agy`
+`--dangerously-skip-permissions`, OpenCode `--auto`). Read
 [docs/operations.md](docs/operations.md) before pointing one at a repository
 you care about.
 
@@ -98,9 +101,9 @@ lists them all.
 
 **Guides** — The workflow plugins each have a one-page visual guide to their profiles and how work is routed: [greenfield](plugins/greenfield/index.html) and [orchestra](plugins/orchestra/index.html). They're also on Grain: [greenfield](https://rungrain.com/share/49gtyr7fi7hm75n71itmmlgl) and [orchestra](https://rungrain.com/share/dmnwnvk2hbvsxcart76f29jk).
 
-**Variants** — Some profiles and agents come in a Claude and a Codex
-version, the only two variant names. They're one profile (or agent) with
-variants, and the menu shows how many: `greenfield/orchestrator (2)`, and asks
+**Variants** — Some profiles and agents come in multiple harness versions.
+A profile (or agent) can group `claude`, `codex`, `agy`, and `opencode` variants;
+the menu shows how many, such as `greenfield/orchestrator (2)`, and asks
 which one you want.
 `agent-farm run` never asks: without a variant name it launches the profile's
 default and prints the commands for the others. Add the variant name to run
@@ -159,17 +162,23 @@ duplicate read-only plugin profiles. It opens a browser, not an agent session.
 Choose a profile to select an agent's harness, model, and instructions. Agent Farm
 combines that definition with shared skills, child agent definitions, and optional
 workspace MCP connections into a launch bundle in `.agent-farm/generated/` under
-the launch directory, then opens Claude Code or Codex to work there. It first
+the launch directory, then opens the selected native CLI to work there
+([harness mappings](CONFIGURATION.md#supported-harnesses)). It first
 saves a snapshot of the installed plugins in `.agent-farm/snapshots/`, which the
 agents it starts and its resumes reuse, so a plugin update doesn't change a
 running team ([Session snapshots](CONFIGURATION.md#session-snapshots)). Add
 `.agent-farm/generated/` and `.agent-farm/snapshots/` to your repository's
 `.gitignore`.
 
-**Your own MCP servers stay out by default.** A launch loads only the profile's
-and workspace's connections, so the MCP servers and connectors you set up in
-Claude or Codex yourself (Gmail, Attio, Notion and so on) are missing, and the
-agent reports them as not connected. Add `--inherit-mcp` to load them too:
+**Your own MCP servers stay out of Claude and OpenCode launches by default.** A
+launch loads only the profile's and workspace's connections, so the MCP servers
+and connectors you set up in Claude or OpenCode yourself (Gmail, Attio, Notion
+and so on) are missing, and the agent reports them as not connected. OpenCode
+uses an isolated generated config. `agy` refuses profiles with MCP connections
+but still loads user-global servers from `~/.gemini/config/mcp_config.json`.
+Codex loads your own config unless a host provider selects a generated one (see
+[Supported harnesses](CONFIGURATION.md#supported-harnesses)). For Claude and
+provider-backed Codex, add `--inherit-mcp` to load your own servers too:
 
 ```sh
 agent-farm run greenfield/orchestrator --inherit-mcp

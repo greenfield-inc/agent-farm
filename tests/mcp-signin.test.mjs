@@ -6,7 +6,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {build} from '../dist/compiler.js';
-import {command,acpLaunch,loginHint,shellArgument} from '../dist/runtime.js';
+import {command,acpLaunch,loginHint,nativeSignIns,shellArgument} from '../dist/runtime.js';
 import {loginPlan} from '../dist/mcp-auth.js';
 import {writeHarness} from './harness.mjs';
 
@@ -19,8 +19,8 @@ function setup(t,harness='codex'){
  for(const d of [path.join(root,'agents'),project,bin,path.join(home,'.codex')])fs.mkdirSync(d,{recursive:true});
  fs.writeFileSync(path.join(root,'agents/main.yaml'),`harness: ${harness}\nmodel: test\n`);
  fs.writeFileSync(path.join(root,'workspace.yaml'),workspace);
- const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:path.join(home,'.codex'),AGENT_FARM_TELEMETRY:'off',PATH:bin};
- for(const key of ['AGENT_FARM_NATIVE_CODEX_HOME','ORCHESTRA_NATIVE_CODEX_HOME','AGENT_FARM_SIGNIN_CHECK','CLAUDE_CONFIG_DIR'])delete env[key];
+const env={...process.env,HOME:home,USERPROFILE:home,CODEX_HOME:path.join(home,'.codex'),AGENT_FARM_TELEMETRY:'off',PATH:bin,XDG_DATA_HOME:path.join(home,'.local/share'),XDG_CONFIG_HOME:path.join(home,'.config')};
+  for(const key of ['AGENT_FARM_NATIVE_CODEX_HOME','ORCHESTRA_NATIVE_CODEX_HOME','AGENT_FARM_SIGNIN_CHECK','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG','OPENCODE_CONFIG_CONTENT','OPENCODE_CONFIG_DIR','AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME'])delete env[key];
  return {base,home,root,project,bin,env};
 }
 /** A fake Codex whose `mcp list --json` reports every -c server signed in unless it is named in FAKE_UNSIGNED. */
@@ -122,6 +122,22 @@ test('J7: an omitted connection still turns off the project bridge it replaces',
  const servers=JSON.parse(acpLaunch(bundle,'main',{configRoot:f.root,env:f.env,home:f.home,signIns}).env.CODEX_CONFIG).mcp_servers;
  assert.equal(servers.remote_bridge?.enabled,false);assert.equal(servers.orchestra_remote,undefined);
 });
+test('OpenCode sign-ins come from its local mcp-auth store and match the server URL',t=>{
+  const f=setup(t,'opencode');
+  const connections={
+    remote:{type:'mcp',url:'https://mcp.example.invalid/mcp',auth:'native'},
+    signed:{type:'mcp',url:'https://signed.example/mcp',auth:'native'},
+    local:{type:'mcp',command:'node',args:[],env:{},env_vars:[]}
+  };
+  assert.deepEqual(nativeSignIns('opencode',connections,f.env,f.home),{remote:'missing',signed:'missing'});
+  const directory=path.join(f.home,'.local/share/opencode');fs.mkdirSync(directory,{recursive:true});
+  fs.writeFileSync(path.join(directory,'mcp-auth.json'),JSON.stringify({
+    orchestra_remote:{serverUrl:'https://mcp.example.invalid/mcp',tokens:{accessToken:'not-read-by-the-test'}},
+    orchestra_signed:{serverUrl:'https://different.example/mcp',tokens:{accessToken:'not-read-by-the-test'}}
+  }));
+  assert.deepEqual(nativeSignIns('opencode',connections,f.env,f.home),{remote:'signed-in',signed:'missing'});
+});
+
 test('J7: a native Codex child gets this launch\'s config without the left-out connections, child-only ones included, and the bundle stays as built',t=>{
  const f=setup(t);
  fs.writeFileSync(path.join(f.root,'agents/main.yaml'),'harness: codex\nmodel: test\nsubagents:\n  helper: {agent: helper, mode: native}\n');

@@ -208,21 +208,25 @@ test('a child bound to a variant set runs the default member, with the binding m
  build(f.root,'lead',f.target);
 });
 
-test('variant names are only claude and codex, and each names an agent of that harness',t=>{
+test('variants enforce harness matching and only profiles accept the neon alias',t=>{
  const f=setFixture(t);
  f.put('plugin.yaml','name: fixture\nversion: 1.0.0\ncli_major: 0\n');
  validatePlugin(f.root);
  f.put('profiles/planner.yaml','variants:\n  opus:\n    agent: planner-claude\ndefault: opus\n');
- assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner has a variant named opus; variant names are claude or codex/);
+ assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner has a variant named opus; variant names are claude, codex/);
  assert.throws(()=>validatePlugin(f.root),/variant named opus/);
  f.put('profiles/planner.yaml','variants:\n  claude:\n    agent: planner-codex\ndefault: claude\n');
  assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner variant claude names codex agent fixture\/planner-codex; a claude variant must name a claude agent/);
+ f.put('profiles/planner.yaml','variants:\n  neon: {agent: planner-claude}\ndefault: neon\n');
+ assert.throws(()=>resolveProfile(f.root,'planner'),/a neon variant must name an agy agent/);
  f.put('profiles/planner.yaml','agent: planner-claude\n');
+ f.put('agents/reviewer.yaml','variants:\n  neon: {agent: reviewer-claude}\ndefault: neon\n');
+ assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named neon/);
  // A set no profile names is still checked, on every variant.
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer-claude\n  codex:\n    agent: reviewer-claude\ndefault: claude\n');
  assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer variant codex names claude agent fixture\/reviewer-claude/);
  f.put('agents/reviewer.yaml','variants:\n  sol:\n    agent: reviewer-codex\ndefault: sol\n');
- assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named sol; variant names are claude or codex/);
+ assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named sol; variant names are claude, codex/);
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer\ndefault: claude\n');
  assert.throws(()=>resolveProfile(f.root,'reviewer'),/is an agent variant set; a variant must name a single agent/);
 });

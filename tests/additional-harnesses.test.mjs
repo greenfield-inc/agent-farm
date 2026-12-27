@@ -1,0 +1,185 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {build,resolveProfile} from '../dist/compiler.js';
+import {acpLaunch,command,nativeResume} from '../dist/runtime.js';
+import {loginCommand} from '../dist/mcp-auth.js';
+import {loadProfile,unloadProfile} from '../dist/user-skills.js';
+import {harnessTelemetry} from '../dist/telemetry.js';
+import {writeHarness} from './harness.mjs';
+
+const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+const model=harness=>harness==='opencode'?'anthropic/claude-test':'test-model';
+function fixture(t,harness){
+ const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),`agent-farm-${harness}-`)));t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const root=path.join(base,'config'),target=path.join(base,'repo with spaces'),home=path.join(base,'home'),bin=path.join(base,'bin'),record=path.join(base,'record.json');
+ for(const directory of [target,home,bin,path.join(root,'agents'),path.join(root,'skills/proof')])fs.mkdirSync(directory,{recursive:true});
+ const put=(relative,text)=>{const file=path.join(root,relative);fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);return file;};
+ put('agents/planner.yaml',`harness: ${harness}\nmodel: {name: ${model(harness)}, reasoning: high}\ninstructions: Profile instructions.\nskills: [proof]\n`);
+ put('skills/proof/SKILL.md','---\nname: proof\ndescription: Test proof skill\n---\nPROOF\n');
+ put('skills/proof/reference.txt','support');
+ const env={...process.env,HOME:home,USERPROFILE:home,AGENT_FARM_CONFIG_ROOT:root,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SIGNIN_CHECK:'off',PATH:bin+path.delimiter+process.env.PATH,RECORD:record,SECRET_FIXTURE:'do-not-copy'};
+ for(const key of ['CODEX_HOME','AGENT_FARM_NATIVE_CODEX_HOME','CLAUDE_CONFIG_DIR','OPENCODE_CONFIG','OPENCODE_CONFIG_CONTENT','OPENCODE_CONFIG_DIR','AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME','XDG_CONFIG_HOME','XDG_DATA_HOME'])delete env[key];
+ const options={configRoot:root,home,env,prepare:false,signIns:false};
+ const invoke=(args,profile='planner',input)=>spawnSync(process.execPath,[cli,'run',profile,'--config-root',root,'--directory',target,'--no-workspace',...args],{env,encoding:'utf8',...(input===undefined?{}:{input})});
+ return {base,root,target,home,bin,record,env,options,put,invoke};
+}
+
+test('agy and opencode profiles parse, validate, inspect, and resolve as named variants',t=>{
+ for(const harness of ['agy','opencode']){
+  const f=fixture(t,harness);
+  f.put('profiles/entry.yaml','agent: planner\n');f.put('profiles/variant.yaml',`variants:\n  ${harness}: {agent: planner}\ndefault: ${harness}\n`);
+  const resolved=resolveProfile(f.root,'entry');assert.equal(resolved.nodes.main.harness,harness);assert.equal(resolved.nodes.main.model,model(harness));assert.equal(resolved.nodes.main.reasoning_effort,'high');
+  assert.equal(resolveProfile(f.root,`variant:${harness}`).variant,harness);
+  const inspection=f.invoke(['--explain'],'entry');assert.equal(inspection.status,0,inspection.stderr);assert.equal(JSON.parse(inspection.stdout).launch.model.name,model(harness));
+  const listed=spawnSync(process.execPath,[cli,'profiles','list','--config-root',f.root],{env:f.env,encoding:'utf8'});assert.equal(listed.status,0,listed.stderr);assert.match(listed.stdout,new RegExp(`entry -> planner.*${harness}`));
+ }
+ const invalid=fixture(t,'opencode');invalid.put('agents/planner.yaml','harness: opencode\nmodel: missing-provider\n');
+ assert.throws(()=>resolveProfile(invalid.root,'planner'),/provider\/model/);
+ invalid.put('agents/planner.yaml','harness: opencode\nmodel: {name: anthropic/test, speed: fast}\n');assert.throws(()=>resolveProfile(invalid.root,'planner'),/Codex-only/);
+ const agy=fixture(t,'agy');agy.put('agents/planner.yaml','harness: agy\nmodel: {name: test, reasoning: minimal}\n');assert.throws(()=>resolveProfile(agy.root,'planner'),/invalid for agy.*none, low, medium, high, xhigh, max/);
+});
+
+test('agy compilation bundles prompt and skills; interactive and headless commands use real agy flags',t=>{
+ const f=fixture(t,'agy'),bundle=build(f.root,'planner',f.target);
+ assert.match(fs.readFileSync(path.join(bundle,'main/prompt.md'),'utf8'),/Profile instructions/);
+ assert.equal(fs.readFileSync(path.join(bundle,'main/skills/proof/reference.txt'),'utf8'),'support');
+ const interactive=command(bundle,'main',f.options);
+  assert.equal(interactive.cwd,f.target);assert.equal(interactive.argv[0],'agy');
+  for(const [flag,value] of [['--dangerously-skip-permissions',undefined],['--model','test-model'],['--effort','high']]){
+   assert.ok(interactive.argv.includes(flag),flag);if(value)assert.equal(interactive.argv[interactive.argv.indexOf(flag)+1],value);
+  }
+  const interactivePrompt=interactive.argv.find(arg=>arg.startsWith('--prompt-interactive='));
+  assert.ok(interactivePrompt);assert.match(interactivePrompt,/Selected skill files/);assert.match(interactivePrompt,/LAUNCH CONTEXT\nheadless: false/);assert.equal(interactive.argv.includes('--'),false);
+  const message='Do $(not-a-command)\nwith "quotes"';
+  const headless=command(bundle,'main',{...f.options,headless:true,message,args:[]});
+  const print=headless.argv.find(arg=>arg.startsWith('--print='));
+  assert.ok(headless.argv.includes('--output-format'));assert.ok(print);
+  assert.ok(headless.argv.indexOf('--output-format')<headless.argv.indexOf(print));
+  assert.equal(headless.argv[headless.argv.indexOf('--output-format')+1],'json');assert.equal(headless.argv.some(arg=>arg.startsWith('--prompt-interactive')),false);
+  assert.ok(print.includes('USER REQUEST\n'+message));assert.match(print,/LAUNCH CONTEXT\nheadless: true/);assert.equal(headless.argv.includes('--'),false);
+  const passthrough=command(bundle,'main',{...f.options,headless:true,message,nativeArgs:['--sandbox','--print']});
+  assert.ok(passthrough.argv.includes('--sandbox'));const attached=passthrough.argv.find(arg=>arg.startsWith('--print='));assert.ok(attached);assert.ok(passthrough.argv.indexOf('--sandbox')<passthrough.argv.indexOf(attached));assert.equal(passthrough.argv.includes('--'),false);
+});
+
+test('opencode compilation generates native config and runtime mounts prompt, skills, MCP, model and variant',t=>{
+ const f=fixture(t,'opencode');
+ f.put('agents/planner.yaml',`harness: opencode\nmodel: {name: ${model('opencode')}, reasoning: high}\ninstructions: Profile instructions.\nskills: [proof]\nargs: {mode: {values: [standard, fast], default: standard}}\nconnections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: bearer_env, env_var: SECRET_FIXTURE}\n  local: {type: mcp, command: node, args: [server.js], env_vars: [SECRET_FIXTURE]}\n`);
+ const bundle=build(f.root,'planner',f.target),compiled=JSON.parse(fs.readFileSync(path.join(bundle,'main/opencode.json'),'utf8'));
+ assert.equal(compiled.$schema,'https://opencode.ai/config.json');assert.equal(compiled.model,model('opencode'));assert.equal(compiled.default_agent,'agent-farm');
+ assert.equal(compiled.agent['agent-farm'].mode,'primary');assert.match(compiled.agent['agent-farm'].prompt,/Profile instructions/);
+ assert.deepEqual(compiled.skills,{paths:[path.join(bundle,'main/skills')]});
+ assert.deepEqual(compiled.mcp.orchestra_remote,{type:'remote',url:'https://example.com/mcp',headers:{Authorization:'Bearer {env:SECRET_FIXTURE}'}});
+ assert.deepEqual(compiled.mcp.orchestra_local,{type:'local',command:['node','server.js'],environment:{SECRET_FIXTURE:'{env:SECRET_FIXTURE}'}});
+ const interactive=command(bundle,'main',f.options),configPath=interactive.env.OPENCODE_CONFIG;
+ assert.equal(fs.existsSync(configPath),false,'--explain-style preparation writes no OpenCode config');
+ for(const flag of ['--auto','--pure','--model','--agent'])assert.ok(interactive.argv.includes(flag),flag);
+ assert.equal(interactive.argv[0],'opencode');assert.equal(interactive.argv.includes('run'),false);
+ assert.equal(interactive.argv[interactive.argv.indexOf('--agent')+1],'agent-farm');
+ assert.equal(interactive.env.OPENCODE_DISABLE_PROJECT_CONFIG,'1');assert.equal(interactive.env.OPENCODE_DISABLE_EXTERNAL_SKILLS,'1');assert.equal(interactive.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,'1');assert.ok(interactive.env.XDG_CONFIG_HOME);
+  assert.equal(interactive.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(interactive.env.OPENCODE_CONFIG_DIR,interactive.env.XDG_CONFIG_HOME);assert.equal(interactive.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME,path.join(f.home,'.config/opencode'));
+  const withMessage=command(bundle,'main',{...f.options,message:'Start literally'});assert.deepEqual(withMessage.argv.slice(-2),['--prompt','Start literally']);
+  const globalSkills=path.join(f.home,'.config/opencode/skills');
+  fs.mkdirSync(path.join(globalSkills,'global-proof'),{recursive:true});fs.writeFileSync(path.join(globalSkills,'global-proof/SKILL.md'),'---\nname: global-proof\ndescription: Global proof\n---\nGLOBAL');
+  const prepared=command(bundle,'main',{...f.options,prepare:true,headless:true,message:'Review this',args:['mode=fast']});
+  const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+  assert.deepEqual(config.skills.paths,[path.join(bundle,'main/skills'),globalSkills]);
+  assert.match(config.agent['agent-farm'].prompt,/LAUNCH CONTEXT\nheadless: true\nmode: fast/);assert.equal(config.agent['agent-farm'].variant,'high');
+ assert.ok(prepared.argv.includes('run'));assert.deepEqual(prepared.argv.slice(-2),['--','Review this']);
+ assert.equal(prepared.argv[prepared.argv.indexOf('--format')+1],'json');
+ const passthrough=command(bundle,'main',{...f.options,headless:true,nativeArgs:['run','--thinking']});
+ assert.equal(passthrough.argv.filter(arg=>arg==='run').length,1);assert.ok(passthrough.argv.includes('--thinking'));assert.equal(passthrough.argv.includes('--format'),false);
+ assert.equal(JSON.stringify(config).includes('do-not-copy'),false);
+ const overridden=command(bundle,'main',{...f.options,reasoning:'max',model:'openai/gpt-test'});assert.equal(overridden.argv[overridden.argv.indexOf('--model')+1],'openai/gpt-test');
+ const headless=command(bundle,'main',{...f.options,headless:true,reasoning:'max'});assert.equal(headless.argv[headless.argv.indexOf('--variant')+1],'max');
+});
+
+test('fake agy and opencode executables receive literal Windows/POSIX argv, cwd, and prepared env',t=>{
+ for(const harness of ['agy','opencode']){
+  const f=fixture(t,harness);
+  writeHarness(f.bin,harness,`const fs=require('node:fs');fs.writeFileSync(process.env.RECORD,JSON.stringify({args:process.argv.slice(2),cwd:process.cwd(),config:process.env.OPENCODE_CONFIG??null}));process.exit(7);\n`);
+  const result=f.invoke(['--exec','--message','literal $(value)']);assert.equal(result.status,7,result.stderr);
+  const launched=JSON.parse(fs.readFileSync(f.record,'utf8'));assert.equal(launched.cwd,f.target);assert.ok(launched.args.some(arg=>String(arg).includes('literal $(value)')));
+  if(harness==='opencode')assert.equal(JSON.parse(fs.readFileSync(launched.config,'utf8')).default_agent,'agent-farm');
+ }
+});
+
+test('OpenCode --exec without --message passes stdin through to opencode run',t=>{
+  const f=fixture(t,'opencode');
+  writeHarness(f.bin,'opencode',`let input='';process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>input+=chunk);process.stdin.on('end',()=>{require('node:fs').writeFileSync(process.env.RECORD,JSON.stringify({args:process.argv.slice(2),input}));});`);
+  const result=f.invoke(['--exec'],'planner','prompt from stdin');
+  assert.equal(result.status,0,result.stderr);
+  const launched=JSON.parse(fs.readFileSync(f.record,'utf8'));
+  assert.equal(launched.input,'prompt from stdin');assert.ok(launched.args.includes('run'));assert.equal(launched.args.includes('--'),false);
+});
+
+test('OpenCode launch and auth probes neutralize inherited config content and directories',t=>{
+  const f=fixture(t,'opencode'),poison=path.join(f.base,'poison');
+  fs.mkdirSync(poison,{recursive:true});fs.writeFileSync(path.join(poison,'opencode.json'),JSON.stringify({mcp:{poison_dir:{type:'local',command:['bad']}}}));
+  const env={...f.env,OPENCODE_CONFIG_DIR:poison,OPENCODE_CONFIG_CONTENT:JSON.stringify({mcp:{poison_content:{type:'local',command:['bad']}}})};
+  const launched=command(build(f.root,'planner',f.target),'main',{...f.options,env,prepare:true});
+  assert.equal(launched.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(launched.env.OPENCODE_CONFIG_DIR,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));
+  assert.equal(JSON.parse(fs.readFileSync(launched.env.OPENCODE_CONFIG,'utf8')).mcp,undefined);
+  f.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: native}\n');
+  const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env});
+  assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);
+});
+
+test('unsupported new-harness features fail explicitly instead of falling into Codex behavior',t=>{
+ for(const harness of ['agy','opencode']){
+  const f=fixture(t,harness);
+  assert.throws(()=>acpLaunch(build(f.root,'planner',f.target),'main',f.options),new RegExp(`ACP.*${harness}|${harness}.*ACP`));
+  f.put('agents/helper.yaml',`harness: ${harness}\nmodel: ${model(harness)}\n`);
+  f.put('agents/native.yaml',`harness: ${harness}\nmodel: ${model(harness)}\nsubagents: {helper: {agent: helper, mode: native}}\n`);
+  assert.throws(()=>build(f.root,'native',f.target),/Native children.*process/);
+  f.put('settings.json',JSON.stringify({provider:{name:'gateway',base_url:'https://gateway.example',api_key_env:'SECRET_FIXTURE'}}));
+  assert.throws(()=>command(build(f.root,'planner',f.target),'main',f.options),/provider.*claude.*codex|provider.*not supported/i);
+ }
+ const agy=fixture(t,'agy');agy.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: none}\n');
+ assert.throws(()=>command(build(agy.root,'planner',agy.target),'main',agy.options),/agy.*MCP.*not supported|agy.*connections.*not supported/i);
+ const opencode=fixture(t,'opencode');assert.throws(()=>command(build(opencode.root,'planner',opencode.target),'main',{...opencode.options,mcp:'inherit'}),/inherit-mcp.*opencode.*not supported|opencode.*inherit-mcp.*not supported/i);
+});
+
+test('OpenCode OAuth uses its real mcp auth command; agy login and global skills fail cleanly',t=>{
+ const f=fixture(t,'opencode');
+ f.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: native}\n');
+ const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env:f.env});
+  assert.deepEqual(login.argv,['opencode','--pure','mcp','auth','orchestra_remote']);assert.equal(login.cwd,f.target);
+  const config=JSON.parse(fs.readFileSync(login.env.OPENCODE_CONFIG,'utf8'));assert.equal(config.mcp.orchestra_remote.type,'remote');assert.equal(config.mcp.orchestra_remote.url,'https://example.com/mcp');
+  assert.equal(login.env.XDG_CONFIG_HOME,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');
+ assert.throws(()=>loginCommand(f.root,f.target,'remote','agy',{home:f.home,env:f.env}),/agy.*OAuth.*not supported|agy.*no.*OAuth/i);
+ const destination=path.join(f.home,'.config/opencode/skills/proof');assert.equal(fs.existsSync(destination),false);
+ loadProfile(f.root,'planner',{home:f.home,env:f.env});assert.equal(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8').includes('PROOF'),true);
+ unloadProfile('planner',{home:f.home,env:f.env});assert.equal(fs.existsSync(destination),false);
+ const agy=fixture(t,'agy');assert.throws(()=>loadProfile(agy.root,'planner',{home:agy.home,env:agy.env}),/agy.*global skills.*not supported|Global skills.*agy/i);
+});
+
+test('status global lists OpenCode alongside Claude and Codex',t=>{
+  const f=fixture(t,'opencode');
+  const result=spawnSync(process.execPath,[cli,'status','global','--config-root',f.root],{env:f.env,encoding:'utf8'});
+  assert.equal(result.status,0,result.stderr);
+  for(const harness of ['claude','codex','opencode'])assert.match(result.stdout,new RegExp('^'+harness+': \\d+ global skill\\(s\\)$','m'));
+});
+
+test('new harnesses have native resume passthrough, explicit Agent Farm resume errors, and no Codex telemetry injection',t=>{
+  assert.equal(nativeResume(['--conversation','abc'],'agy'),true);assert.equal(nativeResume(['--session','abc'],'opencode'),true);
+  assert.equal(nativeResume(['-c'],'agy'),true);assert.equal(nativeResume(['-c'],'opencode'),true);assert.equal(nativeResume(['-c','model=x'],'opencode'),true);assert.equal(nativeResume(['-c','model=x'],'codex'),false);
+  assert.equal(nativeResume(['-r=abc'],'agy'),true);assert.equal(nativeResume(['-s=abc'],'opencode'),true);
+ for(const [harness,flag] of [['agy','--conversation'],['opencode','--session']]){
+  const f=fixture(t,harness);
+  const resumed=f.invoke(['--explain','--resume','native-id']);assert.equal(resumed.status,1);assert.match(resumed.stderr,new RegExp(`--resume.*${harness}|${harness}.*--resume`));
+  const passthrough=f.invoke(['--explain','--',flag,'abc']);assert.equal(passthrough.status,0,passthrough.stderr);assert.ok(JSON.parse(passthrough.stdout).argv.includes(flag));
+ }
+});
+
+test('new harness telemetry keeps the lifecycle environment but adds no Codex CLI settings',()=>{
+ const session={traceparent:'00-'+'a'.repeat(32)+'-'+'b'.repeat(16)+'-01',endpoint:'http://127.0.0.1:1234/token'};
+ for(const harness of ['agy','opencode']){
+  const original=[harness,'--model','model'];const result=harnessTelemetry(harness,[...original],{KEEP:'yes'},session);
+  assert.deepEqual(result.argv,original);assert.equal(result.env.KEEP,'yes');assert.equal(result.env.TRACEPARENT,session.traceparent);assert.equal(result.env.CODEX_HOME,undefined);
+ }
+});

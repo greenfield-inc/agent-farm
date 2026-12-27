@@ -149,6 +149,11 @@ export function indexStore(store:string,ledger:Ledger){
     try{session=JSON.parse(fs.readFileSync(path.join(directory,'session.json'),'utf8'));if(!object(session)||!object(session.attributes))throw Error();}
     catch{result.unreadable++;continue;}
     const s=session.attributes,harness=s['agent_farm.harness'];
+    if(harness==='agy'||harness==='opencode'){
+      result.sessions++;
+      if(session.state==='finished')ledger.markIndexed(entry.name);else result.unfinished++;
+      continue;
+    }
     if(harness!=='claude'&&harness!=='codex'){result.unreadable++;continue;}
     const labels={harness,profile:label(s['agent_farm.profile']),launch:label(s['agent_farm.launch.id']),project:typeof s['agent_farm.project.directory']==='string'&&/(^|[\\/])[^\\/]*\.git$/.test(s['agent_farm.project.directory'])?repositoryName(s['agent_farm.project.directory']):null} as const;
     const logs=path.join(directory,'logs.jsonl');

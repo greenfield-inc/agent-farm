@@ -240,6 +240,87 @@ A hook or tool Agent Farm doesn't recognise is listed with its whole definition.
 `agent-farm publish --pull @publisher/profile@1.2.0 --reason TEXT --registry URL`
 withdraws a version. This can't be undone; publish a higher version instead.
 
+## Supported harnesses
+
+Agent frontmatter accepts `harness: claude`, `codex`, `agy` (Google Antigravity),
+or `opencode`. The same four names can be used for [profile and agent variants](#variants).
+Every launch keeps the selected working directory, and native arguments after `--`
+take their usual place before the message. Model `speed` remains Codex-only.
+
+Claude and Codex use the launch behavior documented below. The two additional
+harnesses use these mappings, verified against `agy` 1.6.4 and `opencode` 1.19.6.
+
+### Antigravity (`agy`)
+
+`model.name` passes to `agy --model`. `model.reasoning` passes to `--effort` and
+accepts exactly `none`, `low`, `medium`, `high`, `xhigh`, or `max`. Launches always
+pass `--dangerously-skip-permissions`.
+
+An interactive launch uses `agy --prompt-interactive=PROMPT`. `--exec` uses
+`agy --output-format json --print=PROMPT`. The value is attached with `=`, so a
+prompt starting with `-` is never parsed as another option. PROMPT is one literal
+argument holding the resolved instructions, paths of selected `SKILL.md` files,
+and `LAUNCH CONTEXT`. With `--message`, it also has a `USER REQUEST` section
+holding that message byte for byte. Compilation writes the base form at
+`<route>/prompt.md` and bundles skill files in their usual `<route>/skills/`
+folder. Explicit native arguments may select another mode; Agent Farm attaches
+the prompt to their `--print`, `--prompt`, or `--prompt-interactive` flag, or
+supplies the default mode flag when none is present.
+
+The installed `agy` CLI has no per-launch system-prompt or isolated MCP-config
+flag that Agent Farm can use. Instructions and skills therefore travel through
+its documented prompt modes. It reads the user-global
+`~/.gemini/config/mcp_config.json`, including servers added with `agy mcp add`,
+and Agent Farm cannot exclude those servers from a launch. A profile with agent
+or workspace MCP connections, or enabled telemetry agent access, is refused
+rather than launched without those tools. `agy` also does not support Agent Farm
+host-provider overrides, `--inherit-mcp`, global skill mounting, or native child
+agents; use `opencode`, `claude`, or `codex` where those features are required,
+and `mode: process` for children. Native `agy --conversation ID` resume is
+available as a passthrough; Agent Farm's own `--resume` and `--print-acp`
+preparation are unsupported.
+
+### OpenCode (`opencode`)
+
+`model.name` must use `provider/model`. It passes to `--model` and to the generated
+config. `model.reasoning` is a nonempty provider-specific variant: interactive
+launches put it in their generated agent config, and `--exec` also passes
+`--variant`. Agent Farm always uses `--auto` (auto-approve unless explicitly
+denied) and `--pure` (no external plugins).
+
+An interactive launch runs `opencode … --agent agent-farm`, using `--prompt MSG`
+for `--message`. `--exec` runs `opencode run --format json …`, passing `-- MSG`
+when `--message` is present and otherwise leaving the prompt on stdin for
+`opencode run` to read. The selected agent is a primary OpenCode agent holding
+the resolved instructions and `LAUNCH CONTEXT`. Compilation writes a base
+`<route>/opencode.json`; each launch derives its final config, including model
+overrides and launch arguments, at
+`~/.cache/agent-farm/opencode/<content-hash>.json` and selects it with
+`OPENCODE_CONFIG`. Explaining a launch writes no config file.
+
+The generated config mounts selected bundle skills through `skills.paths` and
+translates MCP connections to OpenCode `local`/`remote` entries. Bearer and stdio
+credentials remain `{env:VARIABLE}` references. `opencode --pure mcp auth NAME`
+provides native OAuth through `agent-farm mcp login`; the login gets a private
+config under `~/.cache/agent-farm/mcp-login/`, the same isolated config
+environment as a launch, and never puts a token in it.
+
+OpenCode launches are strict by construction: `XDG_CONFIG_HOME` and
+`OPENCODE_CONFIG_DIR` select the empty private
+`~/.cache/agent-farm/opencode-empty-config/`, `OPENCODE_CONFIG_CONTENT` is `{}`,
+`OPENCODE_DISABLE_PROJECT_CONFIG=1`, and external Claude/`~/.agents` skill scans
+are disabled with `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and
+`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. This prevents inherited user, project, or
+inline config from adding tools or agents. `--inherit-mcp` and Agent Farm
+host-provider overrides are therefore explicitly unsupported. Native child
+agents and Agent Farm-managed `--resume`/`--print-acp` are also unsupported; use
+`mode: process` and native `opencode --session ID` passthrough instead. Unlike
+`agy`, OpenCode global skills are supported at `~/.config/opencode/skills` (or the
+corresponding directory under `XDG_CONFIG_HOME`). When that directory exists,
+the launch adds it to `skills.paths` so the isolated config still discovers it;
+`AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME` preserves its location for Agent Farm
+commands run inside a launch.
+
 ## Profiles
 
 Each YAML file selects `agent: <name>` and may optionally save a partial `model`
@@ -248,9 +329,8 @@ override and declared launch `args`:
 ```yaml
 agent: implementer
 model:
-  name: gpt-6.2-sol
+  name: gpt-6.3-astra
   reasoning: medium
-  speed: ultrafast
 args:
   mode: fast
 ```
@@ -333,12 +413,10 @@ default: claude
 
 Each variant accepts exactly the fields above (`agent`, `model`, `args`). A
 profile with `variants` has no top-level `agent`, `model`, or `args`, and
-`default` must name one of its variants. The only variant names are `claude`
-and `codex`, and each must point at an agent of that harness: a `claude` variant
-that names a Codex agent, or a variant named anything else (such as `opus`),
-fails to resolve and fails `plugin validate`. The Claude and Codex variants
-still point at separate agent files, because instructions are tuned per harness;
-the profile only groups them.
+`default` must name one of its variants. Variants named `claude`, `codex`, `agy` or `opencode` must point at an agent
+of the matching harness. Profiles also accept the experimental `neon` variant
+for an `agy` agent. Agent variant sets accept only harness names. Other names
+(such as `opus`) and mismatched harnesses fail resolution and `plugin validate`.
 
 Select a variant with `NAME:VARIANT`, for example `agent-farm run
 greenfield/planner:codex`. `agent-farm run` with a name and no variant launches
@@ -357,7 +435,7 @@ gets no hint. Only the interactive menu (bare `agent-farm`) asks which variant
 to launch. The
 menu and `profiles list` show each variant with its model and reasoning,
 default first: `greenfield/orchestrator (claude: claude-opus-5-6 medium ·
-codex: gpt-6.2-sol medium ultrafast)`. `run`, `inspect`, `load`, and `set
+codex: gpt-6.3-astra medium)`. `run`, `inspect`, `load`, and `set
 global` all accept `NAME:VARIANT`; `unload` and `unset global` also take it,
 and remove whichever variant of that profile is loaded.
 
@@ -378,7 +456,7 @@ only its selected top-level skills into the native user skill directory.
 Each Markdown filename is the agent identifier. YAML frontmatter defines the
 harness, model/effort, description, skills, connections, and child bindings. The
 Markdown body contains its instructions. Accepted frontmatter keys are `harness`
-(`claude` or `codex`), `model`, `reasoning_effort`, `description`, `skills`,
+(`claude`, `codex`, `agy`, or `opencode`), `model`, `reasoning_effort`, `description`, `skills`,
 `references`, `connections`, `subagents`, `args`, and one of `instructions_file` or
 `instructions_files`. Child agents go under `subagents`, keyed by the name the
 parent uses. Each binding needs `agent` and `mode`, and may set `description`,
@@ -393,9 +471,11 @@ subagents:
 
 Every child binding declares `mode: native`, `mode: process` or `mode: launch`
 (see [Launch links](#launch-links)); omitted modes and shorthand child names are
-rejected. A native or process binding may also pin `variant: claude|codex` when its
-`agent` names a [variant set](#agent-variant-sets). Native children must use the parent's
-harness and support one level only; cross-harness children use process mode. Shared instruction files may be
+rejected. A native or process binding may also pin `variant: claude|codex|agy|opencode`
+when its `agent` names a [variant set](#agent-variant-sets). Native children must use
+the parent's harness and support one level only; native mode itself is implemented
+only for Claude and Codex, so `agy` and `opencode` children use process mode.
+Cross-harness children also use process mode. Shared instruction files may be
 prepended with `instructions_files`. Actual agents live here whether they are
 used as entry points, children, or both. A reference document such as
 `skills/create-ticket/references/socrates.md` is a reusable rubric, not another
@@ -411,7 +491,7 @@ the same schema and rules as [profile variants](#variants):
 # agents/reviewer.yaml
 variants:
   claude: { agent: claude-pr-reviewer }
-  codex:  { agent: codex-pr-reviewer, model: { name: gpt-6.2-sol, reasoning: low, speed: ultrafast } }
+  codex:  { agent: codex-pr-reviewer, model: { name: gpt-6.3-astra, reasoning: low } }
 default: claude
 ```
 
@@ -617,7 +697,7 @@ The repeatable `--arg key=value` flag sets declared arguments. `--model`,
 launch; compiled child models do not change. Reasoning and speed use the same
 harness-specific validation as agent frontmatter. Speed is Codex-only and
 accepts `standard`, `fast`, or `ultrafast` (Codex's `service_tier`; `standard`
-is Codex's `default` tier); a Claude agent with a speed fails to load.
+is Codex's `default` tier); any non-Codex agent with a speed fails to load.
 
 For an agent that declares the arguments above:
 
@@ -652,7 +732,9 @@ source: docs/agent/plans/invoice-pdf/handoff/WP-01.md
 
 `headless` is `true` for `--exec` and every `--print-launch`, and `false`
 otherwise, including `--print-acp`. Claude receives the block through `--append-system-prompt`; Codex
-receives it through `developer_instructions`. A Claude resume also gets it from a
+receives it through `developer_instructions`; `agy` receives it in its prompt;
+OpenCode receives it in the generated primary agent's prompt (see
+[Supported harnesses](#supported-harnesses)). A Claude resume also gets it from a
 `SessionStart` hook (see [Resuming a session](#resuming-a-session)). It is present whether or not a
 message is supplied. Arguments are context only: there is no templating or
 substitution into instructions, skills, or frontmatter.
@@ -769,7 +851,11 @@ children) are recorded with `headless: true` so they can be found; they can't be
 resumed. `--explain` writes nothing, and `--print-launch` and `--print-acp` give
 the printed launch an ID for its parent token and telemetry without a record.
 Claude uses an interactive launch's ID as its own session ID. Codex picks its own, so Agent Farm finds the
-top-level Codex session the launch started in its runtime Codex home.
+top-level Codex session the launch started in its runtime Codex home. This managed
+resume flow supports Claude and Codex only. `agy` and `opencode` launches are still
+recorded for launch relationships, but get no reported resume ID; use native
+`-- --conversation ID` or `-- --session ID` passthrough respectively. Agent Farm's
+`--resume` rejects those two harnesses.
 `--resume ID` reopens that conversation:
 
 ```bash
@@ -864,8 +950,10 @@ conversation. Codex launches have no hook.
 
 ### ACP sessions
 
-`--print-acp` describes a profile for an [Agent Client Protocol](https://agentclientprotocol.com)
-client, such as an editor or desktop chat view, instead of a terminal. The client runs the
+`--print-acp` describes a Claude or Codex profile for an [Agent Client Protocol](https://agentclientprotocol.com)
+client, such as an editor or desktop chat view, instead of a terminal; `agy` and
+`opencode` profiles are rejected because no adapter configuration has been
+verified for them. The client runs the
 printed command, which starts the harness's ACP adapter under the telemetry
 wrapper, and sends the printed session settings. The agent gets the same model,
 effort, instructions with `LAUNCH CONTEXT` (`headless: false`), skills,
@@ -926,8 +1014,10 @@ Agent Farm doesn't check Windows here.
 
 ## Local OpenTelemetry collection
 
-Every launched Claude Code or Codex session collects telemetry by default on the
-machine running Agent Farm, under `~/.local/state/agent-farm/telemetry/<session-id>/`.
+Every launched session collects lifecycle telemetry by default on the machine
+running Agent Farm, under `~/.local/state/agent-farm/telemetry/<session-id>/`.
+Claude and Codex also get their native OTEL configuration. `agy` and OpenCode
+collect the launch lifecycle span and metadata without added native OTEL settings.
 This applies to interactive runs, `--exec`, bundled process children, and commands
 spawned from `--print-launch` or `--print-acp`. Building, explaining, or printing a launch does not
 start a receiver or create a session; reusing a printed command creates a new
@@ -1080,9 +1170,10 @@ entry profile's policy applies to its process children; native subagents inherit
 their harness's tools. Rebuild/relaunch after changing workspace policy: already
 running harnesses and generated bundles retain their workspace snapshot.
 
-Allowed Claude and Codex launches receive the `agent_farm_telemetry` stdio MCP
-server automatically, including prepared launches. No separate profile or skill
-is required. Its five read-only tools are `list_sessions`, `get_session`,
+Allowed Claude, Codex, and OpenCode launches receive the `agent_farm_telemetry`
+stdio MCP server automatically, including prepared launches. Requesting it for
+`agy` fails explicitly because no per-launch MCP configuration is available. No
+separate profile or skill is required. Its five read-only tools are `list_sessions`, `get_session`,
 `query_spans`, `query_events`, and `summarize_sessions`. `get_session` defaults to
 the current recorded session; use `session_id: current` in span/event queries.
 When collection is disabled, history remains available but there is no current
@@ -1418,8 +1509,10 @@ This writes the `provider` block of `settings.json` in `~/.config/agent-farm/`
 > - Everything goes through one gateway (corporate proxy, single API key) → `"all"`
 
 Supply the named variable in the child's environment. This host setting is read
-at launch, stays outside plugins and bundles, and applies to both harnesses.
-`match: "all"` routes every launch through the provider and is the default when the field is absent.
+at launch, stays outside plugins and bundles, and applies to Claude and Codex.
+`match: "all"` routes every Claude/Codex launch through the provider and is the default when the field is absent;
+`agy` and OpenCode launches reject an applicable provider override rather than
+silently bypassing it.
 `match: "slash-models"` routes only model slugs containing `/` (like `deepseek/deepseek-v4.1-flash` or `z-ai/glm-5.3-flash`) through the provider; models without `/` (like `gpt-6.3-astra` or `claude-fable-5-2`) use their native harness and login.
 The name must start with a lowercase letter, use letters, digits, underscores or hyphens, and
 must differ from the built-in `openai` provider. The URL may use HTTP or HTTPS
@@ -1451,12 +1544,12 @@ the native Codex configuration on the next launch.
 
 ## Source files versus native output
 
-| Authoring file | Generated Codex skill | Generated Claude skill |
-| --- | --- | --- |
-| SKILL.md | SKILL.md, unchanged | SKILL.md, unchanged |
-| metadata/codex.yaml | agents/openai.yaml | Omitted |
-| references and other support files | Preserved | Preserved |
-| Top-level `references/<name>/` selected by `references:` | `<route>/references/`, named in developer instructions | `<route>/references/`, named in the appended system prompt |
+| Authoring file | Generated Codex skill | Generated Claude skill | Generated `agy`/OpenCode skill |
+| --- | --- | --- | --- |
+| SKILL.md | SKILL.md, unchanged | SKILL.md, unchanged | SKILL.md, unchanged |
+| metadata/codex.yaml | agents/openai.yaml | Omitted | Omitted |
+| references and other support files | Preserved | Preserved | Preserved |
+| Top-level `references/<name>/` selected by `references:` | `<route>/references/`, named in developer instructions | `<route>/references/`, named in the appended system prompt | `<route>/references/`, named in the `agy` or generated OpenCode prompt |
 
 The generated `agents/openai.yaml` name is Codex's native convention. It will
 still appear inside generated bundles; it is not part of the central authoring
@@ -1471,10 +1564,12 @@ Existing file edits remain live. After adding/removing files or renaming a
 metadata path, unload all profiles sharing that skill and load them again.
 Unloading removes owned user-skill links, not source files or cached layouts.
 
-Claude and Codex user skill directories are global. Agent Farm therefore refuses
+Claude, Codex, and OpenCode user skill directories are global. Agent Farm therefore refuses
 to load a same-named skill from a different plugin instead of renaming or
-overwriting it. The error names the skill and both plugin owners. `agent-farm
-loaded` shows the owning plugin for every profile and skill. This conservative
+overwriting it. `agy` global mounting is unsupported; its prompt-based bundle
+still carries selected skill paths for `agent-farm run`. The error names the skill and both plugin owners. `agent-farm
+loaded` shows the owning plugin for every profile and skill. `agent-farm status
+global` without `--harness` lists Claude, Codex, and OpenCode. This conservative
 rule is portable across the harnesses: Codex documents duplicate frontmatter
 names as separate entries, while Claude documents name-based override precedence.
 
@@ -1617,7 +1712,7 @@ source of each model field. `--explain`, `--print-launch` and `--print-acp` add 
 launch metadata, including any flag sources and `ad hoc` override marker.
 
 `greenfield/implementer` has two variants: `claude` (the default, Claude Opus
-5.5) and `codex` (GPT-6.2 Sol at medium effort on the ultrafast speed). See the
+5.6) and `codex` (GPT-6.3 Astra at medium effort). See the
 [Greenfield guide](plugins/greenfield/README.md#orchestration) for Codex worker
 routing.
 
@@ -1666,16 +1761,20 @@ Supply `SERVICE_TOKEN` in the native client's environment at launch. Claude
 receives `Authorization: Bearer ${SERVICE_TOKEN}` and expands the reference
 when it loads the MCP configuration. Codex receives
 `bearer_token_env_var = "SERVICE_TOKEN"`, including in native child-agent files.
-The bundle and launch arguments contain only the variable name, never its value.
+OpenCode receives `Authorization: Bearer {env:SERVICE_TOKEN}` in its generated
+remote-server config; the same `{env:...}` form is used for stdio environment
+references. `agy` profiles with MCP connections are refused. The bundle and
+launch arguments contain only the variable name, never its value.
 `env_var` is required for `bearer_env` and is invalid for `native` or `none`.
 Bearer connections do not use the OAuth login command. Claude loads them in the
 same configuration as workspace and agent connections, in strict MCP mode by
 default (see [Your own MCP servers](#your-own-mcp-servers)).
 
 Claude receives an HTTP/stdio MCP JSON configuration; Codex receives equivalent
-native configuration, including native child-agent files. Claude native children
-inherit their parent's connections. Process children receive their own generated
-configuration. Workspace `instructions` are prepended to each agent's instructions;
+native configuration, including native child-agent files. OpenCode receives its
+generated `local`/`remote` config (see [Supported harnesses](#supported-harnesses)).
+Claude native children inherit their parent's connections. Process children
+receive their own generated configuration. Workspace `instructions` are prepended to each agent's instructions;
 project/account guidance is context, not an enforced access boundary.
 
 Codex also loads the project's own `.codex/config.toml` files: each one from the
@@ -1713,13 +1812,18 @@ To sign in to a remote OAuth server, use the same workspace and connection name:
 agent-farm mcp login remote-service --directory /path/to/repo
 ```
 
-The command runs the native client's login flow for each installed harness
-(Claude, Codex) that does not already hold a sign-in for the connection, one after
-the other. Complete each browser consent in an interactive terminal. Claude and
-Codex keep separate native credentials, so the first login usually opens one
-browser sign-in per harness. Add `--harness claude` or `--harness codex` to sign in
-for one harness only, without checking first. Launches check these sign-ins first
-and leave out a connection that is not signed in; see
+The command runs the native client's login flow for each installed OAuth-capable
+harness (Claude, Codex, OpenCode) that does not already hold a sign-in for the
+connection, one after the other. Complete each browser consent in an interactive
+terminal. Each harness keeps separate native credentials, so the first login
+usually opens one browser sign-in per harness. Add `--harness claude`, `codex`,
+or `opencode` to sign in for one harness only, without checking first. `agy` is
+rejected because its MCP commands include no OAuth login/auth operation. Claude
+and Codex launches check these sign-ins first and leave out a connection that is
+not signed in. OpenCode checks its local `mcp-auth.json` (under
+`XDG_DATA_HOME`, or `~/.local/share` by default) without a network request, matching
+the connection name and server URL; a connection with no matching tokens is left
+out. An unreadable auth store reports `unknown` and keeps the connection; see
 [operations](docs/operations.md#mcp-sign-ins-before-launch).
 `agent-farm doctor` lists the missing ones for the current directory's workspace.
 Stable server names and URLs reuse credentials across repositories. Changing an endpoint or connection name can require another
@@ -1738,8 +1842,11 @@ not MCP servers you set up yourself in Claude or Codex. Claude gets
 `--strict-mcp-config`. Under a host provider, Codex gets a generated config
 without your `[mcp_servers]`. Without a provider, Codex reads your own
 `config.toml`, so your servers already load there. The default prints nothing.
+OpenCode has an isolated generated config as described under
+[Supported harnesses](#supported-harnesses); `agy` cannot accept per-launch MCP
+servers. Neither accepts `--inherit-mcp`.
 
-To load your own servers as well, opt in through host `settings.json`:
+For Claude and Codex, to load your own servers as well, opt in through host `settings.json`:
 
 ```json
 { "mcp": "inherit" }
@@ -1812,6 +1919,8 @@ from `--directory PATH` (default: current directory). It installs
 all of that workspace's connections, global `instructions`, and connection
 `description` fields. Agent-specific connections are not included. No profile or
 model settings are changed. There is one global workspace slot per harness.
+Global installation mutates native configuration only for Claude and Codex;
+`agy` and OpenCode use their generated launch configuration instead.
 
 | Harness | MCP configuration | Workspace guidance |
 | --- | --- | --- |

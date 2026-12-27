@@ -6,11 +6,12 @@ syntax, see [CONFIGURATION.md](../CONFIGURATION.md). For releases, see
 
 ## Launch permissions
 
-Every launch runs Codex with `--yolo` and Claude with
-`--dangerously-skip-permissions`, including headless runs and generated process
-children. There is no setting to turn this off. Codex bypasses approval prompts
-and sandboxing; Claude bypasses permission checks. Agent Farm does not modify
-native global permission settings.
+Every launch runs Codex with `--yolo`, Claude and `agy` with
+`--dangerously-skip-permissions`, and OpenCode with `--auto`, including headless
+runs and generated process children. There is no setting to turn this off. Codex
+bypasses approval prompts and sandboxing; Claude and `agy` bypass permission
+checks; OpenCode auto-approves permissions that are not explicitly denied. Agent
+Farm does not modify native global permission settings.
 
 Codex launches also pass `-c check_for_update_on_startup=false`, so a Codex tab
 never opens on Codex's "Update available" screen. Update Codex yourself, for
@@ -23,10 +24,13 @@ a bundle with the current behavior.
 
 ## Authentication and MCP connections
 
-Remote workspace connections use native Claude/Codex authentication. Local stdio
-servers use their service's own CLI or application login. Agent Farm has no
-OAuth credential store of its own. Native credentials stay outside plugin
-sources and generated bundles.
+Remote workspace connections use native Claude/Codex/OpenCode authentication.
+`agy` profiles with MCP connections are refused because no isolated per-launch
+configuration is available. Its launches still load the user-global
+`~/.gemini/config/mcp_config.json`, including servers added with `agy mcp add`;
+Agent Farm cannot exclude them. Local stdio servers use their service's own CLI
+or application login. Agent Farm has no OAuth credential store of its own. Native
+credentials stay outside plugin sources and generated bundles.
 
 MCP servers are registered under `orchestra_<connection>` names so that native
 OAuth credentials created before Agent Farm became a standalone tool keep
@@ -49,10 +53,14 @@ repository's `.mcp.json` without its approval prompt, because launches run with
 
 ### MCP sign-ins before launch
 
-Before each launch (`run`, `--exec`, `--print-launch` and `--print-acp`; not
-`--explain`), Agent Farm asks the native harness whether it holds a sign-in for
-every `auth: native` connection the agent would get. It never reads or prints a
-token:
+Before each Claude or Codex launch (`run`, `--exec`, `--print-launch` and
+`--print-acp`; not `--explain`), Agent Farm asks the native harness whether it
+holds a sign-in for every `auth: native` connection the agent would get.
+OpenCode reads its local `mcp-auth.json` (under `XDG_DATA_HOME`, or
+`~/.local/share` by default) and matches the launch's server URL without a
+network request. No matching tokens means the connection is left out; an
+unreadable auth store reports `unknown` and keeps it. `agy` MCP profiles are
+refused. Agent Farm never prints a token or copies one into a launch bundle:
 
 - Codex: `codex mcp list --json` with the connections passed as `-c` overrides,
   against the original Codex home. Codex looks in its credential store before the
@@ -60,6 +68,8 @@ token:
 - Claude: `claude mcp get` for each connection, in parallel, from the same private
   folder `mcp login` uses. This connects to each server, so a confirmed sign-in is
   remembered for an hour in `~/.cache/agent-farm/claude-mcp-signins.json`.
+- OpenCode: reads the local `mcp-auth.json` and checks only whether the entry for
+  the connection name and server URL has tokens.
 
 A connection the harness reports as not signed in is left out of that launch. The
 agent's instructions say it is unavailable and not to sign in, and the launch
@@ -90,11 +100,12 @@ Launch bundles live in `.agent-farm/generated/` under the launch directory
 that running sessions still use: a launch refuses a deleted snapshot.
 
 Generated Codex runtime homes link native configuration and authentication
-files, and native global skills and tools may remain visible. Bundles let
-different agent configurations run in the same directory. They do not isolate
-filesystem changes, credentials, or native global configuration. Give
-concurrent agents separate worktrees when they should make independent code
-changes.
+files, and native global skills and tools may remain visible. OpenCode mounts
+only the selected global skills directory, while `agy` still loads its
+user-global MCP servers. Bundles let different agent configurations run in the
+same directory. They do not isolate filesystem changes, credentials, or native
+global configuration. Give concurrent agents separate worktrees when they should
+make independent code changes.
 
 Workspace instructions and connection descriptions are prompt context, not an
 access boundary. Telemetry agent access is a tool-availability policy, not a
