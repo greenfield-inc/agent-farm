@@ -368,7 +368,7 @@ try {
       const bundle=build(root,checked.parent,directory,workspace,built);
       resolvingFrom=launchRoot=undefined;refusePulled(realRoot,root,bundle);
       const args=['--exec',...launchArguments(values,nativeArgs)];
-      run(bundle,checked.route,args,undefined,realRoot,true,{context,cli});
+      run(bundle,checked.route,args,undefined,realRoot,true,{context,cli,noWorkspace:values['no-workspace']});
     } else {
     // --agent-only looks NAME up as an agent even when a profile has its name (the commands a profile tree prints).
     const resolveOptions={...(checked?.kind==='entry' ? checked.options : linked?.options ?? {}),...(values['agent-only']?{agentOnly:true}:{})};
@@ -395,7 +395,7 @@ try {
     else {
       // An explicit suffix can name the default too. A pinned link can supply a missing suffix.
       const variantSource=splitVariant(positionals[1]!).variant ? 'flag' : checked && splitVariant(requested).variant ? 'link' : 'default';
-      run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot,variantSource});
+      run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot,variantSource,noWorkspace:values['no-workspace']});
     }
     }
   }

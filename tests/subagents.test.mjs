@@ -14,10 +14,16 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 /** A harness that follows orders in its message (`sleep`, `ask`, `crash`) and keeps each conversation in a file, so a
  *  reply shows what it remembers. It writes the same events the real Claude and Codex do. */
 const harness=name=>`const fs=require('fs'),path=require('path'),{spawnSync}=require('child_process');
-const claude=${name==='claude'},argv=process.argv.slice(2),base=process.env.FAKE_BASE,out=o=>console.log(JSON.stringify(o));
-const message=argv[argv.indexOf('--')+1]??'',after=flag=>argv.includes(flag)?argv[argv.indexOf(flag)+1]:undefined;
-fs.appendFileSync(path.join(base,'launched.jsonl'),JSON.stringify({name:${JSON.stringify(name)},argv,env:process.env,pid:process.pid})+'\\n');
-if(argv.includes('auth')||argv.includes('login')||argv.includes('mcp'))process.exit(0);
+const {spawn}=require('child_process'),claude=${name==='claude'},argv=process.argv.slice(2),base=process.env.FAKE_BASE,out=o=>console.log(JSON.stringify(o));
+const probe=['auth','login','mcp'].some(word=>argv.includes(word));
+const message=argv.includes('--')?argv[argv.indexOf('--')+1]:probe?'':fs.readFileSync(0,'utf8'),after=flag=>argv.includes(flag)?argv[argv.indexOf(flag)+1]:undefined;
+fs.appendFileSync(path.join(base,'launched.jsonl'),JSON.stringify({name:${JSON.stringify(name)},argv,message,env:process.env,pid:process.pid})+'\\n');
+if(probe)process.exit(0);
+const note=what=>fs.appendFileSync(path.join(base,'work.jsonl'),JSON.stringify({what,message,at:Date.now()})+'\\n');
+const farm=(...args)=>JSON.parse(spawnSync(process.execPath,[process.env.FAKE_CLI,'subagents',...args],{encoding:'utf8'}).stdout);
+note('start');process.on('exit',()=>note('end'));
+if(message.includes('stubborn'))process.on('SIGTERM',()=>{});
+if(message.includes('signed out')){out({type:'assistant',message:{model:'<synthetic>',content:[{type:'text',text:'Not logged in'}]}});out({type:'result',is_error:true,num_turns:0,result:'Not logged in'});process.exit(1);}
 const resumed=after(claude?'--resume':'resume'),id=resumed??(claude?after('--session-id'):'thread-'+process.pid);
 const file=claude?path.join(process.env.CLAUDE_CONFIG_DIR,'projects','p',id+'.jsonl'):path.join(base,id);
 fs.mkdirSync(path.dirname(file),{recursive:true});fs.appendFileSync(file,message+'\\n');
@@ -26,6 +32,11 @@ if(!claude)out({type:'thread.started',thread_id:id});
 say('Working on: '+message);
 const span=/sleep (\\d+)/.exec(message);
 setTimeout(()=>{
+  if(message.includes('orphan')){
+    const left=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});fs.writeFileSync(path.join(base,'left'),String(left.pid));
+    return setTimeout(()=>process.kill(process.pid,'SIGKILL'),process.platform==='win32'?8000:1500);
+  }
+  if(message.includes('nest')){farm('start','builder','--message','inner sleep 800');farm('wait');note('returned');spawnSync(process.execPath,['-e','setTimeout(()=>{},1200)']);}
   if(message.includes('ask'))spawnSync(process.execPath,[process.env.FAKE_CLI,'subagents','report','--message','Which one?'],{stdio:'inherit'});
   if(message.includes('crash')){out(claude?{type:'result',is_error:true,result:'usage limit reached'}:{type:'turn.failed',error:{message:'usage limit reached'}});process.exit(1);}
   const reply='Heard: '+fs.readFileSync(file,'utf8').trim().split('\\n').join(' | ');
@@ -55,12 +66,13 @@ function fixture(t,{limit}={}){
  const raw=(...args)=>spawnSync(process.execPath,[cli,'subagents',...args,'--lead',lead,'--config-root',root],{encoding:'utf8',env});
  const call=(...args)=>{const r=raw(...args);assert.equal(r.status,0,r.stderr);return args[0]==='events'?r.stdout.trim().split('\n').map(line=>JSON.parse(line)):JSON.parse(r.stdout);};
  const state=()=>JSON.parse(fs.readFileSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'),'utf8'));
- t.after(async()=>{for(const agent of fs.existsSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'))?state().agents:[])if(agent.status==='working')raw('stop',agent.name);fs.rmSync(base,{recursive:true,force:true,maxRetries:10,retryDelay:200});});
- return {base,root,target,home,env,run,raw,call,state,launched,lead};
+ t.after(async()=>{for(const agent of fs.existsSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'))?state().agents:[])if(['working','stopping'].includes(agent.status))raw('stop',agent.name);fs.rmSync(base,{recursive:true,force:true,maxRetries:10,retryDelay:200});});
+ const work=()=>fs.existsSync(path.join(base,'work.jsonl'))?fs.readFileSync(path.join(base,'work.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(item=>item.message!=='plan'):[];
+ return {base,work,root,target,home,env,run,raw,call,state,launched,lead};
 }
 /** The MCP server a launch was given, spoken to as its harness would. */
 function connect(t,f,launch){
- const argv=launch.argv,server=launch.name==='claude'?JSON.parse(argv[argv.indexOf('--mcp-config')+1]).mcpServers.agent_farm_subagents:undefined;
+ const argv=launch.argv,server=launch.name==='claude'?argv.filter(a=>a.startsWith('{"mcpServers"')).map(a=>JSON.parse(a).mcpServers.agent_farm_subagents).find(Boolean):undefined;
  const child=spawn(server.command,server.args,{env:launch.env,stdio:['pipe','pipe','inherit']});t.after(()=>child.kill());
  let buffer='',next=0;const pending=new Map();
  child.stdout.on('data',chunk=>{buffer+=chunk;for(let end;(end=buffer.indexOf('\n'))>=0;buffer=buffer.slice(end+1)){const reply=JSON.parse(buffer.slice(0,end));pending.get(reply.id)(reply.result);}});
@@ -78,7 +90,7 @@ test('a lead starts agents on both models, answers a question and sends work the
  assert.equal(results['reviewer-1'].status,'question');assert.equal(results['reviewer-1'].question,'Which one?');
  f.call('send','reviewer-1','--message','the first');f.call('send','builder-1','--message','again');
  const next={};while(Object.keys(next).length<2)for(const r of f.call('wait').results)next[r.name]=r;
- assert.equal(next['builder-1'].reply,'Heard: one | again');assert.equal(next['reviewer-1'].reply,'Heard: ask two | the first');
+ assert.equal(next['builder-1'].reply,'Heard: one | again',JSON.stringify(next));assert.equal(next['reviewer-1'].reply,'Heard: ask two | the first',JSON.stringify(next));
  assert.deepEqual(f.call('wait'),{results:[],still_working:[]});
  f.call('start','helper','--message','look');assert.equal(f.call('wait').results[0].reply,'Heard: look');
  const listed=f.call('list');assert.equal(listed.agents.find(a=>a.name==='builder-1').last_result.reply,'Heard: one | again');
@@ -101,15 +113,15 @@ test('a failed, killed or stopped agent is reported with its last output and not
  f.call('start','reviewer','--message','crash');
  const [failed]=f.call('wait').results;assert.equal(failed.status,'failed');assert.equal(failed.error,'usage limit reached');assert.equal(failed.last_output,'Working on: crash');
  f.call('start','builder','--message','sleep 60000');f.call('start','builder','--message','sleep 60001');
- const running=()=>f.launched().filter(l=>/sleep 6000/.test(l.argv.at(-1)));
+ const running=()=>f.launched().filter(l=>/sleep 6000/.test(l.message));
  while(running().length<2||f.state().agents.slice(1).some(a=>!fs.readFileSync(path.join(f.home,'.local/state/agent-farm/subagents',f.lead,`${a.id}-1.jsonl`),'utf8').includes('Working')))await sleep(100);
  f.call('send','builder-1','--message','never sent');
  process.kill(f.state().agents[1].turn.pid,'SIGKILL');
  const [killed]=f.call('wait').results;assert.equal(killed.name,'builder-1');assert.equal(killed.status,'failed');assert.equal(killed.last_output,'Working on: sleep 60000');assert.deepEqual(killed.not_sent,['never sent']);
  const stopped=f.call('stop','builder-2');assert.equal(stopped.status,'stopped');assert.equal(stopped.last_result.last_output,'Working on: sleep 60001');
- assert.throws(()=>process.kill(running().find(l=>l.argv.at(-1)==='sleep 60001').pid,0),'the harness itself is gone');
+ assert.throws(()=>process.kill(running().find(l=>l.message==='sleep 60001').pid,0),'the harness itself is gone');
  assert.deepEqual(f.call('wait'),{results:[],still_working:[]});
- assert.equal(f.launched().filter(l=>l.argv.at(-1)==='never sent').length,0);
+ assert.equal(f.launched().filter(l=>l.message==='never sent').length,0);
  f.call('send','builder-2','--message','go on');assert.equal(f.call('wait').results[0].reply,'Heard: sleep 60001 | go on');
 });
 
@@ -137,8 +149,95 @@ test('the limit holds across the tree, and nothing queued starts once the lead h
 test('launches get the tools outside Pane only, and Pane launches keep their command',t=>{
  const f=fixture(t),prompt=l=>l.name==='claude'?l.argv[l.argv.indexOf('--append-system-prompt')+1]:JSON.parse(l.argv.find(a=>a.startsWith('developer_instructions=')).slice(23));
  const outside=f.run('team/lead-codex'),server=outside.argv.find(a=>a.startsWith('mcp_servers.agent_farm_subagents='));
- assert.match(server,/"tool_timeout_sec" = 600/);assert.match(server,/"PATH"/);assert.match(prompt(outside),/^Launch links\. Start an agent with the start tool/);
+ assert.match(server,/"tool_timeout_sec" = 86400/);assert.match(server,/"PATH"/);assert.match(prompt(outside),/^Launch links\. Start an agent with the start tool/);
  const inside=f.run('team/lead-claude',{PANE_PANEL_ID:'p'});
  assert.equal(inside.argv.join(' ').includes('agent_farm_subagents'),false);assert.match(prompt(inside),/^Launch links\. Start an agent with this command/);
  const refused=spawnSync(process.execPath,[cli,'subagents','list','--lead',f.lead],{encoding:'utf8',env:{...f.env,PANE_PANEL_ID:'p'}});assert.match(refused.stderr,/Inside Pane, use runpane/);
+});
+
+const until=async(check,what)=>{for(const deadline=Date.now()+30_000;!check();await sleep(50))assert.ok(Date.now()<deadline,'timed out: '+what);};
+const running=pid=>{try{process.kill(pid,0);return true;}catch{return false;}};
+const workspace='name: demo\nconnections:\n  demo:\n    type: mcp\n    command: node\n    args: [literal-arg]\n    env: {DEMO: literal-value}\n';
+const file=f=>path.join(f.home,'.local/state/agent-farm/subagents',f.lead,'state.json');
+
+test('a stop never ends an unrelated process that now has a turn’s old pid',async t=>{
+ const f=fixture(t);
+ f.call('start','builder','--message','sleep 60000');
+ await until(()=>f.work().length,'the harness');await sleep(1500);
+ const other=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});t.after(()=>other.kill('SIGKILL'));
+ const state=f.state(),agent=state.agents[0],harness=f.launched().at(-1).pid;
+ process.kill(agent.turn.pid,'SIGKILL');
+ for(const item of [agent.turn,agent.turn.child&&agent.turn,agent.runner])if(item){item.pid=other.pid;if(item.child)item.child=other.pid;}
+ fs.writeFileSync(file(f),JSON.stringify(state));
+ f.call('stop','builder-1');await sleep(300);
+ assert.equal(running(other.pid),true);
+ if(running(harness))process.kill(harness,'SIGKILL');
+});
+
+test('a message sent while an agent is being stopped runs after the stop',async t=>{
+ const f=fixture(t),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ await tool('start',{agent:'builder',message:'stubborn sleep 60000'});await until(()=>f.work().length,'the harness');await sleep(300);
+ const first=f.launched().at(-1).pid,stop=tool('stop',{agent:'builder-1'});
+ await until(()=>f.state().agents[0].status!=='working','the stop to begin');
+ await tool('send',{agent:'builder-1',message:'after'});
+ const stopped=await stop;assert.equal(stopped.last_result.status,'stopped');assert.equal(running(first),false);
+ const {results}=await tool('wait');assert.equal(results.length,1);assert.equal(results[0].status,'done');assert.match(results[0].reply,/\| after$/);
+});
+
+test('a crashed harness takes the commands it was running with it',async t=>{
+ const f=fixture(t);f.call('start','builder','--message','orphan');
+ const [failed]=f.call('wait').results;assert.equal(failed.status,'failed');
+ const left=Number(fs.readFileSync(path.join(f.base,'left'),'utf8'));t.after(()=>{if(running(left))process.kill(left,'SIGKILL');});
+ await sleep(200);assert.equal(running(left),false);
+});
+
+test('an agent’s shell cannot act as its lead',async t=>{
+ const f=fixture(t);f.call('start','reviewer','--message','sleep 3000');await until(()=>f.work().length,'the harness');
+ const env=f.launched().at(-1).env;
+ for(const args of [['list'],['start','builder','--message','x'],['send','reviewer-1','--message','x'],['stop','reviewer-1']]){
+  const r=spawnSync(process.execPath,[cli,'subagents',...args,'--lead',f.lead,'--config-root',f.root],{encoding:'utf8',env});
+  assert.notEqual(r.status,0);assert.match(r.stderr,/belongs to an agent/);
+ }
+ assert.equal(f.state().agents.length,1);
+});
+
+test('a lead returns from wait only once it has a place among those at work',async t=>{
+ const f=fixture(t,{limit:1}),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ await tool('start',{agent:'reviewer',message:'nest'});await until(()=>f.work().some(w=>w.message.startsWith('inner')),'the nested agent');
+ await tool('start',{agent:'builder',message:'outer sleep 2500'});
+ for(const message of ['nest','outer'])await until(()=>f.work().some(w=>w.what==='end'&&w.message.startsWith(message)),message);
+ const at=(what,message)=>f.work().find(w=>w.what===what&&w.message.startsWith(message)).at;
+ assert.ok(at('end','nest')<=at('start','outer')||at('returned','nest')>=at('end','outer'),'both were at work');
+});
+
+test('nested work waits for the top lead, and continues when it is back',async t=>{
+ const f=fixture(t),top=connect(t,f,f.launched().at(-1));await top.ready;
+ await top.tool('start',{agent:'reviewer',message:'nest sleep 1500'});await until(()=>f.work().length,'the nested lead');
+ top.child.stdin.end();await once(top.child,'exit');
+ await until(()=>f.state().agents.length===2,'the nested start');await sleep(1500);
+ assert.equal(f.state().agents[1].status,'queued');
+ const again=connect(t,f,f.launched()[0]);await again.ready;
+ const {results}=await again.tool('wait');assert.equal(results[0].status,'done');assert.equal(f.state().agents[1].status,'done');
+});
+
+test('neither messages nor workspace connection values reach a command line',async t=>{
+ const f=fixture(t);fs.writeFileSync(path.join(f.root,'workspace.yaml'),workspace);
+ const launch=spawnSync(process.execPath,[cli,'run','team/lead-claude','--exec','--message','plan','--config-root',f.root,'--directory',f.target],{encoding:'utf8',env:f.env});assert.equal(launch.status,0,launch.stderr);
+ const argv=f.launched().at(-1).argv.join(' ');assert.match(argv,/agent_farm_subagents/);assert.doesNotMatch(argv,/literal-arg|literal-value/);
+ for(const name of ['builder','reviewer'])f.call('start',name,'--message','quokka sleep 3000');
+ await until(()=>f.work().filter(w=>w.message.startsWith('quokka')).length===2,'both harnesses');
+ for(const l of f.launched())assert.doesNotMatch(l.argv.join(' '),/quokka/);
+ if(process.platform!=='win32')assert.doesNotMatch(spawnSync('ps',['-A','-ww','-o','args='],{encoding:'utf8'}).stdout,/quokka/);
+});
+
+test('a harness that fails before reading the message leaves delivery unclear',t=>{
+ const f=fixture(t);f.call('start','reviewer','--message','signed out');
+ const [failed]=f.call('wait').results;assert.equal(failed.status,'failed');assert.equal(failed.message,'unclear');assert.equal(failed.error,'Not logged in');
+});
+
+test('a lead launched with --no-workspace starts agents in an untrusted checkout',async t=>{
+ const f=fixture(t),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ fs.mkdirSync(path.join(f.target,'.agent-farm'),{recursive:true});fs.writeFileSync(path.join(f.target,'.agent-farm/workspace.yaml'),workspace);spawnSync('git',['init','-q'],{cwd:f.target});
+ assert.equal((await tool('list')).error,undefined);assert.equal((await tool('start',{agent:'builder',message:'hi',directory:f.target})).error,undefined);
+ assert.equal((await tool('wait')).results[0].reply,'Heard: hi');
 });

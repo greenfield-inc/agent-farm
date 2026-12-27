@@ -658,15 +658,16 @@ Outside Pane, a Claude or Codex agent with launch links or process children is a
 lead: it can start those agents, message them and get their results, on either
 model. It gets one MCP server, `agent_farm_subagents`, with these tools. The same
 actions are CLI commands that print JSON; in the lead's own shell they need no
-`--lead`, and elsewhere `--lead` takes its launch ID.
+`--lead`. In your own shell, `--lead` takes its launch ID; an agent's shell can act
+only for that agent and refuses another `--lead`.
 
 | Tool | Command | What it does |
 |---|---|---|
 | `list` | `agent-farm subagents list` | The agents it can start, and those it started with their status and last result |
 | `start` | `agent-farm subagents start NAME --message TEXT` | Starts an agent in the background and names it, such as `builder-1`. Takes `directory`, `model`, `reasoning`, `speed` and `args` |
 | `send` | `agent-farm subagents send AGENT --message TEXT` | More work, or an answer. The agent keeps its conversation |
-| `wait` | `agent-farm subagents wait [AGENT...]` | Returns when an agent finishes, asks or fails, or after four minutes (`--timeout SECONDS`) with who is still working |
-| `stop` | `agent-farm subagents stop AGENT` | Ends the agent, its commands and any agents it started |
+| `wait` | `agent-farm subagents wait [AGENT...]` | Returns when an agent finishes, asks or fails, or after four minutes (`--timeout SECONDS`) with who is still working. A nested lead's wait can last longer, until it has a place among the agents at work |
+| `stop` | `agent-farm subagents stop AGENT` | Ends the agent, its commands and any agents it started. A message sent meanwhile runs afterwards |
 | `report` | `agent-farm subagents report --message QUESTION` | For a subagent: asks its lead a question |
 
 - **Who can message whom.** A lead and the agents it started, nobody else. A
@@ -681,13 +682,17 @@ actions are CLI commands that print JSON; in the lead's own shell they need no
   A message can be up to 10,000 characters, so put a longer brief in a file.
 - **How many at once.** Four across a lead and everything started under it; the
   rest wait. Set `"subagent_limit": 6` in `settings.json` to change it. An agent
-  blocked in its own `wait` doesn't count.
+  blocked in its own `wait` doesn't count, and gets a place back before `wait` returns.
 - **Failures.** After a crash, a usage limit or a stop, the result has the error
   and the last output, and lists messages that were waiting as `not_sent`. Nothing
-  restarts by itself. A later `send` continues the conversation.
+  restarts by itself. A later `send` continues the conversation. Agent Farm ends
+  only processes it knows the agent started, and says so when it can't tell.
 - **Closing the lead.** Working agents finish their turn and waiting ones don't
-  start. Resume the lead and it can collect the results. This also works after
+  start, at any level: agents started by its agents wait for the top lead too.
+  Resume the lead and the queue continues and it can collect the results. This also works after
   `--switch-profile`.
+- **Workspace.** A lead launched with `--no-workspace` starts its agents without
+  one too.
 - **Files.** Agent Farm doesn't stop two agents from editing the same files. Give
   each its own `directory`.
 

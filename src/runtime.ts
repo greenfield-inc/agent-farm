@@ -915,6 +915,8 @@ export interface LaunchOptions { headless?: boolean; nativeArgs?: string[]; mess
   signIns?: SignInCheck|false;
   /** Give a launch outside Pane the subagent tools. `run` sets it; printed and ACP launches, which a host starts, do not. */
   subagents?: boolean;
+  /** The launch skipped the workspace (--no-workspace), so the subagents it starts do too. */
+  noWorkspace?: boolean;
   /** Set when a lead started this launch as its subagent (see launchSession). */
   subagent?: string;
   /** A per-launch MCP mode from --strict-mcp or --inherit-mcp; wins over AGENT_FARM_MCP and settings.json. */
@@ -1140,7 +1142,7 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
   const startable=options.subagents && (agent.harness==='claude' || agent.harness==='codex') && !insidePane(env) ? subagentLines(selected,manifest.nodes) : [];
   const tools=[...(startable.length ? ['list','start','send','wait','stop'] : []),...(options.subagent ? ['report'] : [])];
   const [cliProgram,...cliArgs]=cli ?? ['agent-farm'];
-  const subagentServer=tools.length ? {command:cliProgram!,args:[...cliArgs,'subagents','mcp',...tools,'--config-root',configRoot]} : undefined;
+  const subagentServer=tools.length ? {command:cliProgram!,args:[...cliArgs,'subagents','mcp',...tools,'--config-root',configRoot,...(options.noWorkspace ? ['--no-workspace'] : [])]} : undefined;
   if (options.subagent) instructions+='\n\nAnother agent, your lead, started you and is waiting. Your final reply is your result, so put everything it needs there. To ask your lead something you need answered, call the report tool of your '+subagentServerName+' server with the question, then end your turn; the answer arrives as your next message. Writing the question in your reply does not ask it.';
   // The start tool runs process children too, so they are then listed with the launch links instead.
   const bundled=Object.entries(agent.children).filter(([,childRoute])=>!startable.length || manifest.nodes[childRoute]!.mode==='native');
@@ -1257,11 +1259,11 @@ export function mergeResumeSettings(nativeArgs: string[], hook: ReturnType<typeo
 export function claudePrintMode(nativeArgs: string[] = []): boolean {
   return nativeArgs.some(arg => arg==='--print' || /^-[A-Za-z]*p[A-Za-z]*$/.test(arg));
 }
-/** One wait call blocks for up to four minutes; both harnesses would otherwise apply their own limit (Codex: five). */
-const subagentToolSeconds=600;
+/** A wait usually returns within four minutes, but holds on for a place among the agents at work, so give it a day. */
+const subagentToolSeconds=86_400;
 /** MCP servers in each harness's own format, keyed by registration name. Secrets stay environment references. */
 function claudeServers(resolved: ResolvedLaunch): Record<string,unknown> {
-  return {...Object.fromEntries(Object.entries(resolved.agent.connections).map(([k,v])=>[connectionName(k),claudeConnection(v)])),...(resolved.access?{[telemetryServerName]:claudeConnection(resolved.telemetryConnection)}:{}),...(resolved.subagentServer?{[subagentServerName]:{type:'stdio',...resolved.subagentServer,timeout:subagentToolSeconds*1000}}:{})};
+  return {...Object.fromEntries(Object.entries(resolved.agent.connections).map(([k,v])=>[connectionName(k),claudeConnection(v)])),...(resolved.access?{[telemetryServerName]:claudeConnection(resolved.telemetryConnection)}:{})};
 }
 function claudeAgents(resolved: ResolvedLaunch): Record<string,{prompt:string}> {
   // Native Claude children share the parent's servers, so they get the same note about any left out.
@@ -1340,7 +1342,9 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     // connections load. Loading the user's own servers is the inherit opt-in (McpMode).
     argv=['claude','--dangerously-skip-permissions','--model',launch.model.name,'--plugin-dir',directory,'--mcp-config',path.join(directory,'mcp.json'),...(resolved.mcp.mode==='strict' ? ['--strict-mcp-config'] : [])];
     // The bundled mcp.json lists every connection; pass the servers inline when this launch changes them.
-    if(resolved.access || resolved.unavailable.length || resolved.subagentServer)argv[argv.indexOf('--mcp-config')+1]=JSON.stringify({mcpServers:claudeServers(resolved)});
+    if(resolved.access || resolved.unavailable.length)argv[argv.indexOf('--mcp-config')+1]=JSON.stringify({mcpServers:claudeServers(resolved)});
+    // A second config, so the workspace's own servers stay in their file and out of the process list.
+    if(resolved.subagentServer)argv.splice(argv.indexOf('--mcp-config')+2,0,JSON.stringify({mcpServers:{[subagentServerName]:{type:'stdio',...resolved.subagentServer,timeout:subagentToolSeconds*1000}}}));
     const native=claudeAgents(resolved);
     // Native agents repeat workspace instructions. Only print mode accepts --agents as a file.
     // Keep --explain inline so it can show the instructions without preparing any files.
@@ -1431,6 +1435,8 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     argv.push(...nativeArgs);
     // `codex exec` takes its options before the resume subcommand.
     if (agent.harness==='codex' && options.resume && defaultHeadless) argv.push('resume',options.resume);
+    // A subagent's message comes on stdin.
+    if (agent.harness==='codex' && options.subagent) argv.push('-');
     if (options.message!==undefined) argv.push('--',options.message);
   }
   Object.assign(env,envOverrides);
@@ -1710,7 +1716,7 @@ function launchContext(manifest: Manifest, route: string, checked?: LaunchContex
 }
 /** `start` is what `agent-farm run` checked about this launch (its entry kind, parent and link) and the CLI argv for
  *  launch-link command lines. A dispatched process child passes none; its parent then comes from AGENT_FARM_PARENT. */
-export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]; isolatedRoot?: string; variantSource?: 'default'|'flag'|'link'} = {}): ChildProcess | undefined {
+export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]; isolatedRoot?: string; noWorkspace?: boolean; variantSource?: 'default'|'flag'|'link'} = {}): ChildProcess | undefined {
   const {values,tokens}=parseArgs({args,options:{
     'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
     exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},subagent:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
@@ -1753,7 +1759,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   // Telemetry carries how this launch started: from its record (a resume keeps its first parent), else from the check.
   const record=session.record ?? (values.resume ? readLaunchRecord(values.resume) : undefined);
   const context=record ? {entry_kind:record.entry_kind ?? manifest.entry_kind,...(record.parent_launch_id && record.parent_ref ? {parent:{launch_id:record.parent_launch_id,ref:record.parent_ref}} : {}),...(record.link ? {link:record.link} : {})} : launchContext(manifest,route,started);
-  const launch=launchCommand(bundle,route,{...requested,nativeArgs,message:values.message,prepare:!values.explain,configRoot,resume:session.resume,sessionId:session.sessionId,launchId,cli:start.cli,context,mcp,subagents:!!launchId && !values['print-launch'],subagent:values.subagent});
+  const launch=launchCommand(bundle,route,{...requested,nativeArgs,message:values.message,prepare:!values.explain,configRoot,resume:session.resume,sessionId:session.sessionId,launchId,cli:start.cli,context,mcp,subagents:!!launchId && !values['print-launch'],noWorkspace:start.noWorkspace,subagent:values.subagent});
   if (preflight && !nativeArgs.length && !launch.provider) {
     const status=harnessSignIn(selected.harness,launch.env,launch.cwd,launch.env.CODEX_HOME);
     if (selected.harness==='codex' && (status==='signed out' || status==='cannot read credentials'))
