@@ -69,6 +69,7 @@ gives each person an id of its own, and everything but the `accounts` table poin
   A request to the bucket is given up after 15 seconds.
 - **Rates** are counted in each copy of the service on its own. The sender's address is read
   as Cloud Run gives it, without a load balancer in front.
-- **Logs** never hold conversation text, file names, searches or tokens. An error is logged
+- **Logs** have one line of JSON for each sign-in, refused sign-in, deleted Session and, from `admin.js`, member change,
+  with ids only. They never hold conversation text, file names, searches or tokens. An error is logged
   as its code and place, without its message. Postgres logs failed statements itself, and can
   quote their contents: set `log_min_error_statement` to `panic` and `log_error_verbosity` to `terse`.

@@ -10,7 +10,8 @@ person can read.
   `POST sign-in/token` with `{device_code}` (202 and `interval` while waiting).
   It answers `{token, expires_at, login}`. The GitHub account needs two-factor on.
 - Send `Authorization: Bearer TOKEN` with everything else. A token stops working
-  after 30 days without use, on `POST sign-out`, or when the operator ends that person's sign-ins.
+  after 30 days without use, 90 days after the sign-in however much it is used, on `POST sign-out`, or when the
+  operator ends that person's sign-ins.
 - Every member of an organization reads all its Sessions. Only a Session's owner,
   the person who first sent it, can add to it. The owner or an admin of the
   organization can delete it.
@@ -106,6 +107,7 @@ instructions.
 | Messages in one request | 500 sent, 200 read (about 1 million characters) |
 | A body | 2 minutes to arrive, then 408 |
 | All bodies at once | 256 MiB in each copy of the service, then 503 with `retry-after`. A gzipped one counts as the most it may unpack to until it has |
+| The database | 503 with `retry-after` when it is too slow; nothing waits longer than 20 seconds for one answer of it |
 | One address | 3,000 requests a minute, 60 of them to sign in |
 | A person | 600 requests and 256 MiB a minute, then 429 with `retry-after` in seconds |
 

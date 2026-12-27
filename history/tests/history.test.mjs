@@ -4,6 +4,7 @@ import {execFile} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {promisify} from 'node:util';
@@ -14,6 +15,7 @@ import {createApp} from '../dist/history/src/app.js';
 import {github} from '../dist/registry/src/github.js';
 import {localStore} from '../dist/registry/src/store.js';
 import {fakeGitHub} from '../../registry/dev/fake-github.mjs';
+import {database} from '../dist/registry/src/database.js';
 import {startPostgres} from '../../registry/tests/postgres.mjs';
 
 const here=file=>fileURLToPath(new URL(file,import.meta.url)),execute=promisify(execFile);
@@ -29,7 +31,7 @@ async function serve(more={}){close();service=http.createServer(createApp({db,se
 
 before(async()=>{
  const {address,stop}=await startPostgres(base,'history');postgres=stop;env={PATH:process.env.PATH,HOME:base,DATABASE_URL:address};
- await admin('setup');[db,sendingDb,searchDb]=[10,10,3].map(max=>new pg.Pool({connectionString:address,max}).on('error',()=>{}));hub=fakeGitHub();hubUrl=await listen(hub.server);
+ await admin('setup');process.env.DATABASE_URL=address;[db,sendingDb,searchDb]=[8,8,3].map(max=>database(max));hub=fakeGitHub();hubUrl=await listen(hub.server);
 });
 after(async()=>{close();hub?.server.close();await db?.end();await sendingDb?.end();await searchDb?.end();postgres?.();fs.rmSync(base,{recursive:true,force:true});});
 beforeEach(async()=>{
@@ -139,6 +141,8 @@ test('only members with two-factor on sign in; removing a member and ending sign
  const days=async()=>Math.round(((await db.query('SELECT s.expires_at FROM sign_ins s JOIN accounts a ON a.person = s.person WHERE a.id = $1',[maya[0]])).rows[0].expires_at-Date.now())/86_400_000);
  await db.query(`UPDATE sign_ins SET expires_at = now() + interval '2 days'`);await mine('GET','me');assert.equal(await days(),30);
  await db.query(`UPDATE sign_ins SET expires_at = now() - interval '1 second'`);assert.equal((await mine('GET','me')).status,401);
+ // However much it is used, it ends 90 days after it began.
+ await db.query(`UPDATE sign_ins SET expires_at = now() + interval '1 day', started_at = now() - interval '75 days'`);await mine('GET','me');assert.equal(await days(),15);await mine('GET','me');assert.equal(await days(),15);
  const again=await as(maya);await again('POST','sign-out');assert.equal((await again('GET','me')).status,401);
 });
 
@@ -170,6 +174,15 @@ test('when memberships can not be read the answer is 503, never a no, and sendin
   assert.equal((await slow.finish()).status,503,'also when only the check after the body fails');
  }finally{await db.query('ALTER TABLE away RENAME TO members');console.error=log;}
  assert.equal((await mine('GET',lead)).value.next,2);assert.deepEqual((await mine('POST',lead,late)).value,{next:3});
+});
+
+test('sign-ins, refusals, deletions and member changes are logged, by ids only',async()=>{
+ const lines=[],log=console.log;console.log=line=>lines.push(line);
+ try{await signIn([999,'stranger-example']);await signIn(maya,false);hub.state.answer={error:'access_denied'};await signIn(maya);hub.state.answer=undefined;const mine=await as(maya);await send(mine);await (await as(ada))('DELETE',S);}finally{console.log=log;}
+ const ids=Object.fromEntries((await db.query('SELECT login, id FROM people')).rows.map(({login,id})=>[login.split('-')[0],id]));
+ assert.deepEqual(lines.map(line=>JSON.parse(line)),[{event:'sign-in refused',reason:'not a member',github_id:'999'},{event:'sign-in refused',reason:'two-factor is off',person:ids.maya},{event:'sign-in refused',reason:'by GitHub'},{event:'signed in',person:ids.maya},{event:'signed in',person:ids.ada},{event:'Session deleted',organization:'acme',session:'pay',owner:ids.maya,person:ids.ada}]);
+ const changes=[];for(const args of [['add-admin','acme',...omar],['remove-member','acme',omar[0]],['end-sign-ins',ada[0]]])changes.push(JSON.parse((await admin(...args)).stderr));
+ assert.deepEqual(changes,[{event:'member set',organization:'acme',person:ids.omar,admin:true},{event:'member removed',organization:'acme',person:ids.omar},{event:'sign-ins ended',person:ids.ada}]);
 });
 
 test('sending again, after a break or from two places makes no duplicates and no gaps',async()=>{
@@ -278,6 +291,21 @@ test('access is checked when the body has arrived',async()=>{
  await admin('remove-member','acme',maya[0]);for(const item of opened)assert.equal((await item.finish()).status,404);
  const {value}=await (await as(ada))('GET',S);assert.equal(value.conversations.find(item=>item.id==='lead').next,2);assert.equal(value.records[0].next,8);assert.equal(value.files.length,1);
  assert.equal((await db.query('SELECT 1 FROM sessions')).rowCount,1);
+});
+
+test('a database that is slow or silent gets an answer of 503, and what waited gives its place back',async()=>{
+ const mine=await as(maya);await send(mine);const log=console.error;console.error=()=>{};
+ // A database that takes connections and says nothing.
+ const silent=net.createServer(socket=>socket.on('error',()=>{})),port=await new Promise(resolve=>silent.listen(0,'127.0.0.1',()=>resolve(silent.address().port))),address=process.env.DATABASE_URL;
+ process.env.DATABASE_URL=`postgres://history@127.0.0.1:${port}/x`;const dead=database(1);process.env.DATABASE_URL=address;assert.deepEqual([dead.options.connectionTimeoutMillis,dead.options.statement_timeout,dead.options.query_timeout,dead.options.keepAlive],[10_000,15_000,20_000,true]);
+ const quick=new pg.Pool({connectionString:address,max:1,connectionTimeoutMillis:200,statement_timeout:300}),holder=await db.connect();
+ try{
+  dead.options.connectionTimeoutMillis=200;const none=http.createServer(createApp({db:dead,sendingDb:dead,searchDb:dead,files:localStore(stored),github:github('client-id','',hubUrl)})),at=await listen(none);
+  const answer=await fetch(`${at}/v1/me`,{headers:{authorization:'Bearer x'}});assert.equal(answer.status,503);assert.ok(Number(answer.headers.get('retry-after'))>0);none.close();none.closeAllConnections();
+  await holder.query('BEGIN');await holder.query('SELECT 1 FROM sessions FOR UPDATE');await serve({sendingDb:quick});
+  assert.deepEqual((await Promise.all([mine('PUT',S,facts()),mine('PUT',S,facts())])).map(item=>item.status),[503,503]);
+  await holder.query('ROLLBACK');assert.equal((await mine('PUT',S,facts())).status,200);
+ }finally{console.error=log;holder.release();silent.close();await quick.end();}
 });
 
 test('a body has a time limit, signed in or not',async()=>{

@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import {database} from '../../registry/src/database.js';
+import {record} from './access.js';
 
 /** The operator's command: it needs the database address, which only the operator and the service have. */
 const usage='Use: admin.js setup | list | add-organization NAME | rename-organization KEY NAME | add-member KEY GITHUB-ID LOGIN | add-admin KEY GITHUB-ID LOGIN | remove-member KEY GITHUB-ID | end-sign-ins GITHUB-ID';
@@ -7,6 +8,8 @@ const [command,...args]=process.argv.slice(2),db=database();
 const githubId=(value:string|undefined)=>{if(!/^[1-9]\d{0,17}$/.test(value??''))throw new Error(usage);return value;};
 const displayName=(value:string|undefined)=>{if(!value?.trim())throw new Error('An organization needs a name');return value.trim();};
 const personOf=async(id:string|undefined):Promise<string|undefined>=>(await db.query(`SELECT person FROM accounts WHERE provider = 'github' AND id = $1`,[githubId(id)])).rows[0]?.person;
+/** The log line goes to standard error, so that what a command prints can be used by a script. */
+const done=(event:string,ids:Record<string,unknown>)=>{console.error(record(event,ids));return 'Done.';};
 async function run():Promise<string>{
  if(command==='setup'&&!args.length)await db.query(fs.readFileSync(new URL('../../../schema.sql',import.meta.url),'utf8'));
  else if(command==='list'&&!args.length){
@@ -23,9 +26,16 @@ async function run():Promise<string>{
   const [key,id,login]=args;if(!(await db.query('SELECT 1 FROM organizations WHERE key = $1',[key])).rowCount)throw new Error(`There is no organization ${key}`);
   const person=await personOf(id)??(await db.query(`WITH made AS (INSERT INTO people (login) VALUES ($2) RETURNING id) INSERT INTO accounts (provider, id, person) SELECT 'github', $1, id FROM made RETURNING person`,[id,login])).rows[0].person;
   await db.query('INSERT INTO members (organization, person, admin) VALUES ($1, $2, $3) ON CONFLICT (organization, person) DO UPDATE SET admin = $3',[key,person,command==='add-admin']);
+  return done('member set',{organization:key,person,admin:command==='add-admin'});
  }else if(command==='remove-member'&&args.length===2){
-  if(!(await db.query('DELETE FROM members WHERE organization = $1 AND person = $2',[args[0],await personOf(args[1])])).rowCount)throw new Error(`${args[1]} is not a member of ${args[0]}`);
- }else if(command==='end-sign-ins'&&args.length===1)return `Ended ${(await db.query('DELETE FROM sign_ins WHERE person = $1',[await personOf(args[0])])).rowCount} sign-ins.`;
+  const [organization,id]=args,person=await personOf(id);
+  if(!(await db.query('DELETE FROM members WHERE organization = $1 AND person = $2',[organization,person])).rowCount)throw new Error(`${id} is not a member of ${organization}`);
+  return done('member removed',{organization,person});
+ }else if(command==='end-sign-ins'&&args.length===1){
+  const person=await personOf(args[0]),{rowCount}=await db.query('DELETE FROM sign_ins WHERE person = $1',[person]);
+  if(rowCount)done('sign-ins ended',{person});
+  return `Ended ${rowCount} sign-ins.`;
+ }
  else throw new Error(usage);
  return 'Done.';
 }

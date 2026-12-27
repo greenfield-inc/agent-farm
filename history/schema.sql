@@ -25,7 +25,8 @@ CREATE TABLE members (
 CREATE TABLE sign_ins (
   token_hash text PRIMARY KEY,
   person uuid NOT NULL REFERENCES people,
-  expires_at timestamptz NOT NULL
+  expires_at timestamptz NOT NULL,
+  started_at timestamptz NOT NULL DEFAULT now()
 );
 
 -- Everything is searched as plain words, so "pay.test.ts" is found inside "checkout/pay.test.ts". One character
