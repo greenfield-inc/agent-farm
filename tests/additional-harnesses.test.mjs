@@ -183,3 +183,28 @@ test('new harness telemetry keeps the lifecycle environment but adds no Codex CL
   assert.deepEqual(result.argv,original);assert.equal(result.env.KEEP,'yes');assert.equal(result.env.TRACEPARENT,session.traceparent);assert.equal(result.env.CODEX_HOME,undefined);
  }
 });
+
+test('OpenCode isolated launches preserve custom provider definitions from the native config without inheriting MCP servers',t=>{
+  const f=fixture(t,'opencode'),nativeDir=path.join(f.home,'.config/opencode');
+  fs.mkdirSync(nativeDir,{recursive:true});
+  const provider={custom:{name:'Custom',npm:'@ai-sdk/openai-compatible',options:{baseURL:'https://inference.example/v1'},models:{m:{name:'M'}}}};
+  fs.writeFileSync(path.join(nativeDir,'opencode.json'),JSON.stringify({provider,mcp:{leaked:{type:'local',command:['bad']}}}));
+  const prepared=command(build(f.root,'planner',f.target),'main',{...f.options,prepare:true});
+  const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+  assert.deepEqual(config.provider,provider);
+  assert.equal(config.mcp,undefined);
+});
+
+test('agy spills large prompts over 16 KiB to a cache file to avoid Windows ENAMETOOLONG',t=>{
+  const f=fixture(t,'agy'),longText='A'.repeat(18_000);
+  f.put('agents/planner.yaml',`harness: agy\nmodel: {name: ${model('agy')}, reasoning: high}\ninstructions: ${longText}\n`);
+  const prepared=command(build(f.root,'planner',f.target),'main',{...f.options,prepare:true,headless:true,message:'Do the thing'});
+  const flag=prepared.argv.find(arg=>arg.startsWith('--print='));
+  assert.ok(flag);
+  assert.ok(flag.length<300,`expected compact file pointer, got ${flag.length} chars`);
+  const match=flag.match(/instructions in (.+?) before acting\./);
+  assert.ok(match,'expected prompt file path in pointer');
+  const saved=fs.readFileSync(match[1],'utf8');
+  assert.ok(saved.includes(longText));
+  assert.ok(saved.includes('USER REQUEST\nDo the thing'));
+});
