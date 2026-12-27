@@ -121,6 +121,7 @@ test('OpenCode launch and login keep native runtime files but isolate user, proj
   const f=fixture(t,'opencode'),xdg=path.join(f.home,'xdg'),native=path.join(xdg,'opencode');
   fs.mkdirSync(path.join(native,'node_modules'),{recursive:true});
   fs.writeFileSync(path.join(native,'service.json'),'{}');
+  fs.writeFileSync(path.join(native,'opencode.json'),JSON.stringify({provider:{custom:{name:'Custom'}}}));
   const poison=JSON.stringify({mcp:{leaked:{type:'local',command:['bad']}}});
   const dot=path.join(f.home,'.opencode'),file=path.join(dot,'opencode.json');
   fs.mkdirSync(dot);fs.writeFileSync(file,poison);fs.writeFileSync(path.join(f.target,'opencode.json'),poison);
@@ -205,13 +206,15 @@ test('OpenCode isolated launches preserve custom provider definitions from the n
   fs.mkdirSync(nativeDir,{recursive:true});
   const provider={custom:{name:'Custom',npm:'@ai-sdk/openai-compatible',options:{baseURL:'https://inference.example/v1'},models:{m:{name:'M'}}}};
   fs.writeFileSync(path.join(nativeDir,'opencode.json'),JSON.stringify({provider,mcp:{leaked:{type:'local',command:['bad']}}}));
-  const env={...f.env,XDG_CONFIG_HOME:'relative'};
-  const prepared=command(build(f.root,'planner',f.target),'main',{...f.options,env,prepare:true});
-  const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
-  assert.deepEqual(config.provider,provider);
-  assert.equal(config.mcp,undefined);
-  assert.ok(path.isAbsolute(prepared.env.XDG_CONFIG_HOME));
-  assert.notEqual(path.join(prepared.env.XDG_CONFIG_HOME,'opencode'),nativeDir);
+  const bundle=build(f.root,'planner',f.target);
+  for(const env of [f.env,{...f.env,XDG_CONFIG_HOME:'relative'}]){
+    const prepared=command(bundle,'main',{...f.options,env,prepare:true});
+    const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
+    assert.deepEqual(config.provider,provider);
+    assert.equal(config.mcp,undefined);
+    assert.ok(path.isAbsolute(prepared.env.XDG_CONFIG_HOME));
+    assert.notEqual(path.join(prepared.env.XDG_CONFIG_HOME,'opencode'),nativeDir);
+  }
 });
 
 test('agy spills large prompts over 16 KiB to a cache file to avoid Windows ENAMETOOLONG',t=>{

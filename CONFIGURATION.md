@@ -307,9 +307,10 @@ environment as a launch, and never puts a token in it.
 
 OpenCode loads global settings even with `OPENCODE_CONFIG` set. Agent Farm
 keeps the native `XDG_CONFIG_HOME` when the OpenCode directory is absent or
-contains only runtime files such as `service.json` and `node_modules`. Empty or
+contains only runtime files such as `service.json` and `node_modules` and an
+optional `opencode.json` with just `provider` and an optional `$schema`. Empty or
 relative roots fall back to the home config for provider and skill discovery.
-For nested launches, invalid roots or directories with user settings,
+For nested launches, invalid roots or directories with other settings,
 Agent Farm points `XDG_CONFIG_HOME` at `~/.cache/agent-farm/opencode-empty-config/`
 and copies only custom providers from the native `opencode.json` into the
 launch config. Both launches and login use the private directory for
