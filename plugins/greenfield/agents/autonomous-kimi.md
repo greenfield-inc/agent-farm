@@ -73,7 +73,7 @@ When Gemini 4 Neon, Claude Opus 5.6, or GPT-6.3 Astra hit their usage/weekly lim
 
 Resume from the last complete receipt. Keep each JSON write under 12 KB and record the next receipt ID in the handoff. Have the editor return copy as data.
 
-Verify each `live-qa-runner` journey against its running build and evidence. Reject static-only claims, missing fields and unverified cleanup. Keep blocked journeys in the handoff.
+Dispatch one read-only patrol per disposable clone. Give `live-qa-runner` its own writable test directory without `--read-only-permissions`. Verify completed journeys against the running build, evidence and cleanup. Carry blocked journeys and their `notRun` reasons into the handoff.
 
 In private scratch, save the verified receipts as a JSON array in `receipts.json`. Set `page` to the page skill directory and run `node "$page/scripts/render-autonomous.mjs" receipts.json > briefing.html`. Run it twice and compare the HTML bytes before delivery.
 

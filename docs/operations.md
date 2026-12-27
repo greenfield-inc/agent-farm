@@ -10,8 +10,15 @@ Codex runs with `--yolo`, which bypasses approval prompts and sandboxing.
 Claude and `agy` bypass permission checks with `--dangerously-skip-permissions`.
 OpenCode defaults to `--auto`, which approves actions unless explicitly denied.
 For [headless OpenCode patrols](../CONFIGURATION.md#standalone-headless-opencode-jobs),
-use `--read-only-permissions` to restrict the selected worker. Native global
-permission settings stay unchanged.
+run Stage 1 and 2 with `--exec --isolated-db --read-only-permissions --idle-timeout 360`.
+Use one absolute `--directory` per job and a disposable clone per repository.
+The policy denies writes, external directories, Node, npm, Playwright and dev servers.
+Native global permission settings stay unchanged.
+
+Run `live-qa-runner` in an isolated writable test directory without
+`--read-only-permissions`. OpenCode uses `--auto`, so keep production credentials
+and real data out of reach. If no safe target runs, return `blocked` and explain
+why in `notRun`.
 
 Codex launches also pass `-c check_for_update_on_startup=false`, so a Codex tab
 never opens on Codex's "Update available" screen. Update Codex yourself, for
@@ -94,7 +101,8 @@ configured connections, not whether they are authenticated or reachable.
 
 ## Generated bundles and isolation
 
-Launch bundles live in `.agent-farm/generated/` under the launch directory
+With `--isolated-db`, the temporary database directory holds the launch bundle
+and any new snapshot until the job exits. Otherwise, launch bundles live in `.agent-farm/generated/` under the launch directory
 (`--directory`, or the current directory), and snapshots in
 `.agent-farm/snapshots/`. Ignore both in Git, and keep bundles and snapshots
 that running sessions still use: a launch refuses a deleted snapshot.

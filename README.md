@@ -1,11 +1,11 @@
-![Agent Farm — a pixel-art robot tending skill crops beside native terminal huts](docs/assets/agent-farm-banner.png)
+![Agent Farm, a pixel-art robot tending skill crops beside native terminal huts](docs/assets/agent-farm-banner.png)
 
 # Agent Farm
 
 **Load the right skills for each job. Keep your native terminal.**
 
 Agent Farm is a harness configurator. A harness is the full working setup around
-an AI model — instructions, tools, permissions, and checks. Agent Farm lets you
+an AI model, including instructions, tools, permissions, and checks. Agent Farm lets you
 save different setups and switch between them without reinstalling everything
 for every conversation.
 
@@ -21,7 +21,7 @@ to the work.
 ## Install
 
 Requires **Node 22.15+** on macOS, Linux, or Windows, and at least one supported
-CLI—Claude Code, Codex, `agy`, or `opencode`—installed and authenticated. See
+CLI (Claude Code, Codex, `agy`, or `opencode`) installed and authenticated. See
 [Supported harnesses](CONFIGURATION.md#supported-harnesses) for harness-specific
 model syntax and limitations. On Windows, turn on Developer Mode
 (Settings > System > For developers) before launching Codex profiles or running
@@ -47,7 +47,10 @@ By default, agents run without permission prompts (Claude
 `--dangerously-skip-permissions`, Codex `--yolo`, `agy`
 `--dangerously-skip-permissions`, OpenCode `--auto`). See
 [headless OpenCode jobs](CONFIGURATION.md#standalone-headless-opencode-jobs)
-for database isolation, read-only permissions and idle timeouts. Read
+for both recipes. Run each Stage 1 or 2 patrol in its own disposable clone
+with one absolute `--directory` and `--exec --isolated-db --read-only-permissions --idle-timeout 360`.
+Give `greenfield/live-qa-runner` an isolated writable test directory and omit
+`--read-only-permissions`. If no safe build runs, record the reason in `notRun` on a blocked receipt. Read
 [docs/operations.md](docs/operations.md) before pointing one at a repository
 you care about.
 
@@ -73,20 +76,20 @@ like this (abridged):
 Highlight a profile to see what it's for, or press Tab to show every
 profile's description at once.
 
-**Orchestrator** — `greenfield/orchestrator` runs software work: it plans with
+**Orchestrator** - `greenfield/orchestrator` runs software work: it plans with
 you, then starts a planner, an implementer and a reviewer for each feature, one
 workspace per feature, and keeps a status page that says what is next.
 `orchestra/overseer` builds, tests, and reviews a task into a pull request with
 little hand-holding.
 
-**Business** — `greenfield/business` writes proposals, plans and memos, from
+**Business** - `greenfield/business` writes proposals, plans and memos, from
 research and discussion to a reviewed final draft.
 
-**SEO** — `greenfield/seo` runs the whole SEO loop on a product (measure what
+**SEO** - `greenfield/seo` runs the whole SEO loop on a product (measure what
 shipped, investigate drops, rank quick wins, write pages as draft PRs) through
 five SEO roles.
 
-**Agents** (all in `greenfield`) — the orchestrator's team also runs on its own:
+**Agents** (all in `greenfield`) - the orchestrator's team also runs on its own:
 `planner` helps you understand a problem, decide what to do, and write the plan;
 `implementer` is the AI model on its own plus a few good habits, building a plan
 or a clear task into a pull request and watching it until checks are green;
@@ -99,11 +102,11 @@ asks whether an open pull request could be simpler. There are also
 greenfield/<agent>`; the [greenfield guide](plugins/greenfield/README.md#agents)
 lists them all.
 
-**machine-security** — `machine-security/audit` scans the Mac or Windows PC you're working on (updates, disk encryption, antivirus and firewall, sharing and remote access, startup persistence, secrets on disk, SSH keys, package-manager and agent settings, MCP servers), reports what to fix first, and applies only the fixes you approve, one command at a time. The scans are read-only, never use sudo or elevation, and never print a secret value. See [plugins/machine-security/README.md](plugins/machine-security/README.md).
+**machine-security** - `machine-security/audit` scans the Mac or Windows PC you're working on (updates, disk encryption, antivirus and firewall, sharing and remote access, startup persistence, secrets on disk, SSH keys, package-manager and agent settings, MCP servers), reports what to fix first, and applies only the fixes you approve, one command at a time. The scans are read-only, never use sudo or elevation, and never print a secret value. See [plugins/machine-security/README.md](plugins/machine-security/README.md).
 
-**Guides** — The workflow plugins each have a one-page visual guide to their profiles and how work is routed: [greenfield](plugins/greenfield/index.html) and [orchestra](plugins/orchestra/index.html). They're also on Grain: [greenfield](https://rungrain.com/share/49gtyr7fi7hm75n71itmmlgl) and [orchestra](https://rungrain.com/share/dmnwnvk2hbvsxcart76f29jk).
+**Guides** - The workflow plugins each have a one-page visual guide to their profiles and how work is routed: [greenfield](plugins/greenfield/index.html) and [orchestra](plugins/orchestra/index.html). They're also on Grain: [greenfield](https://rungrain.com/share/49gtyr7fi7hm75n71itmmlgl) and [orchestra](https://rungrain.com/share/dmnwnvk2hbvsxcart76f29jk).
 
-**Variants** — Some profiles and agents come in multiple harness versions.
+**Variants** - Some profiles and agents come in multiple harness versions.
 A profile (or agent) can group `claude`, `codex`, `agy`, and `opencode` variants;
 the menu shows how many, such as `greenfield/orchestrator (3)`, and asks
 which one you want.
@@ -121,10 +124,10 @@ and a host that runs Agent Farm in its own terminals can use it to restore them
 ![A pixel-art farm crossroads with signs for init, interactive, help, and doctor](docs/assets/entry-points-pixel-farm.png)
 
 ```sh
-agent-farm init         # First-time setup — the starting point
-agent-farm              # Interactive — pick a profile, create one, launch
-agent-farm help         # Reference — every command, for humans and agents
-agent-farm doctor       # Diagnostic — check prerequisites, config, profiles, MCP sign-ins
+agent-farm init         # First-time setup - the starting point
+agent-farm              # Interactive - pick a profile, create one, launch
+agent-farm help         # Reference - every command, for humans and agents
+agent-farm doctor       # Diagnostic - check prerequisites, config, profiles, MCP sign-ins
 ```
 
 `agent-farm init` is where you start, and `agent-farm` runs it for you on
@@ -168,7 +171,8 @@ the launch directory, then opens the selected native CLI to work there
 ([harness mappings](CONFIGURATION.md#supported-harnesses)). It first
 saves a snapshot of the installed plugins in `.agent-farm/snapshots/`, which the
 agents it starts and its resumes reuse, so a plugin update doesn't change a
-running team ([Session snapshots](CONFIGURATION.md#session-snapshots)). Add
+running team ([Session snapshots](CONFIGURATION.md#session-snapshots)).
+With `--isolated-db`, both folders live in temporary storage. For other jobs, add
 `.agent-farm/generated/` and `.agent-farm/snapshots/` to your repository's
 `.gitignore`.
 
@@ -190,10 +194,10 @@ To make that the default, set `{ "mcp": "inherit" }` in your host
 `settings.json`. Read [Your own MCP servers](CONFIGURATION.md#your-own-mcp-servers)
 first: inherited project servers start without Claude's approval prompt.
 
-- **Profile** — a saved setup. "When I say *planner*, I mean: use this agent, optionally with these model fields and launch arguments." Like choosing which worker to send.
-- **Agent** — the worker definition. Which AI brain, what it knows, what instructions it follows, who it can delegate to.
-- **Skill** — a playbook. Step-by-step instructions for a kind of task: how to create a ticket, review code, or investigate a bug.
-- **Workspace** — the toolbox for a project. Which external tools (Linear, Sentry, databases) an agent can reach when working on that project.
+- **Profile** - a saved setup. "When I say *planner*, I mean: use this agent, optionally with these model fields and launch arguments." Like choosing which worker to send.
+- **Agent** - the worker definition. Which AI brain, what it knows, what instructions it follows, who it can delegate to.
+- **Skill** - a playbook. Step-by-step instructions for a kind of task: how to create a ticket, review code, or investigate a bug.
+- **Workspace** - the toolbox for a project. Which external tools (Linear, Sentry, databases) an agent can reach when working on that project.
 
 ## Configuration
 

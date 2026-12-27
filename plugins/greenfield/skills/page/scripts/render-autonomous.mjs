@@ -1,28 +1,49 @@
-import {readFileSync} from 'node:fs';
+import {realpathSync} from 'node:fs';
+import {readCapture} from './extract-autonomous-receipts.mjs';
+import {pathToFileURL} from 'node:url';
 
-// Read a receipt, a list, or a cycle with a receipts list. Write only HTML to stdout.
-const files=process.argv.slice(2);
-const receipts=(files.length?files:[0]).flatMap(file=>{
-  const data=JSON.parse(readFileSync(file,'utf8').replace(/^\uFEFF/,''));
-  return data.receipts??data;
-});
 const text=value=>typeof value==='string' && !!value.trim();
 const list=value=>Array.isArray(value) && value.length>0 && value.every(text);
-for(const item of receipts){
+export const blocked=item=>['blocked','not_run','notRun'].includes(item.status);
+
+export function validate(item){
   if(!text(item?.id))throw new Error('Each receipt needs a stable string id');
   if(item.part!==undefined && (!Number.isSafeInteger(item.part) || item.part<1))throw new Error('Part numbers must be positive integers');
-  if(item.worker==='live-qa-runner' || 'cleanupVerified' in item || ('actions' in item && 'observed' in item)){
-    const {buildSha,environment,actions,expected,observed,evidence,notRun,cleanupVerified}=item;
-    if(item.worker!=='live-qa-runner' || /^(blocked|not[_ ]?run)$/i.test(item.status) ||
-       !text(buildSha) || !/^[a-f0-9]{7,64}$/i.test(buildSha) || !text(environment) || !list(actions) ||
-       !text(expected) || !text(observed) || !list(evidence) || !Array.isArray(notRun) ||
-       !notRun.every(text) || cleanupVerified!==true)
-      throw new Error('Live QA requires a complete journey with evidence and verified cleanup');
+  const {worker,status,buildSha,environment,actions,expected,observed,evidence,notRun,cleanupVerified}=item;
+  if(worker!=='live-qa-runner'){
+    const patrol=status==='not_run' && text(worker) && text(item.repo??item.source);
+    if('buildSha' in item || 'cleanupVerified' in item || ('actions' in item && 'observed' in item) || (blocked(item) && !patrol))
+      throw new Error('Live QA requires worker live-qa-runner');
+    return;
   }
+  if(blocked(item)){
+    if(!list(notRun) || Object.keys(item).some(key=>!['id','worker','status','notRun'].includes(key)))
+      throw new Error('Live QA requires only id, worker, status and reasons in notRun for a blocked journey');
+    return;
+  }
+  if(!['pass','passed','fail','failed'].includes(status) ||
+     !text(buildSha) || !/^[a-f0-9]{7,64}$/i.test(buildSha) || !text(environment) || !list(actions) ||
+     !text(expected) || !text(observed) || !list(evidence) || !Array.isArray(notRun) ||
+     !notRun.every(text) || cleanupVerified!==true || item.staticOnly===true)
+    throw new Error('Live QA requires a complete journey with evidence and verified cleanup');
 }
-receipts.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:(a.part??1)-(b.part??1));
-if(receipts.some((item,i)=>item.id===receipts[i-1]?.id && (item.part??1)===(receipts[i-1].part??1)))
-  throw new Error('Duplicate receipt id and part');
+
+export function readReceipts(file){
+  const data=JSON.parse(readCapture(file));
+  const items=Array.isArray(data)?data:data?.receipts??[data];
+  if(!Array.isArray(items))throw new Error('Expected a receipts list');
+  items.forEach(validate);
+  return items;
+}
+
+if(import.meta.url===pathToFileURL(realpathSync(process.argv[1])).href){
+  const files=process.argv.slice(2);
+  const receipts=(files.length?files:[0]).flatMap(readReceipts);
+  receipts.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:(a.part??1)-(b.part??1));
+  if(receipts.some((item,i)=>item.id===receipts[i-1]?.id && (item.part??1)===(receipts[i-1].part??1)))
+    throw new Error('Duplicate receipt id and part');
+  render(receipts);
+}
 
 function escape(value){
   const raw=typeof value==='object'?JSON.stringify(value,null,2):String(value);
@@ -41,7 +62,8 @@ ${details?`<details><summary>Receipt details</summary><dl>${details}</dl></detai
 </article>`;
 }
 
-process.stdout.write(`<!doctype html>
+function render(receipts){
+  process.stdout.write(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Autonomous briefing</title>
@@ -61,3 +83,4 @@ dd{white-space:pre-wrap;margin:0 0 .75rem}
 <p>${receipts.length} ${receipts.length===1?'receipt':'receipts'} in this cycle.</p>
 ${receipts.map(card).join('\n')}
 </main></body></html>\n`);
+}
