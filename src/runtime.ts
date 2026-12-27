@@ -263,6 +263,30 @@ export interface Manifest { profile: string; entry_kind?: 'profile'|'agent'; var
   /** The snapshot this bundle was built from (absolute path and digest), which its launches pass on to their children. */
   snapshot?: {path: string; digest: string} }
 export interface WorkspaceMetadata {source:string;overlay?:string;trust:'none'|'personal'|'trusted'|'untrusted'|'declined';repository?:string;common?:string;sha256?:string}
+/** Resolve the checkout again at dispatch, even when its workspace came from a saved manifest. */
+export function workspaceGit(root:string):{common:string;approvalRoot?:string}|undefined {
+  const marker=path.join(root,'.git');
+  const stat=fs.lstatSync(marker,{throwIfNoEntry:false});
+  if(!stat)return;
+  // Native realpath expands Windows short names so every checkout shares one identity.
+  if(stat.isDirectory())return {common:fs.realpathSync.native(marker)};
+  if(!stat.isFile())throw new Error(`Unsupported Git directory entry: ${marker}`);
+  const match=/^gitdir: (.+)\r?\n?$/.exec(fs.readFileSync(marker,'utf8'));
+  if(!match)throw new Error(`Invalid Git directory file: ${marker}`);
+  const git=fs.realpathSync.native(path.resolve(root,match[1]!));
+  const invalid=()=>new Error(`Unregistered Git worktree: ${root}`);
+  // Submodules and --separate-git-dir have no worktree registration to establish their root.
+  if(!fs.existsSync(path.join(git,'commondir'))){
+    if(path.basename(git).toLowerCase()==='.git')throw invalid();
+    if(!fs.statSync(path.join(git,'HEAD'),{throwIfNoEntry:false})?.isFile())throw new Error(`Invalid Git directory: ${git}`);
+    return {common:git,approvalRoot:fs.realpathSync.native(root)};
+  }
+  // Git registers each linked checkout under the common directory and points back to its .git file.
+  const resolveLink=(name:string)=>fs.realpathSync.native(path.resolve(git,fs.readFileSync(path.join(git,name),'utf8').trimEnd()));
+  const common=resolveLink('commondir');
+  if(path.dirname(git)!==path.join(common,'worktrees')||resolveLink('gitdir')!==fs.realpathSync.native(marker))throw invalid();
+  return {common};
+}
 export function trustFile(workspace:WorkspaceMetadata,home=os.homedir()):string {
   return path.join(home,'.local/state/agent-farm/workspace-trust',hash(workspace.common!),workspace.sha256!+'.json');
 }
@@ -272,12 +296,14 @@ export function assertWorkspaceTrust(workspace:WorkspaceMetadata|undefined,home=
   const fail=()=>new Error(`Untrusted repository workspace ${file}; run agent-farm workspace trust --directory ${JSON.stringify(workspace.repository)} before using it`);
   if(workspace.trust!=='trusted'||!workspace.common||!workspace.sha256||!workspace.repository)throw fail();
   try{
-    if(fs.lstatSync(file).isSymbolicLink())throw fail();
+    const git=workspaceGit(workspace.repository);
+    if(git?.common!==workspace.common||fs.lstatSync(file).isSymbolicLink())throw fail();
     const relative=path.relative(workspace.repository,fs.realpathSync(file));
     if(relative==='..'||relative.startsWith('..'+path.sep)||path.isAbsolute(relative))throw fail();
     if(hash(fs.readFileSync(file))!==workspace.sha256)throw fail();
     const record=JSON.parse(fs.readFileSync(trustFile(workspace,home),'utf8'));
-    if(record.version!==1||record.common!==workspace.common||record.sha256!==workspace.sha256)throw fail();
+    if(![1,2].includes(record.version)||record.common!==workspace.common||record.sha256!==workspace.sha256)throw fail();
+    if(git.approvalRoot&&(record.version!==2||record.repository!==git.approvalRoot))throw fail();
   }catch{throw fail();}
 }
 export interface ArgumentDefinition { values?: string[]; type?: 'string' | 'path'; default?: string; description?: string }

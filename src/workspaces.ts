@@ -1,6 +1,6 @@
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
-import {hash,assertWorkspaceTrust,trustFile,validateTelemetry,mergeTelemetry,type TelemetrySettings,type WorkspaceMetadata} from './runtime.js';
+import {hash,assertWorkspaceTrust,workspaceGit,trustFile,validateTelemetry,mergeTelemetry,type TelemetrySettings,type WorkspaceMetadata} from './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {parseDocument} from 'yaml';
@@ -8,29 +8,14 @@ import {configurationName} from './config.js';
 import {connections} from './connections.js';
 import type {Connection} from './runtime.js';
 
-export interface Repository { root:string; common:string }
+export interface Repository { root:string; common:string; approvalRoot?:string }
 export interface WorkspaceData {name?:string; instructions:string; connections:Record<string,Connection>;telemetry?:TelemetrySettings}
 export function repository(directory:string):Repository|undefined {
   let root=fs.realpathSync(directory);
   if(!fs.statSync(root).isDirectory())throw new Error(`Launch directory is not a directory: ${directory}`);
   for(;;){
-    const marker=path.join(root,'.git');
-    let stat:fs.Stats|undefined;
-    try{stat=fs.lstatSync(marker);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
-    if(stat){
-      let git=marker;
-      if(stat.isFile()){
-        const match=/^gitdir: (.+)\r?\n?$/.exec(fs.readFileSync(marker,'utf8'));
-        if(!match)throw new Error(`Invalid Git directory file: ${marker}`);
-        git=path.resolve(root,match[1]!);
-      }else if(!stat.isDirectory())throw new Error(`Unsupported Git directory entry: ${marker}`);
-      git=fs.realpathSync(git);
-      if(!fs.statSync(git).isDirectory())throw new Error(`Invalid Git directory: ${git}`);
-      const commonFile=path.join(git,'commondir');
-      // The native realpath expands Windows short names, so every worktree of a repository shares one identity.
-      const common=fs.realpathSync.native(fs.existsSync(commonFile)?path.resolve(git,fs.readFileSync(commonFile,'utf8').trim()):git);
-      return {root,common};
-    }
+    const git=workspaceGit(root);
+    if(git)return {root,...git};
     const parent=path.dirname(root);if(parent===root)return;root=parent;
   }
 }
@@ -202,9 +187,11 @@ export async function trustWorkspace(directory:string,options:{home?:string;yes?
   const approved=await (options.confirm?options.confirm(summary):confirmApproval(summary,!!options.yes));
   if(!approved)return false;
   const current=candidate(directory,options.home);
-  if(!current||current.repo.common!==item.repo.common||current.file!==item.file||current.content!==item.content)throw new Error(`Workspace changed during approval: ${item.file}; run agent-farm workspace trust again`);
-  const record={version:1,common:item.repo.common,sha256:item.metadata.sha256};
-  saveJson(trustFile(item.metadata,options.home),record);
+  if(!current||current.repo.common!==item.repo.common||current.repo.approvalRoot!==item.repo.approvalRoot||current.file!==item.file||current.content!==item.content)throw new Error(`Workspace changed during approval: ${item.file}; run agent-farm workspace trust again`);
+  const scope=item.repo.approvalRoot?{version:2,repository:item.repo.approvalRoot}:{version:1};
+  const record={...scope,common:item.repo.common,sha256:item.metadata.sha256};
+  // Reapproving from a linked worktree preserves the main checkout's recorded root.
+  if(current.metadata.trust!=='trusted')saveJson(trustFile(item.metadata,options.home),record);
   saveJson(lastFile(item.repo.common,options.home),{...record,content:item.content});
   return true;
 }
