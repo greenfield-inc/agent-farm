@@ -293,6 +293,20 @@ test('access is checked when the body has arrived',async()=>{
  assert.equal((await db.query('SELECT 1 FROM sessions')).rowCount,1);
 });
 
+test('setup makes a role that can do what the service does, and no more',async()=>{
+ await db.query('CREATE DATABASE smaller_dev');const at=name=>{const url=new URL(env.DATABASE_URL);url.pathname='/smaller_dev';if(name)url.username=name;return url.href;},run=(...args)=>execute(process.execPath,[here('../dist/history/src/admin.js'),...args],{env:{...env,DATABASE_URL:at()}});
+ const name='shop-history@example';await run('setup',name);const key=(await run('add-organization','Acme Shop')).stdout.trim();await run('add-admin',key,...maya.map(String));
+ const small=new pg.Pool({connectionString:at(encodeURIComponent(name)),max:4});
+ try{
+  await serve({db:small,sendingDb:small,searchDb:small});const mine=await as(maya),session=`organizations/${key}/sessions/pay`;await send(mine,session);await send(mine,session);
+  assert.equal((await search(mine,'charged twice',{},key)).results.length,1);
+  for(const [method,route,body] of [['GET','me'],['GET',session],['GET',`organizations/${key}/sessions`],['GET',`${session}/conversations/lead/messages`],['PUT',`${session}/files`,Buffer.from('new')],['DELETE',session],['PUT',session,facts({again:true})],['POST','sign-out']])assert.equal((await mine(method,route,body,method==='PUT'&&route.endsWith('files')?{'file-name':'a'}:undefined)).status,200,`${method} ${route}`);
+  for(const text of ['INSERT INTO members SELECT key, id, true FROM organizations, people',`INSERT INTO organizations (name) VALUES ('x')`,'UPDATE accounts SET person = person','UPDATE people SET id = id','DELETE FROM people','DROP TABLE messages','CREATE ROLE other'])await assert.rejects(small.query(text),/permission denied|must be owner/,text);
+ }finally{await small.end();await serve();}
+ // Nothing is left of a setup that fails.
+ await assert.rejects(run('setup'),/already exists/);
+});
+
 test('a database that is slow or silent gets an answer of 503, and what waited gives its place back',async()=>{
  const mine=await as(maya);await send(mine);const log=console.error;console.error=()=>{};
  // A database that takes connections and says nothing.

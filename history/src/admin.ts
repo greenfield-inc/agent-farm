@@ -1,9 +1,11 @@
 import fs from 'node:fs';
+import pg from 'pg';
+import {inTransaction} from '../../registry/src/common.js';
 import {database} from '../../registry/src/database.js';
 import {record} from './access.js';
 
 /** The operator's command: it needs the database address, which only the operator and the service have. */
-const usage='Use: admin.js setup | list | add-organization NAME | rename-organization KEY NAME | add-member KEY GITHUB-ID LOGIN | add-admin KEY GITHUB-ID LOGIN | remove-member KEY GITHUB-ID | end-sign-ins GITHUB-ID';
+const usage='Use: admin.js setup [SERVICE-ROLE] | list | add-organization NAME | rename-organization KEY NAME | add-member KEY GITHUB-ID LOGIN | add-admin KEY GITHUB-ID LOGIN | remove-member KEY GITHUB-ID | end-sign-ins GITHUB-ID';
 const [command,...args]=process.argv.slice(2),db=database();
 const githubId=(value:string|undefined)=>{if(!/^[1-9]\d{0,17}$/.test(value??''))throw new Error(usage);return value;};
 const displayName=(value:string|undefined)=>{if(!value?.trim())throw new Error('An organization needs a name');return value.trim();};
@@ -11,7 +13,18 @@ const personOf=async(id:string|undefined):Promise<string|undefined>=>(await db.q
 /** The log line goes to standard error, so that what a command prints can be used by a script. */
 const done=(event:string,ids:Record<string,unknown>)=>{console.error(record(event,ids));return 'Done.';};
 async function run():Promise<string>{
- if(command==='setup'&&!args.length)await db.query(fs.readFileSync(new URL('../../../schema.sql',import.meta.url),'utf8'));
+ if(command==='setup'&&args.length<2)await inTransaction(db,async client=>{
+  await client.query(fs.readFileSync(new URL('../../../schema.sql',import.meta.url),'utf8'));
+  if(args[0]===undefined)return;
+  const role=pg.escapeIdentifier(args[0]);
+  // A role that signs in through the host's own accounts exists already.
+  if(!(await client.query('SELECT 1 FROM pg_roles WHERE rolname = $1',[args[0]])).rowCount)await client.query(`CREATE ROLE ${role} LOGIN`);
+  // What the service does, and no more: it can't add members, make organizations or change tables.
+  await client.query(`GRANT USAGE ON SCHEMA public TO ${role};
+   GRANT SELECT ON people, accounts, organizations, members TO ${role};
+   GRANT UPDATE (login, name) ON people TO ${role};
+   GRANT SELECT, INSERT, UPDATE, DELETE ON sign_ins, sessions, deleted_sessions, conversations, messages, files, records TO ${role}`);
+ });
  else if(command==='list'&&!args.length){
   const {rows:organizations}=await db.query('SELECT key, name FROM organizations ORDER BY name, key');
   const {rows:people}=await db.query(`SELECT p.id, a.id AS github_id, p.login, p.name,
