@@ -325,6 +325,11 @@ test('a moved resume whose snapshot is gone everywhere names the current directo
 
 test('repairing a damaged folder from several launches at once never moves a repaired copy away',async t=>{
  const f=fixture(t),{Worker}=await import('node:worker_threads'),workers=8;
+ // Race the waiters to reclaim a lock whose owner has exited.
+ const snapshot=createSnapshot(f.root,f.target);
+ const owner=spawnSync(process.execPath,['-e',''],{env:f.env});
+ assert.equal(owner.status,0);
+ fs.mkdirSync(path.join(path.dirname(snapshot.path),'.repairing-'+snapshot.digest,owner.pid+'-'+randomUUID()),{recursive:true});
  // Each worker repairs the folder at the same moment, then keeps opening the copy it was given until every worker is done.
  const source=`const {workerData:d,parentPort}=require('node:worker_threads');import(d.module).then(({createSnapshot,openSnapshot})=>{
   const gate=new Int32Array(d.gate);Atomics.add(gate,0,1);Atomics.notify(gate,0);while(Atomics.load(gate,0)<d.workers);
@@ -340,7 +345,7 @@ test('repairing a damaged folder from several launches at once never moves a rep
  assert.deepEqual(fs.readdirSync(path.join(f.target,'.agent-farm/snapshots')).filter(n=>n.startsWith('.')),[],'no staging, replaced or lock folders left');
 });
 
-test('concurrent fresh launches over a damaged folder never crash with a raw ENOENT or ENOTEMPTY (review notes)',async t=>{
+test('concurrent fresh launches repair a damaged snapshot',async t=>{
  const f=fixture(t),{spawn}=await import('node:child_process');
  // About 300 skill files widen the race window enough to show a lost rename (review round 3).
  const bulk=path.join(f.base,'plugin-1/skills/bulk');fs.mkdirSync(bulk,{recursive:true});fs.writeFileSync(path.join(bulk,'SKILL.md'),'---\nname: bulk\ndescription: Bulk.\n---\nBulk.\n');

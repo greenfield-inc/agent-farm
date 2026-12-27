@@ -693,7 +693,7 @@ function mcpFixture(t,harness) {
 }
 const userCodexConfig='model = "gpt"\n[mcp_servers.mine]\ncommand = "mine-cmd"\n[mcp_servers.mine.env]\nTOKEN = "USER-MCP-SECRET"\n[mcp_servers."orchestra_svc"]\ncommand = "user-svc"\n[profiles.x]\nmodel = "y"\n';
 
-test('Claude launches stay strict by default and print nothing about MCP',t=>{
+test('Default Claude launches tell the person and agent which MCP servers strict mode excluded',t=>{
  const f=mcpFixture(t,'claude');
  fs.writeFileSync(path.join(f.home,'.claude.json'),JSON.stringify({mcpServers:{mine:{command:'x',env:{TOKEN:'USER-MCP-SECRET'}}},projects:{[f.target]:{mcpServers:{local_one:{command:'y'}}}}}));
  fs.writeFileSync(path.join(f.target,'.mcp.json'),JSON.stringify({mcpServers:{project_one:{command:'z'}}}));
@@ -701,9 +701,17 @@ test('Claude launches stay strict by default and print nothing about MCP',t=>{
  // Regression: strict is the default by design; loading the user's servers is opt-in.
  // The argv main launches with before the opt-in existed.
  assert.deepEqual(launch.argv.slice(0,9),['claude','--dangerously-skip-permissions','--model','test','--plugin-dir',path.join(launch.bundle,'main'),'--mcp-config',path.join(launch.bundle,'main','mcp.json'),'--strict-mcp-config']);
- assert.deepEqual(launch.mcp,{mode:'strict',user_servers:['mine','local_one','project_one'],overridden:[]});
+ const hint=launch.mcp.hint;
+ assert.match(hint,/3 of your MCP servers \(mine, local_one, \+1\).*--inherit-mcp/);
+ assert.ok(launch.argv[launch.argv.indexOf('--append-system-prompt')+1].includes(hint));
+ assert.doesNotMatch(launch.argv[launch.argv.indexOf('--append-system-prompt')+1],/project_one/);
+ assert.equal(JSON.parse(f.invoke(['--explain']).stdout).mcp.hint,hint);
  assert.equal(launch.env.AGENT_FARM_MCP,undefined);
- const ran=f.invoke(['--exec']);assert.equal(ran.status,7);assert.equal(ran.stderr.includes('MCP'),false);
+ const ran=f.invoke(['--exec']);assert.equal(ran.status,7);assert.deepEqual(ran.stderr.split(/\r?\n/).filter(line=>line.includes('MCP')),[hint]);
+ assert.doesNotMatch(ran.stderr,/USER-MCP-SECRET/);
+ assert.doesNotMatch(f.invoke(['--exec','--strict-mcp']).stderr,/--inherit-mcp/);
+ f.settings({mcp:'strict'});
+ assert.doesNotMatch(f.invoke(['--exec']).stderr,/--inherit-mcp/);
  assert.ok(JSON.parse(fs.readFileSync(f.record,'utf8')).args.includes('--strict-mcp-config'));
 });
 
@@ -761,6 +769,8 @@ test('a Codex provider config carries the user mcp_servers over only on inherit,
   f.settings({provider,...(mcp?{mcp}:{})});
   const launch=JSON.parse(f.invoke(['--print-launch']).stdout);homes[mcp]=launch.env.CODEX_HOME;
   const data=parseToml(fs.readFileSync(path.join(launch.env.CODEX_HOME,'config.toml'),'utf8'));
+  if(!mcp)assert.match(launch.mcp.hint,/1 of your MCP servers \(mine\).*--inherit-mcp/);
+  else assert.equal(launch.mcp.hint,undefined);
   assert.equal(data.model_provider,'cliproxy');assert.equal(data.profiles,undefined);assert.equal(data.model,undefined);
   // Codex merges same-named tables, so the user's orchestra_svc is left out and the profile's connection stands alone.
   if(mcp==='inherit')assert.deepEqual(data.mcp_servers,{mine:{command:'mine-cmd',env:{TOKEN:'USER-MCP-SECRET'}}});
@@ -775,6 +785,8 @@ test('a Codex provider config carries the user mcp_servers over only on inherit,
 test('inherit skips a user Codex server holding a multi-line string and names it',t=>{
  const f=mcpFixture(t,'codex');
  fs.writeFileSync(path.join(f.home,'.codex/config.toml'),'developer_instructions = """\nExample:\n[mcp_servers.example]\ncommand = "demo"\n"""\n[mcp_servers.multi]\ncommand = "x"\nnote = \'\'\'\n[not.a.header]\n\'\'\'\n[mcp_servers.plain]\ncommand = "y"\n');
+ f.settings({provider});
+ assert.match(JSON.parse(f.invoke(['--explain']).stdout).mcp.hint,/1 of your MCP servers \(plain\)/);
  f.settings({provider,mcp:'inherit'});
  const result=f.invoke(['--print-launch']);assert.equal(result.status,0,result.stderr);
  const launch=JSON.parse(result.stdout);

@@ -71,6 +71,22 @@ test('J7: --print-launch asks the native harness and prints the login command on
  assert.ok(printed.argv.some(a=>a.startsWith('mcp_servers.orchestra_signed=')));
  assert.equal(r.stderr.trim(),`agent-farm: remote is not signed in for codex, so this session starts without it; sign in with: agent-farm mcp login remote --directory ${f.project} (for a connection set in an agent definition rather than the workspace, use codex's own MCP login instead)`);
 });
+test('doctor identifies project bridges and direct workspace duplicates without printing credentials',t=>{
+ const f=setup(t);
+ fs.mkdirSync(path.join(f.project,'.codex'));
+ fs.writeFileSync(path.join(f.project,'.codex/config.toml'),'[mcp_servers.bridge]\ncommand="pnpm"\nargs=["dlx","mcp-remote","https://MCP.example.invalid/mcp/team?token=PRIVATE","--header","Bearer ${TOKEN}"]\n');
+ fs.writeFileSync(path.join(f.project,'.mcp.json'),JSON.stringify({mcpServers:{
+  'https://hidden.example/?token=PRIVATE':{url:'https://signed.example/mcp/'},
+  orchestra_signed:{url:'https://signed.example/mcp/'},unrelated:{url:'https://signed.example/mcp2'},broken:{args:42}
+ }}));
+ const result=spawnSync(process.execPath,[cli,'doctor'],{cwd:f.project,encoding:'utf8',env:f.env});
+ assert.equal(result.status,0,result.stderr);
+ assert.match(result.stdout,/\.codex\/config.toml.*bridge.*duplicates workspace connection remote.*agent-farm mcp login remote .*--harness codex/);
+ assert.match(result.stdout,/bridge.*literally.*bearer_token_env_var/);
+ assert.match(result.stdout,/\.mcp.json.*orchestra_signed.*duplicates workspace connection signed.*--harness claude/);
+ assert.doesNotMatch(result.stdout,/unrelated|PRIVATE|TOKEN/);
+});
+
 test('J8: doctor lists each missing sign-in with its login command, then none once signed in',t=>{
  const f=setup(t);writeHarness(f.bin,'codex',fakeCodex);
  fs.writeFileSync(path.join(f.home,'.codex/.credentials.json'),JSON.stringify({token:'TOKEN_VALUE_NEVER_PRINTED'}));
