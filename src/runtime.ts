@@ -692,6 +692,48 @@ function managedLink(destination: string, source?: string): string | null | unde
     }
   }
 }
+/** A Windows hard link survives logout or replacement of the native file. Remember only the
+ *  file identity we linked, so we can retire that link without deleting an unrelated file. */
+function linkCodexAuth(original: string, runtime: string): void {
+  const source=path.join(original,'auth.json'),destination=path.join(runtime,'auth.json');
+  const marker=path.join(runtime,'.agent-farm-auth-link');
+  const identity=(stat:fs.BigIntStats)=>`${stat.dev}:${stat.ino}`;
+  const stat={bigint:true,throwIfNoEntry:false} as const;
+  for (let attempt=0;attempt<4;attempt++) {
+    const current=fs.lstatSync(destination,stat);
+    if (current?.isSymbolicLink()) {
+      if (path.resolve(runtime,fs.readlinkSync(destination))!==source) throw conflict(destination);
+      return;
+    }
+    const native=fs.statSync(source,stat);
+    if (!current || (native && identity(current)===identity(native))) {
+      if (!native) return;
+      link(source,destination);
+      const linked=fs.lstatSync(destination,stat);
+      if (linked?.isSymbolicLink()) return;
+      if (!linked || identity(linked)!==identity(native)) continue;
+      if (readText(marker)!==identity(linked)) {
+        const temporary=marker+'.'+randomUUID();
+        fs.writeFileSync(temporary,identity(linked),{mode:0o600,flag:'wx'});
+        fs.renameSync(temporary,marker);
+      }
+      return;
+    }
+    if (!current.isFile() || readText(marker)!==identity(current)) {
+      if (settling(attempt)) continue;
+      throw conflict(destination);
+    }
+    // A sibling may have refreshed the path since lstat. Delete only the file we identified.
+    const retired=destination+'.'+randomUUID();
+    try { fs.renameSync(destination,retired); } catch (e) { if (missing(e)) continue; throw e; }
+    if (identity(fs.lstatSync(retired,{bigint:true}))!==identity(current)) {
+      try { fs.linkSync(retired,destination); }
+      catch { throw new Error(`Codex credentials changed during launch. Check ${destination} and the preserved file ${retired} before retrying.`); }
+    }
+    fs.unlinkSync(retired);
+  }
+  throw conflict(destination);
+}
 /** `inherit`: the MCP server names this launch registers, when it also loads the user's own servers (McpMode). */
 export function codexHome(bundle: string, route: string, env: NodeJS.ProcessEnv, home = os.homedir(), provider?: Provider, inherit?: string[]): string {
   const manifest: Manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
@@ -705,7 +747,8 @@ export function codexHome(bundle: string, route: string, env: NodeJS.ProcessEnv,
   const runtime = path.join(home,'.cache/agent-farm/native-proof',hash(canonical(identity)).slice(0,24));
   fs.mkdirSync(runtime,{recursive:true,mode:0o700});
   codexConfig(original,runtime,provider,inherit);
-  for (const item of ['auth.json','.credentials.json','AGENTS.md','AGENTS.override.md','rules','plugins','mcp-oauth-locks']) link(path.join(original,item),path.join(runtime,item));
+  linkCodexAuth(original,runtime);
+  for (const item of ['.credentials.json','AGENTS.md','AGENTS.override.md','rules','plugins','mcp-oauth-locks']) link(path.join(original,item),path.join(runtime,item));
   const skills = path.join(runtime,'skills'); fs.mkdirSync(skills,{recursive:true});
   const selected = path.join(bundle,route,'skills');
   const names = fs.existsSync(selected) ? fs.readdirSync(selected) : [];
@@ -1130,16 +1173,24 @@ export function resolveLaunchFor(bundle: string, route: string, options: LaunchO
   });
   return {manifest,agent,route,bundle,directory,launch,env,envOverrides,provider,telemetry,access,telemetryConnection,instructions,nativeChildren,unavailable,mcp};
 }
-/** Claude Code reads --append-system-prompt only when a conversation starts: on --resume it keeps the instructions the
+function promptFile(home: string | undefined, folder: string, content: string, extension: string, write: boolean): string {
+  const file=path.join(home ?? os.homedir(),'.cache/agent-farm',folder,hash(content).slice(0,24)+extension);
+  if (write && !fs.existsSync(file)) {
+    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
+    const temporary=file+'.'+randomUUID();
+    fs.writeFileSync(temporary,content,{mode:0o600,flag:'wx'});
+    fs.renameSync(temporary,file);
+  }
+  return file;
+}
+/** Claude Code reads the appended prompt only when a conversation starts: on --resume it keeps the instructions the
  *  conversation began with (checked on Claude Code 2.1.335). A SessionStart hook's additionalContext does reach a resumed
  *  conversation, so a Claude resume also passes this hook in --settings. It runs on every SessionStart of the process
  *  (resume, then any clear or compact), so the instructions survive those too. The hook prints a file written here,
  *  named by its content, so the instructions never pass through a command line. */
 export function resumeContextFile(ref: string, instructions: string, home?: string, write = true): string {
   const content=JSON.stringify({hookSpecificOutput:{hookEventName:'SessionStart',additionalContext:resumeContext(ref,instructions)}});
-  const file=path.join(home ?? os.homedir(),'.cache/agent-farm/resume-context',hash(content).slice(0,24)+'.json');
-  if (write && !fs.existsSync(file)) { fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700}); fs.writeFileSync(file+'.'+process.pid,content,{mode:0o600}); fs.renameSync(file+'.'+process.pid,file); }
-  return file;
+  return promptFile(home,'resume-context',content,'.json',write);
 }
 /** Replaced with the time each time the hook runs. Claude Code (2.1.335) drops an additionalContext that matches one
  *  already in the conversation, so without it a switch back to a profile used before (A, B, A) would keep B's. */
@@ -1181,7 +1232,7 @@ export function claudePrintMode(nativeArgs: string[] = []): boolean {
 function claudeServers(resolved: ResolvedLaunch): Record<string,unknown> {
   return {...Object.fromEntries(Object.entries(resolved.agent.connections).map(([k,v])=>[connectionName(k),claudeConnection(v)])),...(resolved.access?{[telemetryServerName]:claudeConnection(resolved.telemetryConnection)}:{})};
 }
-function claudeAgents(resolved: ResolvedLaunch): Record<string,unknown> {
+function claudeAgents(resolved: ResolvedLaunch): Record<string,{prompt:string}> {
   // Native Claude children share the parent's servers, so they get the same note about any left out.
   const note=unavailableNote(resolved.unavailable.map(u=>u.connection),'claude');
   return Object.fromEntries(resolved.nativeChildren.map(({alias})=>{
@@ -1189,15 +1240,11 @@ function claudeAgents(resolved: ResolvedLaunch): Record<string,unknown> {
     return [alias,note ? {...child,prompt:[child.prompt,note].join('\n\n')} : child];
   }));
 }
-/** Above this length an inline agy prompt risks exceeding Windows CreateProcessW's 32 KiB command-line limit. */
-const agyInlinePromptLimit=16_000;
+/** Leave space for quoting, wrappers and native options under CreateProcessW's 32,767 character limit. */
+const inlinePromptLimit=16_000;
 function prepareAgyPrompt(prompt: string,home: string,prepare: boolean): string {
-  if(prompt.length<=agyInlinePromptLimit)return prompt;
-  const file=path.join(home,'.cache/agent-farm/agy',hash(prompt).slice(0,24)+'.md');
-  if(prepare){
-    fs.mkdirSync(path.dirname(file),{recursive:true,mode:0o700});
-    if(!fs.existsSync(file)){fs.writeFileSync(file+'.'+process.pid,prompt,{mode:0o600});fs.renameSync(file+'.'+process.pid,file);}
-  }
+  if(prompt.length<=inlinePromptLimit)return prompt;
+  const file=promptFile(home,'agy',prompt,'.md',prepare);
   return `Read and follow all instructions in ${file} before acting.`;
 }
 /** The launch-specific OpenCode config and its isolated global root. Explaining computes paths without writing. */
@@ -1264,9 +1311,26 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     // The bundled mcp.json lists every connection; pass the servers inline when this launch changes them.
     if(resolved.access || resolved.unavailable.length)argv[argv.indexOf('--mcp-config')+1]=JSON.stringify({mcpServers:claudeServers(resolved)});
     const native=claudeAgents(resolved);
-    if (Object.keys(native).length) argv.push('--agents',JSON.stringify(native));
+    // Native agents repeat workspace instructions. Only print mode accepts --agents as a file.
+    // Keep --explain inline so it can show the instructions without preparing any files.
+    let agents=resolved.nativeChildren.length ? JSON.stringify(native) : '';
+    const large=options.prepare!==false && agents.length+instructions.length>inlinePromptLimit;
+    if (agents) {
+      if (large && agents.length>inlinePromptLimit) {
+        if (defaultHeadless || claudePrintMode(nativeArgs)) agents=promptFile(options.home,'claude',agents,'.json',true);
+        else {
+          for (const child of Object.values(native)) {
+            const file=promptFile(options.home,'claude',child.prompt,'.md',true);
+            child.prompt=`Read and follow all instructions in ${file} before acting.`;
+          }
+          agents=JSON.stringify(native);
+        }
+      }
+      argv.push('--agents',agents);
+    }
     if (launch.model.reasoning) argv.push('--effort',launch.model.reasoning);
-    if (instructions) argv.push('--append-system-prompt',instructions);
+    if (large) argv.push('--append-system-prompt-file',promptFile(options.home,'claude',instructions,'.md',true));
+    else if (instructions) argv.push('--append-system-prompt',instructions);
     if (defaultHeadless) argv.push('--print','--output-format','json');
     if (options.resume) {
       argv.push('--resume',options.resume);
@@ -1421,8 +1485,8 @@ export function checkDisk(directory: string) {
   if (free<2_000_000_000n) console.error(`Warning: less than 2 GB free. ${message}`);
 }
 
-/** Only an explicit signed-out response can stop a launch. Never echo credential output. */
-export function harnessSignIn(harness: Harness, env: NodeJS.ProcessEnv, directory: string): string | undefined {
+/** Probe the prepared home on launch and the native home for doctor. Never echo credential output. */
+export function harnessSignIn(harness: Harness, env: NodeJS.ProcessEnv, directory: string, runtimeHome?: string): string | undefined {
   if (env.AGENT_FARM_SIGNIN_CHECK==='off' || (harness!=='claude' && harness!=='codex')) return;
   const codex=harness==='codex';
   const keys=codex ? ['OPENAI_API_KEY','CODEX_API_KEY','OPENAI_BASE_URL','CODEX_ACCESS_TOKEN']
@@ -1430,7 +1494,7 @@ export function harnessSignIn(harness: Harness, env: NodeJS.ProcessEnv, director
   if (keys.some(key=>env[key])) return;
   try {
     if (codex) {
-      const home=nativeCodexHome(env);
+      const home=runtimeHome ?? nativeCodexHome(env);
       for (const file of [...projectCodexConfigs(directory),path.join(home,'config.toml')]) {
         const {lines,values}=tomlSkeleton(readText(file));
         const setting=lines.find(line=>/^model_provider\s*=/.test(line));
@@ -1451,8 +1515,10 @@ export function harnessSignIn(harness: Harness, env: NodeJS.ProcessEnv, director
     const result=spawnSync(file!,args,{cwd:directory,env,encoding:'utf8',timeout:4000,windowsHide:true,stdio:['ignore','pipe','pipe']});
     if (result.error || result.status===null) return 'status unknown';
     if (codex) {
-      if (/^not logged in\.?$/im.test([result.stdout,result.stderr].join('\n').trim())) return 'signed out';
-      if (result.status===0 && /logged in/i.test(result.stdout+result.stderr)) return 'signed in';
+      const output=[result.stdout,result.stderr].join('\n').trim();
+      if (/^not logged in\.?$/im.test(output)) return 'signed out';
+      if (result.status!==0 && /^error checking login status:/im.test(output)) return 'cannot read credentials';
+      if (result.status===0 && /^(?:logged in|API key configured)\b/im.test(output)) return 'signed in';
     } else {
       const status=JSON.parse(result.stdout);
       if (status.loggedIn===true) return 'signed in';
@@ -1646,8 +1712,12 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const record=session.record ?? (values.resume ? readLaunchRecord(values.resume) : undefined);
   const context=record ? {entry_kind:record.entry_kind ?? manifest.entry_kind,...(record.parent_launch_id && record.parent_ref ? {parent:{launch_id:record.parent_launch_id,ref:record.parent_ref}} : {}),...(record.link ? {link:record.link} : {})} : launchContext(manifest,route,started);
   const launch=launchCommand(bundle,route,{...requested,nativeArgs,message:values.message,prepare:!values.explain,configRoot,resume:session.resume,sessionId:session.sessionId,launchId,cli:start.cli,context,mcp});
-  if (preflight && !nativeArgs.length && !launch.provider && harnessSignIn(selected.harness,launch.env,launch.cwd)==='signed out')
-    throw new Error(`${selected.harness} is signed out. Run ${loginCommand(selected.harness)} and retry.`);
+  if (preflight && !nativeArgs.length && !launch.provider) {
+    const status=harnessSignIn(selected.harness,launch.env,launch.cwd,launch.env.CODEX_HOME);
+    if (selected.harness==='codex' && (status==='signed out' || status==='cannot read credentials'))
+      throw new Error(`Codex ${status==='signed out' ? 'is signed out' : status} for this launch. Run codex login in your usual terminal and retry. If you use the OS keyring, run codex login with CODEX_HOME set to ${launch.env.CODEX_HOME}.`);
+    if (status==='signed out') throw new Error(`${selected.harness} is signed out. Run ${loginCommand(selected.harness)} and retry.`);
+  }
   if (session.record && !values.explain) {
     if (session.record.harness==='codex') session.record.codex_home=launch.env.CODEX_HOME;
     writeLaunchRecord(session.record);

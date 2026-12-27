@@ -65,11 +65,24 @@ Before starting a harness, Agent Farm checks the volume containing the target
 directory. It warns below 2 GB and refuses below 500 MB. Both messages show
 the available bytes. Free space or choose another volume with `--directory`.
 
-For Claude and Codex, `agent-farm doctor` and launches check sign-in with
-`claude auth status --json` or `codex login status`. An explicit signed-out
-response stops the launch and shows the login command. An inconclusive check
-allows the launch. Agent Farm skips the probe for recognized API credentials,
-custom providers and launches with native arguments.
+Agent Farm checks sign-in with `claude auth status --json` or `codex login status`.
+For Codex, `agent-farm doctor` checks the native home. A launch checks the
+profile's runtime `CODEX_HOME`, where Codex will look for credentials.
+Agent Farm links the native `auth.json` into that home. On Windows without
+file symlink privileges, it uses a hard link and records the file identity
+so the next launch can refresh the link after a new login or remove it after logout.
+If a link from an older version already points to stale credentials, Agent Farm
+cannot verify who owns the file. For a conflict on the runtime `auth.json`,
+move the indicated file to a private location and retry.
+
+If the harness reports that you are signed out or Codex cannot read credentials,
+the launch stops and shows the login command. Run `codex login` in your usual
+terminal for file storage. The OS keyring can keep a separate login for each
+home. In that case, set `CODEX_HOME` to the directory in the error for one
+`codex login` command. Retry the original launch.
+
+An inconclusive check allows the launch. Agent Farm skips the probe for
+recognized API credentials, custom providers and launches with native arguments.
 
 `--build`, `--explain`, `--print-launch` and `--print-acp` skip these checks.
 Set `AGENT_FARM_SIGNIN_CHECK=off` to skip harness probes and launch-time MCP checks.

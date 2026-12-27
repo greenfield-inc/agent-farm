@@ -785,9 +785,16 @@ source: docs/agent/plans/invoice-pdf/handoff/WP-01.md
 ```
 
 `headless` is `true` for `--exec` and every `--print-launch`, and `false`
-otherwise, including `--print-acp`. Claude receives the block through `--append-system-prompt`; Codex
-receives it through `developer_instructions`; `agy` receives it in its prompt;
-OpenCode receives it in the generated primary agent's prompt (see
+otherwise, including `--print-acp`. Claude Code receives the block through
+`--append-system-prompt`. When instructions and native agent definitions together
+exceed 16,000 characters, Agent Farm passes the full prompt through
+`--append-system-prompt-file` to stay within the Windows command line limit.
+Large native agent definitions also use a file in print mode. In interactive
+mode, each affected agent gets instructions to read its own prompt file first.
+These files live under `~/.cache/agent-farm/claude/`. `--explain` shows the text inline.
+
+Codex receives the block through `developer_instructions`, `agy` in its prompt,
+and OpenCode in the generated primary agent's prompt (see
 [Supported harnesses](#supported-harnesses)). A Claude resume also gets it from a
 `SessionStart` hook (see [Resuming a session](#resuming-a-session)). It is present whether or not a
 message is supplied. Arguments are context only: there is no templating or
@@ -961,8 +968,7 @@ has no saved conversation, so a switch never prints a new ID for an empty
 conversation; the old ID still resumes as before. The harness and
 no-conversation errors end with `Start a new session instead: agent-farm run REF`.
 
-Claude Code reads `--append-system-prompt` only when a conversation starts; on
-`--resume` it keeps the instructions the conversation began with. So every
+Claude Code keeps the original system prompt on `--resume`. Every
 Claude `--resume` (with or without `--switch-profile` or `--reload`) also passes
 `--settings` with a `SessionStart` hook that gives Claude this launch's
 instructions as `additionalContext`, headed `AGENT FARM PROFILE INSTRUCTIONS
