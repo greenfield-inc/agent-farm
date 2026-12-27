@@ -17,12 +17,13 @@ function fixture(t){
   const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'farm-export-')));
   t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
   const directory=path.join(base,'store'),projectDirectory=path.join(base,'project'),bundle=path.join(base,'bundle');
-  for(const dir of [directory,projectDirectory,bundle])fs.mkdirSync(dir);
+  const project=path.join(projectDirectory,'.git');
+  for(const dir of [directory,projectDirectory,project,bundle])fs.mkdirSync(dir);
   const manifest={slug:'test',documents:['index.html'],published:{kind:'grain',id:'existing-artifact',url:'private'}};
   const manifestFile=path.join(bundle,'bundle.json');fs.writeFileSync(manifestFile,JSON.stringify(manifest));
   function session(attributes={},state='finished'){
     const id=randomUUID(),dir=path.join(directory,id);fs.mkdirSync(dir);
-    const metadata={id,state,startTimeUnixNano:'1700000000000000000',attributes:{'agent_farm.project.directory':projectDirectory,'agent_farm.capture_content':false,...attributes}};
+    const metadata={id,state,startTimeUnixNano:'1700000000000000000',attributes:{'agent_farm.project.directory':project,'agent_farm.capture_content':false,...attributes}};
     fs.writeFileSync(path.join(dir,'session.json'),JSON.stringify(metadata));
     fs.writeFileSync(path.join(dir,'traces.jsonl'),'{"resourceSpans":[]}\n');
     fs.writeFileSync(path.join(dir,'logs.jsonl'),logs(['user_prompt','api_request','hook_execution_start','tool_result']));
@@ -64,6 +65,31 @@ test('running snapshots refresh using recorded roots, and completion is enforced
   assert.ok(kinds(path.join(f.bundle,'evidence/telemetry',s.id,'logs.jsonl')).includes('subagent_completed'));
 });
 
+test('refresh preserves the prior export when a descendant disappears from the store',t=>{
+  const f=fixture(t),root=f.session(),child=f.session({'agent_farm.parent.session.id':root.id});
+  exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[root.id]});
+  const before=f.read(),status=path.join(f.bundle,'evidence/telemetry/export-status.json'),original=fs.readFileSync(status);
+  fs.rmSync(child.dir,{recursive:true});
+  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,maxBytes:1024}),/fresh bundle/);
+  assert.deepEqual(f.read(),before);
+  assert.deepEqual(fs.readFileSync(status),original);
+  assert.deepEqual(kinds(path.join(f.bundle,'evidence/telemetry',child.id,'logs.jsonl')),['user_prompt','api_request','tool_result']);
+});
+
+test('a refresh needs room for the session header and the 256-byte status reservation',t=>{
+  const f=fixture(t),s=f.session();
+  exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]});
+  const before=f.read(),dir=path.join(f.bundle,'evidence/telemetry',s.id);
+  const header=fs.statSync(path.join(dir,'session.json')).size;
+  assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,maxBytes:header+255}),/--max-bytes/);
+  assert.deepEqual(f.read(),before);
+  const result=exportTelemetry(f.options,{bundle:f.bundle,maxBytes:header+256});
+  assert.equal(result.session_bytes,header);
+  assert.equal(result.truncated,true);
+  assert.equal(result.events_over_budget,3);
+  assert.equal(result.metrics_left_out_bytes,23);
+});
+
 test('content export requires explicit consent, and rejects invalid roots and unsafe paths',t=>{
   const f=fixture(t),s=f.session({'agent_farm.capture_content':true});
   assert.throws(()=>exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]}),/include-content/);
@@ -94,6 +120,58 @@ test('CLI exports explicit sessions and rejects machine-wide exports',t=>{
   const byLaunch=spawnSync(process.execPath,['dist/cli.js','telemetry','export','--bundle',f.bundle,'--launch','cli-launch','--require-finished','--project',f.options.projectDirectory,'--directory',f.options.directory],{encoding:'utf8'});
   assert.equal(byLaunch.status,0,byLaunch.stderr);assert.ok(JSON.parse(byLaunch.stdout).exported_session_ids.includes(launched.id));
   assert.notEqual(spawnSync(process.execPath,[...args,'--scope','machine'],{encoding:'utf8'}).status,0);
+});
+
+test('CLI limits session files and status together, and refreshes without carrying over the cap',t=>{
+  const f=fixture(t),s=f.session(),target=path.join(f.bundle,'evidence/telemetry');
+  const source=path.join(s.dir,'logs.jsonl');
+  fs.writeFileSync(source,logs(['codex.tool_result'],[{key:'output',value:{stringValue:'界'.repeat(800)}}])+logs(['codex.tool_decision']));
+  const run=(...args)=>spawnSync(process.execPath,['dist/cli.js','telemetry','export','--bundle',f.bundle,'--session',s.id,
+    '--project',f.options.projectDirectory,'--directory',f.options.directory,'--config-root',path.join(f.base,'config'),...args],{encoding:'utf8'});
+  const statusFile=path.join(target,'export-status.json'),dir=path.join(target,s.id);
+  const limited=run('--max-bytes','2048');
+  assert.equal(limited.status,0,limited.stderr);
+  const status=JSON.parse(fs.readFileSync(statusFile));
+  assert.equal(status.max_bytes,2048);
+  assert.equal(status.complete,true);
+  assert.equal(status.truncated,true);
+  assert.equal(status.events_over_budget,1);
+  assert.deepEqual(kinds(path.join(dir,'logs.jsonl')),['codex.tool_decision']);
+  const size=fs.readdirSync(dir).reduce((n,name)=>n+fs.statSync(path.join(dir,name)).size,0);
+  assert.equal(status.session_bytes,size);
+  assert.ok(size+fs.statSync(statusFile).size<=2048);
+  assert.equal(f.read().telemetry.truncated,true);
+  const normal=run();
+  assert.equal(normal.status,0,normal.stderr);
+  assert.equal(JSON.parse(fs.readFileSync(statusFile)).truncated,false);
+  assert.equal(JSON.parse(normal.stdout).max_bytes,209715200);
+  assert.deepEqual(fs.readFileSync(path.join(dir,'logs.jsonl')),fs.readFileSync(source));
+});
+
+test('CLI rejects invalid or insufficient byte budgets before writing evidence',t=>{
+  const f=fixture(t),s=f.session();
+  for(const args of [['0'],['1.5'],['2e3'],['209715201'],['2048','--max-bytes','4096'],['1']]){
+    const result=spawnSync(process.execPath,['dist/cli.js','telemetry','export','--bundle',f.bundle,'--session',s.id,
+      '--project',f.options.projectDirectory,'--directory',f.options.directory,'--config-root',path.join(f.base,'config'),'--max-bytes',...args],{encoding:'utf8'});
+    assert.notEqual(result.status,0);
+    assert.match(result.stderr,/--max-bytes/);
+  }
+  assert.deepEqual(f.read(),f.manifest);
+  assert.equal(fs.existsSync(path.join(f.bundle,'evidence')),false);
+});
+
+test('a log batch above the reader limit leaves the next complete batch readable',t=>{
+  const f=fixture(t),s=f.session(),source=path.join(s.dir,'logs.jsonl');
+  fs.writeFileSync(source,'{"padding":"');
+  const chunk=Buffer.alloc(1024*1024,'a');
+  for(let i=0;i<65;i++)fs.appendFileSync(source,chunk);
+  fs.appendFileSync(source,'","resourceLogs":[]}\n'+logs(['codex.tool_result']));
+  exportTelemetry(f.options,{bundle:f.bundle,sessionIds:[s.id]});
+  const target=path.join(f.bundle,'evidence/telemetry');
+  const status=JSON.parse(fs.readFileSync(path.join(target,'export-status.json')));
+  assert.equal(status.oversized_log_batches,1);
+  assert.equal(status.truncated,true);
+  assert.deepEqual(kinds(path.join(target,s.id,'logs.jsonl')),['codex.tool_result']);
 });
 
 test('one rule for every harness: Claude and Codex keep the same kinds of event, unknown kinds are left out, long fields are cut',t=>{

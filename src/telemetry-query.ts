@@ -10,7 +10,7 @@ const object=(v:unknown):v is ObjectMap=>!!v&&typeof v==='object'&&!Array.isArra
 export const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const maxSessions=5000,maxSignalBytes=32*1024*1024,maxRows=10000;
 /** Below Grain's content limits (50 MiB per file, 250 MiB per revision), so an exported bundle publishes as is. */
-export const exportLimits={file:48*1024*1024,total:200*1024*1024};
+export const exportLimits={file:48*1024*1024,total:200*1024*1024,status:256};
 /** The one rule for what an export keeps: log events that record what happened, by native name, for every harness.
  *  Anything else (timing traces, hook and startup housekeeping, credential lookups, kinds a harness adds later) is
  *  counted as left out, never silently kept. */
@@ -43,14 +43,31 @@ function shorten(record:ObjectMap):number {
   return count;
 }
 /** Complete lines of a file as it stood when this started; a final line still being written is skipped. */
-export function* lines(fd:number):Generator<string> {
-  const size=fs.fstatSync(fd).size,chunk=Buffer.alloc(1024*1024);let position=0,pending:Buffer[]=[];
+export function* lines(fd:number,onOversized?:(bytes:number)=>void):Generator<string> {
+  const size=fs.fstatSync(fd).size,chunk=Buffer.alloc(1024*1024),limit=64*1024*1024;
+  let position=0,bytes=0,pending:Buffer[]=[];
   while(position<size){
     const n=fs.readSync(fd,chunk,0,Math.min(chunk.length,size-position),position);if(!n)throw Error('Telemetry changed while exporting');
-    let start=0;
-    for(let i=0;i<n;i++)if(chunk[i]===10){pending.push(Buffer.from(chunk.subarray(start,i)));const line=Buffer.concat(pending).toString('utf8');pending=[];start=i+1;if(line.trim())yield line;}
-    if(start<n)pending.push(Buffer.from(chunk.subarray(start,n)));
-    if(pending.reduce((sum,b)=>sum+b.length,0)>64*1024*1024)throw Error('Telemetry export found an oversized record');
+    const data=chunk.subarray(0,n);
+    for(let start=0;start<n;){
+      const newline=data.indexOf(10,start),end=newline===-1?n:newline;
+      bytes+=end-start;
+      if(bytes>limit){
+        if(!onOversized)throw Error('Telemetry export found an oversized record');
+        // Discard through the newline without buffering the rest of the batch.
+        pending=[];
+        if(newline!==-1)onOversized(bytes+1);
+      }else{
+        pending.push(Buffer.from(data.subarray(start,end)));
+        if(newline!==-1){
+          const line=Buffer.concat(pending).toString('utf8');
+          pending=[];
+          if(line.trim())yield line;
+        }
+      }
+      if(newline!==-1)bytes=0;
+      start=end+1;
+    }
     position+=n;
   }
 }
@@ -190,7 +207,8 @@ export class TelemetryStore {
   }
   /** Scoped "what happened" snapshot for artifact export: session.json, the event log filtered by `exportedEvents`,
    *  and metrics. Never exposed as an MCP query. */
-  exportSnapshot(roots:string[],includeContent=false,requireFinished=false){
+  exportSnapshot(roots:string[],includeContent=false,requireFinished=false,maxBytes=exportLimits.total){
+    if(!Number.isSafeInteger(maxBytes)||maxBytes<1||maxBytes>exportLimits.total)throw Error('--max-bytes must be an integer from 1 to '+exportLimits.total);
     if(!roots.length||roots.length>100)throw Error('Export requires 1–100 explicit session IDs');
     const selected=new Set(roots.map(id=>this.sessionId(id)));
     for(const id of selected)this.read(id);
@@ -199,7 +217,8 @@ export class TelemetryStore {
     const scan=this.sessions({});if(scan.partial||scan.warnings.length)throw Error('Cannot safely enumerate descendants: '+scan.warnings.join(' '));
     let changed=true;while(changed){changed=false;for(const s of scan.sessions)if(s.parent_session_id&&selected.has(s.parent_session_id)&&!selected.has(s.id)){selected.add(s.id);changed=true;}}
     if(selected.size>500)throw Error('Export exceeds 500 sessions');
-    let remaining=exportLimits.total;
+    // Reserve the compact status record before allocating session shares.
+    let remaining=maxBytes-exportLimits.status;
     const unknownKinds=new Set<string>();
     const sessions=[...selected].map(id=>{
       const metadata=this.read(id);
@@ -209,7 +228,7 @@ export class TelemetryStore {
       if(requireFinished&&metadata.state!=='finished')throw Error('Session '+id+' has not finished. Retry after exit or omit --require-finished for an incomplete snapshot.');
       const data=Buffer.from(JSON.stringify(metadata,null,2)+'\n');
       remaining-=data.length;
-      if(remaining<0||data.length>exportLimits.file)throw Error('Session metadata exceeds export byte limits');
+      if(remaining<0||data.length>exportLimits.file)throw Error('Session metadata exceeds export byte limits. Increase --max-bytes or select fewer sessions.');
       return {id,finished:metadata.state==='finished',data};
     });
     return sessions.map(({id,finished,data},index)=>{
@@ -217,8 +236,8 @@ export class TelemetryStore {
       let budget=Math.floor(remaining/(sessions.length-index));
       const files:Record<string,Buffer>={'session.json':data};
       const left_out:Record<string,number>=Object.create(null),kept:Record<string,number>={};
-      let shortened=0,traces_bytes=0,delta_events=0,over_budget=0,metrics_bytes=0;
-      const signal=(name:string,each:(line:string,append:(row:string)=>boolean)=>void)=>{
+      let shortened=0,traces_bytes=0,delta_events=0,over_budget=0,metrics_bytes=0,oversized_logs=0;
+      const signal=(name:'logs.jsonl'|'metrics.jsonl',each:(line:string,append:(row:string)=>boolean)=>void)=>{
         let fd:number;try{fd=this.open(id,name);}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e;}
         try{
           const out:string[]=[];
@@ -230,7 +249,11 @@ export class TelemetryStore {
             available-=bytes;budget-=bytes;remaining-=bytes;
             return true;
           };
-          for(const line of lines(fd))each(line,append);
+          const oversized=(bytes:number)=>{
+            if(name==='logs.jsonl')oversized_logs++;
+            else metrics_bytes+=bytes;
+          };
+          for(const line of lines(fd,oversized))each(line,append);
           files[name]=Buffer.from(out.join(''));
         }finally{fs.closeSync(fd);}
       };
@@ -264,7 +287,7 @@ export class TelemetryStore {
       });
       signal('metrics.jsonl',(line,append)=>{if(!append(line))metrics_bytes+=Buffer.byteLength(line)+1;});
       return {id,finished,files,events:{kept,left_out},shortened_fields:shortened,traces_left_out_bytes:traces_bytes,
-        delta_events_left_out:delta_events,events_over_budget:over_budget,metrics_left_out_bytes:metrics_bytes};
+        delta_events_left_out:delta_events,events_over_budget:over_budget,oversized_log_batches:oversized_logs,metrics_left_out_bytes:metrics_bytes};
     });
   }
   private async rows(id:string,signal:'traces'|'logs',byteLimit=maxSignalBytes,rowLimit=maxRows){
