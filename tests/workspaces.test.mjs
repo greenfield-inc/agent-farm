@@ -38,7 +38,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace,noWorkspace} from '../dist/workspaces.js';
 import {build} from '../dist/compiler.js';
-import {command,resolveTelemetry} from '../dist/runtime.js';
+import {assertWorkspaceTrust,command,resolveTelemetry,trustFile} from '../dist/runtime.js';
 import {loginCommand} from '../dist/mcp-auth.js';
 import {loadWorkspace,unloadWorkspace} from '../dist/user-workspaces.js';
 test('workspace agent access merges nested policy and applies entry profile to process children',async t=>{
@@ -110,11 +110,16 @@ test('interactive refusal continues with no workspace and approval shows command
  const approved=await resolveInteractiveWorkspace(f.root,{directory:f.repo},async()=>true);assert.equal(approved.metadata.trust,'trusted');
  assert.equal(resolveWorkspace(f.root,{directory:f.repo}).connections.local.command,'node');
 });
-test('approval covers linked worktrees, reports changes, and revocation blocks all versions',async t=>{
+test('version 1 approval covers registered worktrees, reports changes, and revocation blocks all versions',async t=>{
  const f=project(t);await trustWorkspace(f.repo,{confirm:async()=>true});
+ const {common,sha256}=showWorkspace(f.root,{directory:f.repo}).metadata;
+ fs.writeFileSync(trustFile({common,sha256},f.home),JSON.stringify({version:1,common,sha256}));
  execFileSync('git',['-C',f.repo,'add','.']);execFileSync('git',['-C',f.repo,'-c','user.name=Test','-c','user.email=test@example.com','commit','-qm','workspace']);
  const linked=path.join(f.base,'linked');execFileSync('git',['-C',f.repo,'-c','core.autocrlf=false','worktree','add','-qb','linked',linked]);
  assert.equal(resolveWorkspace(f.root,{directory:linked}).metadata.trust,'trusted');
+ f.put('copy/.agent-farm/workspace.yaml',shared);
+ f.put('copy/.git',fs.readFileSync(path.join(linked,'.git')));
+ assert.throws(()=>resolveWorkspace(f.root,{directory:path.join(f.base,'copy')}),/Unregistered Git worktree/);
  const a=f.run(['run','main','--explain']),b=f.run(['run','main','--explain'],linked);assert.equal(a.status,0,a.stderr);assert.equal(b.status,0,b.stderr);
  const identity=r=>JSON.parse(r.stdout).argv[JSON.parse(r.stdout).argv.indexOf('--append-system-prompt')+1].split('Bundled children')[0];assert.equal(identity(a),identity(b));
  f.put('repo/.agent-farm/workspace.yaml',shared.replace('SHARED_VALUE_HIDDEN','NEW_VALUE_HIDDEN'));
@@ -122,6 +127,32 @@ test('approval covers linked worktrees, reports changes, and revocation blocks a
  let summary;await trustWorkspace(f.repo,{confirm:async text=>{summary=text;return true;}});
  assert.match(summary,/connections.local.env.ACCOUNT/);assert.doesNotMatch(summary,/SHARED_VALUE_HIDDEN|NEW_VALUE_HIDDEN/);
  untrustWorkspace(linked);assert.throws(()=>resolveWorkspace(f.root,{directory:f.repo}),/Untrusted/);assert.throws(()=>resolveWorkspace(f.root,{directory:linked}),/Untrusted/);
+});
+test('a direct pointer to the main Git directory cannot reuse workspace approval',async t=>{
+ const f=project(t);await trustWorkspace(f.repo,{confirm:async()=>true});
+ const metadata=resolveWorkspace(f.root,{directory:f.repo}).metadata;
+ f.put('other/.agent-farm/workspace.yaml',shared);
+ f.put('other/.git','gitdir: ../repo/.git\n');
+ assert.throws(()=>resolveWorkspace(f.root,{directory:path.join(f.base,'other')}),/Unregistered Git worktree/);
+ // A saved launch must also recheck the checkout when its Git directory changes.
+ fs.renameSync(path.join(f.repo,'.git'),path.join(f.base,'moved'));
+ assert.throws(()=>assertWorkspaceTrust(metadata),/Untrusted/);
+});
+test('a separate Git directory requires approval for its own checkout',async t=>{
+ const f=project(t),root=path.join(f.base,'separate');
+ execFileSync('git',['init','-q','--separate-git-dir',path.join(f.base,'git-data'),root]);
+ f.put('separate/.agent-farm/workspace.yaml',shared);
+ const linked=path.join(f.base,'linked');
+ execFileSync('git',['-C',root,'-c','user.name=Test','-c','user.email=test@example.com','commit','--allow-empty','-qm','initial']);
+ execFileSync('git',['-C',root,'worktree','add','-qb','linked',linked]);
+ f.put('linked/.agent-farm/workspace.yaml',shared);
+ await trustWorkspace(root,{confirm:async()=>true});
+ assert.equal(resolveWorkspace(f.root,{directory:linked}).metadata.trust,'trusted');
+ await trustWorkspace(linked,{confirm:async()=>true});
+ assert.equal(resolveWorkspace(f.root,{directory:root}).metadata.trust,'trusted');
+ f.put('other/.agent-farm/workspace.yaml',shared);
+ f.put('other/.git',fs.readFileSync(path.join(root,'.git')));
+ assert.throws(()=>resolveWorkspace(f.root,{directory:path.join(f.base,'other')}),/Untrusted/);
 });
 test('overlay merge preserves shared env, unions inherited names, appends instructions and reports field sources',async t=>{
  const f=project(t);await trustWorkspace(f.repo,{confirm:async()=>true});f.put('config/workspace.yaml','instructions: Wrong fallback');

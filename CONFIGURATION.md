@@ -1668,8 +1668,8 @@ An untrusted repository file blocks noninteractive use; it does not select the
 fallback. An orchestrator can run `agent-farm run PROFILE --directory /other/repo`
 to use that project's workspace automatically.
 
-Discovery walks up to the nearest `.git` directory or linked-worktree `.git`
-file. A bare repository has no working-tree workspace; absent an enclosing
+Discovery walks up to the nearest `.git` directory or file.
+A bare repository has no working-tree workspace. Without an enclosing
 working tree, it uses the fallback. Malformed Git directory entries fail with an
 error. Symlinked workspace files and workspace paths resolving outside the
 repository are refused.
@@ -1718,14 +1718,24 @@ previous version was approved, it shows that version and changed field paths.
 `--yes` still prints the summary. Approval is stored under
 `~/.local/state/agent-farm/workspace-trust/`, keyed by the real Git common directory
 and SHA-256 of the workspace bytes. Identical files in linked worktrees share
-approval. Changed content needs approval; `untrust` revokes all approved versions
-for that repository. Personal overlays and the user fallback are user-owned.
+approval. Agent Farm checks that a linked worktree's `.git` file points to a
+registration under the common directory's `worktrees/` folder and that the
+registration points back to that file. A direct pointer to another checkout's
+`.git` directory is invalid. Changed content needs approval. `untrust` revokes
+all approved versions for that repository. Personal overlays and the user
+fallback are user-owned.
 
 Each approval is a record at
 `workspace-trust/<sha256(real common directory)>/<sha256(file bytes)>.json`
 containing `{ "version": 1, "common": "<real common directory>", "sha256": "<file hash>" }`.
 A private `last.json` beside it keeps the last approved content, which `trust`
 uses to show changes. Directories use mode 0700 and files mode 0600.
+
+For submodules and checkouts created with `git init --separate-git-dir`, Git
+stores no worktree registration for the main checkout. Run `agent-farm workspace trust`
+once in that checkout, even if you approved it under version 1. Its version 2
+record adds `repository`, the canonical checkout path. Registered worktrees can
+use that approval too.
 
 An interactive `run` asks about an untrusted file. Declining launches without any
 workspace and says so. `--exec`, `--print-launch`, `--print-acp`, `--build`, `--explain`, `inspect`,
@@ -1737,7 +1747,8 @@ anything. Its output includes literal non-secret environment settings.
 
 Process children retain their parent's resolved workspace snapshot and launch
 directory. Dispatch checks approval again and refuses a changed, missing, or
-revoked repository workspace; rebuild through `run` after approving a new version.
+revoked repository workspace. Each bundle contains its own runtime. Rebuild with
+`agent-farm run` to pick up new checks or an updated workspace.
 Overlay edits affect subsequent builds, not existing child snapshots.
 
 `inspect`, `--explain`, `--print-launch`, `--print-acp`, and bundle manifests report

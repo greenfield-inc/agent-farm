@@ -384,7 +384,8 @@ try {
   }
 } catch (error) {
   const message=error instanceof Error ? error.message : String(error),variant=!(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
-  console.error('error:',variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message);
+  const detail=variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message;
+  console.error('error:',detail.split('\n').map(visible).join('\n'));
   if (resolvingFrom) console.error(`Resolved from snapshot ${resolvingFrom}, taken ${JSON.parse(fs.readFileSync(path.join(resolvingFrom,'snapshot.json'),'utf8')).created_at}.`);
   if (launchRoot) for (const off of switchedOff(launchRoot)) console.error(off);
   process.exitCode=1;
