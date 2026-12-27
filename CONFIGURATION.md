@@ -329,7 +329,8 @@ commands run inside a launch.
 
 #### Standalone headless OpenCode jobs
 
-Run each patrol in a trusted disposable clone with read-only remote access.
+Run one Stage 1 or 2 patrol per repository. Give each job one absolute
+`--directory` pointing to a trusted disposable clone with read-only remote access.
 Give the worker only the credentials it needs. Both OpenCode flags below
 require a local run without native arguments. In Bash, set `repo` to the clone,
 `task` to the assignment and `scratch` to a private directory for this job.
@@ -340,8 +341,20 @@ agent-farm run greenfield/proof-auditor --directory "$repo" --no-workspace \
   --message "$task" > "$scratch/events.jsonl"
 ```
 
+For live QA, set `testdir` to an absolute, isolated writable directory with a
+safe test build and synthetic data. Omit `--read-only-permissions` so Node,
+npm, Playwright and dev servers can run. If no safe target exists, record
+`blocked` with a reason in `notRun`.
+
+```bash
+agent-farm run greenfield/live-qa-runner --directory "$testdir" --no-workspace \
+  --exec --isolated-db --idle-timeout 360 \
+  --message "$task" > "$scratch/qa.jsonl"
+```
+
 - `--isolated-db` gives a standalone OpenCode `--exec` job a private temporary
-  `OPENCODE_DB`. Agent Farm ignores inherited parent and snapshot variables,
+  `OPENCODE_DB`. New snapshots and launch bundles share its temporary directory.
+  Agent Farm ignores inherited parent and snapshot variables,
   reads the native provider settings and removes `PANE_*` and `AGENT_FARM_*`
   from the worker environment. It deletes the database directory when the
   child closes. Leave this flag off for linked jobs and resumes.
@@ -667,7 +680,7 @@ when it is outside those folders, its name or a folder it is in starts with a do
 Also left out are `.DS_Store`, `Thumbs.db` and `desktop.ini` files, even listed
 ones, and a listed file deleted from the folder. Writing a new snapshot names the
 files added in place on stderr; reusing one prints nothing.
-It lives at `<launch directory>/.agent-farm/snapshots/<digest>/`, reads as a
+Except with [`--isolated-db`](#standalone-headless-opencode-jobs), it lives at `<launch directory>/.agent-farm/snapshots/<digest>/`, reads as a
 config root, and is never changed once written: the same installed files give
 the same folder. It sits outside `.agent-farm/generated/`, so a Pane Session move
 copies it with the Session folder. Workspaces, overlays, connections, provider,
@@ -1745,7 +1758,7 @@ Overlay edits affect subsequent builds, not existing child snapshots.
 
 `inspect`, `--explain`, `--print-launch`, `--print-acp`, and bundle manifests report
 `workspace_source`: its `source` is `repository:<path>`, `user:<path>`, or `none`,
-with an overlay path when present and a trust state. Generated bundles stay under
+with an overlay path when present and a trust state. By default, generated bundles stay under
 `.agent-farm/generated/` in the launch directory, and [snapshots](#session-snapshots)
 under `.agent-farm/snapshots/`. Ignore both folders in Git; Agent Farm prints a
 one-time hint for each that is not ignored.

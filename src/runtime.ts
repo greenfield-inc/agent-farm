@@ -467,7 +467,7 @@ function settling(attempt: number): boolean {
   return true;
 }
 /** Takes the file fallback below even where a symlink would succeed, so a machine that holds the Windows
- *  symlink privilege — an elevated shell, or any GitHub Windows runner — can still exercise that path. */
+ *  symlink privilege (an elevated shell or a GitHub Windows runner) can still exercise that path. */
 const forcedFallback = (): boolean => process.env.AGENT_FARM_FORCE_LINK_FALLBACK==='1';
 /** Links folders as junctions, which Windows allows without Developer Mode; a file symlink needs a privilege a
  *  default install withholds, so files fall back to a hard link, which the harness still writes through.
@@ -814,7 +814,7 @@ export function referencesNote(directory: string): string {
   return `Bundled references: ${directory}. A path written as \`.references/<path>\` in your instructions or skills means ${path.join(directory,'<path>')}; read it from there, not from the repository.`;
 }
 export interface LaunchOptions { headless?: boolean; nativeArgs?: string[]; message?: string; prepare?: boolean; env?: NodeJS.ProcessEnv; home?: string; configRoot?: string; model?: string; reasoning?: string; speed?: string; args?: string[]; resume?: string; sessionId?: string;
-  isolatedDb?: boolean; readOnlyPermissions?: boolean;
+  isolatedDb?: boolean; isolatedRoot?: string; readOnlyPermissions?: boolean;
   /** The `agent-farm run` launch ID, recorded on the telemetry session so `telemetry export --launch` finds it. */
   launchId?: string;
   /** How this launch was started: its entry kind, the parent that started it and the link it used. */
@@ -1258,7 +1258,7 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
       // prepareOpencode needs the original native config path before we discard host identity.
       for(const source of [env,envOverrides])for(const key of Object.keys(source))
         if(/^(PANE_|AGENT_FARM_|OPENCODE_DB$|TRACEPARENT$)/i.test(key))delete source[key];
-      if(options.prepare!==false)envOverrides.OPENCODE_DB=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-')),'opencode.db');
+      if(options.prepare!==false)envOverrides.OPENCODE_DB=path.join(options.isolatedRoot??fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-')),'opencode.db');
     }
     argv=['opencode',...(defaultHeadless?['run','--format','json']:[]),...(patrol?[]:['--auto']),'--pure','--model',launch.model.name,'--agent','agent-farm'];
     if(options.headless && launch.model.reasoning)argv.push('--variant',launch.model.reasoning);
@@ -1485,7 +1485,7 @@ function launchContext(manifest: Manifest, route: string, checked?: LaunchContex
 }
 /** `start` is what `agent-farm run` checked about this launch (its entry kind, parent and link) and the CLI argv for
  *  launch-link command lines. A dispatched process child passes none; its parent then comes from AGENT_FARM_PARENT. */
-export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]} = {}): ChildProcess | undefined {
+export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]; isolatedRoot?: string} = {}): ChildProcess | undefined {
   const {values,tokens}=parseArgs({args,options:{
     'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
     exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
@@ -1503,7 +1503,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   if(isolatedDb && (!values.exec || dispatched || values.explain || values['print-launch']))throw new Error('--isolated-db requires standalone --exec');
   const idleMs=values['idle-timeout']===undefined ? undefined : Number(values['idle-timeout'])*1000;
   if(idleMs!==undefined && (!values.exec || !(idleMs>=1 && idleMs<=2147483647)))throw new Error('--idle-timeout requires --exec and a positive number of seconds between 0.001 and 2147483.647');
-  const requested={isolatedDb,readOnlyPermissions:values['read-only-permissions'],headless:values.exec || values['print-launch'],model:values.model,reasoning:values.reasoning,speed:values.speed,args:values.arg};
+  const requested={isolatedDb,isolatedRoot:start.isolatedRoot,readOnlyPermissions:values['read-only-permissions'],headless:values.exec || values['print-launch'],model:values.model,reasoning:values.reasoning,speed:values.speed,args:values.arg};
   const manifest: Manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
   assertWorkspaceTrust(manifest.workspace_source);
   const selected=manifest.nodes[route]; if (!selected) throw new Error('Unknown bundled child');
@@ -1540,7 +1540,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   else if (values['print-launch']) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,env:launch.envOverrides,launch:launch.launch},null,2));
   else {
     const db=isolatedDb ? launch.envOverrides.OPENCODE_DB : undefined;
-    const cleanup=()=>{if(db)fs.rmSync(path.dirname(db),{recursive:true,force:true,maxRetries:3});};
+    const cleanup=()=>{if(db && !start.isolatedRoot)fs.rmSync(path.dirname(db),{recursive:true,force:true,maxRetries:3});};
     try {
       const child=execute(launch.argv,launch.cwd,launch.env,{idleMs,wait:!!db,ignoreStdin:(dispatched || !!values.exec) && values.message!==undefined});
       if(db)child?.once('close',cleanup);

@@ -108,15 +108,21 @@ test('five standalone OpenCode jobs keep providers and share neither host identi
  writeHarness(f.bin,'opencode',`
   const fs=require('node:fs'),db=process.env.OPENCODE_DB;
   fs.writeFileSync(db,'private',{flag:'wx'});
-  console.log(JSON.stringify({db,cwd:process.cwd(),keys:Object.keys(process.env).filter(k=>/^(PANE_|AGENT_FARM_)/i.test(k)),
+  console.log(JSON.stringify({db,cwd:process.cwd(),auto:process.argv.includes('--auto'),keys:Object.keys(process.env).filter(k=>/^(PANE_|AGENT_FARM_)/i.test(k)),
     provider:JSON.parse(fs.readFileSync(process.env.OPENCODE_CONFIG)).provider}));
  `);
+ const git=(...args)=>{const result=spawnSync('git',args,{cwd:f.target,env:f.env,encoding:'utf8'});assert.equal(result.status,0,result.stderr);return result.stdout;};
+ git('init','-q');
+ const before=git('status','--porcelain');
  const jobs=await Promise.all(Array.from({length:5},async(_,i)=>{
-  const {stdout}=await promisify(execFile)(process.execPath,[cli,'run','planner','--config-root',f.root,'--directory',f.target,'--no-workspace','--exec','--isolated-db','--message','check'],
+  const {stdout}=await promisify(execFile)(process.execPath,[cli,'run','planner','--config-root',f.root,'--directory',f.target,'--no-workspace','--exec','--isolated-db',...(i===0?['--read-only-permissions']:[]),'--idle-timeout','360','--message','check'],
    {env:{...f.env,AGENT_FARM_TELEMETRY:i===0?'on':'off'},timeout:30000});
   return JSON.parse(stdout);
  }));
+ assert.equal(git('status','--porcelain'),before);
+ assert.equal(fs.existsSync(path.join(f.target,'.agent-farm')),false);
  assert.equal(new Set(jobs.map(job=>job.db)).size,5);
+ assert.deepEqual(jobs.map(job=>job.auto),[false,true,true,true,true]);
  for(const job of jobs){
   assert.equal(job.cwd,f.target);assert.deepEqual(job.keys,[]);
   assert.deepEqual(job.provider,{custom:{name:'Custom'}});
@@ -145,7 +151,7 @@ test('OpenCode patrol permissions apply to both the bundle and the effective lau
   })?.[1];
   for(const cmd of ['git fetch','git fetch origin main','git show HEAD','git status','git status --short','git cat-file blob FETCH_HEAD:src/cli.ts'])
    assert.equal(match(permission.bash,cmd),'allow',cmd);
-  for(const cmd of ['git push origin main','gh pr merge 2','printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report'])
+  for(const cmd of ['node app.js','npm start','npx playwright test','playwright test','touch file','git push origin main','gh pr merge 2','printenv SECRET','git show HEAD:API_KEY','git show --output=file','git status > out','runpane report'])
    assert.equal(match(permission.bash,cmd),'deny',cmd);
   assert.equal(match(permission.read,'README.md'),'allow');assert.equal(match(permission.read,'.env.local'),'deny');
  }

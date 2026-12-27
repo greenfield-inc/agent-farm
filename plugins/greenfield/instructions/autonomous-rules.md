@@ -11,9 +11,13 @@ You operate a proactive, always-on 24/7 fleet built on unlimited **Coral Bricks*
 
 ## Stage 1 and 2 read-only patrols
 
-For standalone OpenCode 1.19 patrols, use `agent-farm run` with an absolute `--directory` and `--exec --isolated-db --read-only-permissions --idle-timeout 360`. Keep linked and resumed launches on their original database.
+For standalone OpenCode 1.19 patrols, start one `agent-farm run` per repository with one absolute `--directory` pointing to its disposable clone and `--exec --isolated-db --read-only-permissions --idle-timeout 360`. Keep linked and resumed launches on their original database.
 
-Check the effective permissions before dispatch. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. Return `notRun` for any check that needs wider access.
+Check the effective permissions before dispatch. Command patterns alone cannot isolate a shell. Use a trusted scratch clone with read-only remote access, no unrelated credentials and no write access to the source checkout. If a fetch fails or a check needs wider access, return `status: "not_run"` with `worker`, `repo`, the assigned `path` or `finding`, and a reason in `notRun`.
+
+## Live QA
+
+Dispatch `greenfield/live-qa-runner` with `--directory <absolute-writable-test-directory> --no-workspace --exec --isolated-db --idle-timeout 360`. Use isolated test data. Omit `--read-only-permissions` because the patrol policy denies Node, npm, Playwright and dev servers. If no safe target runs, return `blocked` with the reason in `notRun`.
 
 ## 1. Depth Over Speed (4 to 6 Hour Sequential Cycles)
 - Runtime is not a bottleneck. Prefer deep, sequential, verified runs (up to 4 to 6 hours per cycle) over rushed shallow sweeps.
@@ -27,7 +31,10 @@ Check the effective permissions before dispatch. Command patterns alone cannot i
 4. **Silence is success:** Keep a persistent dedup ledger per loop under the session's `autonomous/` state folder. If nothing clears the quality bar in a cycle, log the tick and stay quiet. Never invent busywork PRs.
 
 ## 3. Receipts and briefings
-- Write one structured Markdown or JSON receipt per item. Include a stable ID, status, source URL or commit and path, evidence and next action. Keep each tool write under 12 KB (fewer than 12,000 UTF-8 bytes). Split long evidence into numbered parts before writing. Resume at the first missing part.
+- For headless runs, assign one item per stream. Return one JSON object between `===RECEIPT_JSON_START===` and `===RECEIPT_JSON_END===` on stdout. Include a stable `id` and `status`. For findings include `loop`, `source` or `repo`, `commitSha` when available, `path` or a stable `finding`, evidence and next action. Live journeys use the runner's receipt fields.
+- Lead only, in private scratch with `page` set to the page skill directory, run `node "$page/scripts/extract-autonomous-receipts.mjs" events.jsonl > receipts.json`. Keep raw logs. Verify the receipts before applying them.
+- Update each loop's ledger one writer at a time with `node "$page/scripts/update-autonomous-ledger.mjs" --ledger "$ledger" receipts.json`. For a silent cycle replace the input file with `--tick "$utc"` using the actual UTC ISO timestamp ending in Z. Include the ledger path, `nextReceipt` sequence and pending `blocked` journeys in the handoff. Reuse each journey ID on retry.
+- Keep each tool write under 12 KB (fewer than 12,000 UTF-8 bytes). Split long evidence into numbered parts before writing. Resume at the first missing part.
 - Every 4 to 6 hours or once each morning, the lead sends verified items to `copy-editor` for concise copy. Save the edited fields with the receipts.
 - Render one self-contained, phone-friendly HTML briefing locally with a small Node or Python script. Sort by stable ID and part number, escape every field as text and use a fixed template. Keep timestamps in the input. Identical receipts must produce identical bytes. Never stream the full HTML through a model tool call.
 - Post approval cards through the host's approval channel only for items that genuinely need a human yes/no (draft PRs ready to review, urgent X/Grok leads, High/Critical local security findings, or true deal/travel outliers).

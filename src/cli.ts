@@ -153,7 +153,7 @@ try {
       for(const harness of values.harness?[values.harness]:['claude','codex','opencode']) {
         const entries=globalSkills({harness});
         console.log(`${harness}: ${entries.length} global skill(s)`);
-        for(const e of entries)console.log(`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} — ${e.destination}`);
+        for(const e of entries)console.log(`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} \u2014 ${e.destination}`);
       }
       for(const w of loadedWorkspaces().filter(w=>!values.harness||w.harness===values.harness))console.log(`Workspace: ${w.workspace} (${w.harness})`);
     } else if(values.save!==undefined) {
@@ -225,7 +225,7 @@ try {
           console.log(`Provider: ${settings.provider.name}`);
           console.log(`  base_url: ${settings.provider.base_url}`);
           console.log(`  api_key_env: ${settings.provider.api_key_env}`);
-          console.log(`  key set: ${process.env[settings.provider.api_key_env] ? 'yes' : 'NO — export ' + settings.provider.api_key_env}`);
+          console.log(`  key set: ${process.env[settings.provider.api_key_env] ? 'yes' : 'NO \u2014 export ' + settings.provider.api_key_env}`);
         } else console.log('No provider configured.');
       } else console.log('No provider configured.');
     } else if (operation==='clear') {
@@ -322,14 +322,17 @@ try {
     const earlier=!values.reload&&(values.snapshot!==undefined||!!record?.snapshot||!!inherited);
     launchRoot=realRoot;
     if(!earlier)await beforeStart(realRoot,{update:!values.build&&!values.explain});
-    const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,directory)
+    // Bundle entry points compare argv with Node's resolved module path, including through temporary directory links.
+    const isolatedRoot=values['isolated-db'] ? fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'agent-farm-')) : undefined;
+    if(isolatedRoot)process.once('exit',()=>fs.rmSync(isolatedRoot,{recursive:true,force:true,maxRetries:3}));
+    const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,isolatedRoot??directory)
       : values.snapshot!==undefined ? openSnapshot(values.snapshot,directory)
       : record?.snapshot ? recordedSnapshot(record.snapshot,directory,record.directory)
       // An inherited snapshot wins over --config-root. Say so only when it differs from what that root has installed
       // (D-7): a Pane Session tab passes --config-root and a matching snapshot, and stays quiet; a check against
       // another plugin version is warned.
       : inherited ? (()=>{const opened=openSnapshot(inherited,directory);if(differsFromInstalled(opened.path,realRoot))console.error(`Resolving from ${snapshotVariable}=${inherited}, which differs from what is installed in ${realRoot} (set ${snapshotVariable}= to resolve from --config-root)`);return opened;})()
-      : takeSnapshot(realRoot,directory);
+      : takeSnapshot(realRoot,isolatedRoot??directory);
     if(earlier){await beforeStart(realRoot,{snapshot:snapshot.path});resolvingFrom=snapshot.path;}
     const root=snapshot.path,built={snapshot:{path:snapshot.path,digest:snapshot.digest}};
     // A resume whose recorded name no longer resolves (a removed profile, agent or variant) starts nothing: there is
@@ -370,7 +373,7 @@ try {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
-    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,readOnlyPermissions:values['read-only-permissions']});
+    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,outputRoot:isolatedRoot,readOnlyPermissions:values['read-only-permissions']});
     resolvingFrom=launchRoot=undefined;
     // Another variant of a pulled profile is pulled too, so this failure suggests none.
     const starting=launching;launching=undefined;refusePulled(realRoot,root,bundle);launching=starting;
@@ -383,7 +386,7 @@ try {
       } catch(error) { console.error('Warning: unable to inspect global skills:',error instanceof Error?error.message:error); }
     }
     if (values.build) console.log(bundle);
-    else run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli});
+    else run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot});
     }
   }
   }

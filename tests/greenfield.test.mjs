@@ -173,14 +173,97 @@ test('a cycle of 100 receipts renders in stable ID and part order with escaped t
 });
 
 test('live QA requires a journey from a running build with evidence and verified cleanup',()=>{
- const journey={id:'search-mobile',worker:'live-qa-runner',buildSha:'abc1234',environment:'local Android 15',
+ const journey={id:'search-mobile',status:'failed',worker:'live-qa-runner',buildSha:'abc1234',environment:'local Android 15',
   actions:['Tap search','Submit empty query'],expected:'Validation appears',observed:'Blank screen',evidence:['mobile.png'],notRun:[],cleanupVerified:true};
  const instructions=resolveProfile(root,'greenfield/live-qa-runner').nodes.main.instructions;
  for(const key of Object.keys(journey))assert.ok(instructions.includes('`'+key+'`') || key==='worker',key);
  const valid=render(journey);assert.equal(valid.status,0,valid.stderr);assert.match(valid.stdout,/mobile\.png/);
- for(const invalid of [{actions:[],observed:'Read source only'},{evidence:[]},{cleanupVerified:false},{buildSha:undefined},{worker:undefined},{status:'blocked'}]){
+ for(const status of ['pass','passed','fail'])assert.equal(render({...journey,status}).status,0);
+ for(const invalid of [{status:undefined},{status:'static'},{staticOnly:true},{buildSha:'z123456'},{buildSha:'abc123'},{buildSha:'a'.repeat(65)},{actions:[],observed:'Read source only'},{evidence:[]},{cleanupVerified:false},{buildSha:undefined},{worker:undefined},{status:'blocked'}]){
   const result=render({...journey,...invalid});assert.notEqual(result.status,0);assert.match(result.stderr,/Live QA requires/);
  }
+});
+
+const script=(name,args=[],input)=>spawnSync(process.execPath,[path.join(root,'skills/page/scripts',name+'.mjs'),...args],{input,encoding:'utf8',timeout:10000});
+const skipped={id:'search-mobile',worker:'live-qa-runner',status:'blocked',notRun:['No isolated build']};
+
+test('blocked journeys explain skipped work without claiming execution',()=>{
+ for(const status of ['blocked','not_run','notRun']){
+  const result=render({...skipped,status});
+  assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/No isolated build/);
+ }
+ const patrol=render({worker:'proof-auditor',repo:'sample',id:'proof-1',status:'not_run',notRun:['Fetch failed']});
+ assert.equal(patrol.status,0,patrol.stderr);
+ for(const patch of [{actions:['Tapped']},{cleanupVerified:true},{id:' '},{worker:'other'},{worker:undefined},{notRun:[]},{notRun:[' ']},{notRun:'missing'},{status:'pass'},{status:'failed'}])
+  assert.notEqual(render({...skipped,...patch}).status,0);
+});
+
+test('OpenCode receipts span assistant chunks and preserve Windows captures',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'captures-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const extract=(input,...args)=>script('extract-autonomous-receipts',args,input);
+ const event=(text,type='text')=>JSON.stringify({type,part:{text}});
+ const start='===RECEIPT_JSON_START===',end='===RECEIPT_JSON_END===';
+ const stream=[event(start+end,'tool_use'),event('intro ===RECEIPT_'),event('JSON_START==={"id":"caf'),event('\u00e9"}'+end)].join('\r\n');
+ const first=path.join(dir,'one'),second=path.join(dir,'two');
+ const bytes=Buffer.from('\ufeff'+stream,'utf16le');
+ fs.writeFileSync(first,bytes);
+ fs.writeFileSync(second,'\ufeff'+event(start+JSON.stringify(skipped)+end));
+ assert.deepEqual(JSON.parse(extract(stream).stdout),{id:'caf\u00e9'});
+ assert.deepEqual(JSON.parse(extract(undefined,first,second).stdout),{receipts:[{id:'caf\u00e9'},skipped]});
+ assert.deepEqual(fs.readFileSync(first),bytes);
+ for(const value of ['',start,end,end+start,start+'bad'+end,start+start+'{}'+end,start+'{}'+end+end,...['null','[]','1','"s"'].map(s=>start+s+end)]){
+  const result=extract(event(value));assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+ }
+ fs.appendFileSync(second,'\n{');
+ const result=extract(undefined,first,second);assert.notEqual(result.status,0);assert.equal(result.stdout,'');
+});
+
+test('ledger deduplicates findings across edits, resumes journeys and records silent cycles atomically',t=>{
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'ledger-'));
+ t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+ const ledger=path.join(dir,'ledger.json'),file=path.join(dir,'verified.json');
+ const run=(...args)=>script('update-autonomous-ledger',['--ledger',ledger,...args]);
+ const read=()=>fs.readFileSync(ledger,'utf8');
+ const apply=data=>{fs.writeFileSync(file,JSON.stringify(data));return run(file);};
+ const finding={id:'docs-1',repo:'sample',commitSha:'abc1234',path:'README.md',title:'Install',timestamp:'2026-01-01'};
+ const initial=apply({receipts:[finding,skipped]});
+ assert.equal(initial.status,0,initial.stderr);
+ const before=read();
+ assert.deepEqual(JSON.parse(before).blocked,[skipped]);
+ assert.equal(JSON.parse(before).nextReceipt,3);
+ assert.match(JSON.parse(before).keys[0],/^[a-f0-9]{64}$/);
+ assert.equal(apply([{...finding,id:'docs-2',title:'Setup',timestamp:'2026-01-02'},skipped]).stdout,before);
+ fs.writeFileSync(file,'\ufeff'+JSON.stringify(skipped),'utf16le');
+ assert.equal(run(file).stdout,before);
+ assert.equal(script('render-autonomous',[file]).status,0);
+ const newer={...finding,commitSha:'def4567'};
+ for(const invalid of [{id:'missing'},{...finding,commitSha:'wrong'},{...skipped,notRun:[]}]){
+  assert.notEqual(apply([newer,invalid]).status,0);assert.equal(read(),before);
+ }
+ for(const args of [[],['--tick','yesterday'],['--tick','2026-02-30T00:00:00Z'],['--tick','2026-01-01T00:00:00Z',file]]){
+  assert.notEqual(run(...args).status,0);assert.equal(read(),before);
+ }
+ const done={...skipped,status:'pass',buildSha:'abc1234',environment:'local',actions:['Tap'],expected:'Open',observed:'Opened',evidence:['screen.png'],cleanupVerified:true,notRun:[]};
+ const retry={...skipped,notRun:['Test device offline']};
+ assert.deepEqual(JSON.parse(apply(retry).stdout).blocked,[retry]);
+ assert.equal(apply([newer,done]).status,0);
+ assert.equal(apply(skipped).status,0);
+ assert.equal(run('--tick','2026-01-01T00:00:00Z').status,0);
+ const after=read();
+ assert.equal(run('--tick','2026-01-01T00:00:00.000Z').stdout,after);
+ assert.deepEqual(JSON.parse(after).silentTicks,['2026-01-01T00:00:00.000Z']);
+ assert.deepEqual(JSON.parse(after).blocked,[]);
+ assert.equal(JSON.parse(after).nextReceipt,5);
+ const next={...done,id:'second'};
+ assert.equal(apply([next,{...skipped,id:'second'},next]).status,0);
+ assert.deepEqual(JSON.parse(read()).blocked,[]);
+ const corrupted=JSON.parse(before);
+ corrupted.blocked[0].notRun=[];
+ fs.writeFileSync(ledger,JSON.stringify(corrupted));
+ assert.notEqual(apply(finding).status,0);
+ fs.writeFileSync(ledger,'{}');
+ assert.notEqual(apply(finding).status,0);assert.equal(read(),'{}');
 });
 
 test('every autonomous lead compiles with the shared rules in all seven OpenCode worker prompts',t=>{
