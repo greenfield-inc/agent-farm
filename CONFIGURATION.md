@@ -305,14 +305,19 @@ provides native OAuth through `agent-farm mcp login`; the login gets a private
 config under `~/.cache/agent-farm/mcp-login/`, the same isolated config
 environment as a launch, and never puts a token in it.
 
-OpenCode launches are strict by construction: `XDG_CONFIG_HOME` and
-`OPENCODE_CONFIG_DIR` select the empty private
-`~/.cache/agent-farm/opencode-empty-config/`, `OPENCODE_CONFIG_CONTENT` is `{}`,
-`OPENCODE_DISABLE_PROJECT_CONFIG=1`, and external Claude/`~/.agents` skill scans
-are disabled with `OPENCODE_DISABLE_EXTERNAL_SKILLS=1` and
-`OPENCODE_DISABLE_CLAUDE_CODE_SKILLS=1`. This prevents inherited user, project, or
-inline config from adding tools or agents. `--inherit-mcp` and Agent Farm
-host-provider overrides are therefore explicitly unsupported. Native child
+OpenCode loads global settings even with `OPENCODE_CONFIG` set. Agent Farm
+keeps the native `XDG_CONFIG_HOME` when the OpenCode directory is absent or
+contains only runtime files such as `service.json` and `node_modules`. Empty or
+relative roots fall back to the home config for provider and skill discovery.
+For nested launches, invalid roots or directories with user settings,
+Agent Farm points `XDG_CONFIG_HOME` at `~/.cache/agent-farm/opencode-empty-config/`
+and copies only custom providers from the native `opencode.json` into the
+launch config. Both launches and login use the private directory for
+`OPENCODE_CONFIG_DIR` and `OPENCODE_TEST_HOME` to exclude inherited settings
+and the separate `~/.opencode` scan. They set `PWD` to the target directory,
+`OPENCODE_CONFIG_CONTENT` to `{}`, and `OPENCODE_DISABLE_PROJECT_CONFIG`,
+`OPENCODE_DISABLE_EXTERNAL_SKILLS` and `OPENCODE_DISABLE_CLAUDE_CODE_SKILLS`
+to `1`. Agent Farm rejects `--inherit-mcp` and host-provider overrides. Native child
 agents and Agent Farm-managed `--resume`/`--print-acp` are also unsupported; use
 `mode: process` and native `opencode --session ID` passthrough instead. Unlike
 `agy`, OpenCode global skills are supported at `~/.config/opencode/skills` (or the

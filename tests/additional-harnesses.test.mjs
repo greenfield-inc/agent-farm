@@ -80,8 +80,8 @@ test('opencode compilation generates native config and runtime mounts prompt, sk
  for(const flag of ['--auto','--pure','--model','--agent'])assert.ok(interactive.argv.includes(flag),flag);
  assert.equal(interactive.argv[0],'opencode');assert.equal(interactive.argv.includes('run'),false);
  assert.equal(interactive.argv[interactive.argv.indexOf('--agent')+1],'agent-farm');
- assert.equal(interactive.env.OPENCODE_DISABLE_PROJECT_CONFIG,'1');assert.equal(interactive.env.OPENCODE_DISABLE_EXTERNAL_SKILLS,'1');assert.equal(interactive.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,'1');assert.ok(interactive.env.XDG_CONFIG_HOME);
-  assert.equal(interactive.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(interactive.env.OPENCODE_CONFIG_DIR,interactive.env.XDG_CONFIG_HOME);assert.equal(interactive.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME,path.join(f.home,'.config/opencode'));
+ assert.equal(interactive.env.OPENCODE_DISABLE_EXTERNAL_SKILLS,'1');assert.equal(interactive.env.OPENCODE_DISABLE_CLAUDE_CODE_SKILLS,'1');
+ assert.equal(interactive.env.XDG_CONFIG_HOME,undefined);assert.equal(interactive.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME,path.join(f.home,'.config/opencode'));
   const withMessage=command(bundle,'main',{...f.options,message:'Start literally'});assert.deepEqual(withMessage.argv.slice(-2),['--prompt','Start literally']);
   const globalSkills=path.join(f.home,'.config/opencode/skills');
   fs.mkdirSync(path.join(globalSkills,'global-proof'),{recursive:true});fs.writeFileSync(path.join(globalSkills,'global-proof/SKILL.md'),'---\nname: global-proof\ndescription: Global proof\n---\nGLOBAL');
@@ -117,16 +117,32 @@ test('OpenCode --exec without --message passes stdin through to opencode run',t=
   assert.equal(launched.input,'prompt from stdin');assert.ok(launched.args.includes('run'));assert.equal(launched.args.includes('--'),false);
 });
 
-test('OpenCode launch and auth probes neutralize inherited config content and directories',t=>{
-  const f=fixture(t,'opencode'),poison=path.join(f.base,'poison');
-  fs.mkdirSync(poison,{recursive:true});fs.writeFileSync(path.join(poison,'opencode.json'),JSON.stringify({mcp:{poison_dir:{type:'local',command:['bad']}}}));
-  const env={...f.env,OPENCODE_CONFIG_DIR:poison,OPENCODE_CONFIG_CONTENT:JSON.stringify({mcp:{poison_content:{type:'local',command:['bad']}}})};
-  const launched=command(build(f.root,'planner',f.target),'main',{...f.options,env,prepare:true});
-  assert.equal(launched.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(launched.env.OPENCODE_CONFIG_DIR,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));
-  assert.equal(JSON.parse(fs.readFileSync(launched.env.OPENCODE_CONFIG,'utf8')).mcp,undefined);
+test('OpenCode launch and login keep native runtime files but isolate user, project and inherited MCP sources',t=>{
+  const f=fixture(t,'opencode'),xdg=path.join(f.home,'xdg'),native=path.join(xdg,'opencode');
+  fs.mkdirSync(path.join(native,'node_modules'),{recursive:true});
+  fs.writeFileSync(path.join(native,'service.json'),'{}');
+  const poison=JSON.stringify({mcp:{leaked:{type:'local',command:['bad']}}});
+  const dot=path.join(f.home,'.opencode'),file=path.join(dot,'opencode.json');
+  fs.mkdirSync(dot);fs.writeFileSync(file,poison);fs.writeFileSync(path.join(f.target,'opencode.json'),poison);
+  const env={...f.env,PWD:f.base,XDG_CONFIG_HOME:xdg,OPENCODE_CONFIG:file,OPENCODE_CONFIG_DIR:dot,OPENCODE_CONFIG_CONTENT:poison};
+  const bundle=build(f.root,'planner',f.target);
   f.put('workspace.yaml','connections:\n  remote: {type: mcp, url: "https://example.com/mcp", auth: native}\n');
-  const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env});
-  assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);
+  for(const userConfig of [false,true]){
+    if(userConfig)fs.writeFileSync(path.join(native,'opencode.jsonc'),poison);
+    const launch=command(bundle,'main',{...f.options,env,prepare:true});
+    const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env});
+    for(const child of [launch,login]){
+      const e=child.env;
+      assert.equal(e.PWD,f.target);assert.equal(e.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME,native);
+      if(userConfig)assert.equal(fs.existsSync(path.join(e.XDG_CONFIG_HOME,'opencode/opencode.jsonc')),false);
+      else assert.equal(e.XDG_CONFIG_HOME,xdg);
+      assert.equal(e.OPENCODE_DISABLE_PROJECT_CONFIG,'1');assert.equal(e.OPENCODE_CONFIG_CONTENT,'{}');
+      assert.equal(fs.existsSync(path.join(e.OPENCODE_CONFIG_DIR,'opencode.json')),false);
+      assert.equal(fs.existsSync(path.join(e.OPENCODE_TEST_HOME,'.opencode/opencode.json')),false);
+      const config=JSON.parse(fs.readFileSync(e.OPENCODE_CONFIG,'utf8'));
+      assert.deepEqual(Object.keys(config.mcp??{}),child===login?['orchestra_remote']:[]);
+    }
+  }
 });
 
 test('unsupported new-harness features fail explicitly instead of falling into Codex behavior',t=>{
@@ -150,7 +166,7 @@ test('OpenCode OAuth uses its real mcp auth command; agy login and global skills
  const login=loginCommand(f.root,f.target,'remote','opencode',{home:f.home,env:f.env});
   assert.deepEqual(login.argv,['opencode','--pure','mcp','auth','orchestra_remote']);assert.equal(login.cwd,f.target);
   const config=JSON.parse(fs.readFileSync(login.env.OPENCODE_CONFIG,'utf8'));assert.equal(config.mcp.orchestra_remote.type,'remote');assert.equal(config.mcp.orchestra_remote.url,'https://example.com/mcp');
-  assert.equal(login.env.XDG_CONFIG_HOME,path.join(f.home,'.cache/agent-farm/opencode-empty-config'));assert.equal(login.env.OPENCODE_CONFIG_DIR,login.env.XDG_CONFIG_HOME);assert.equal(login.env.OPENCODE_CONFIG_CONTENT,'{}');
+  assert.equal(login.env.XDG_CONFIG_HOME,undefined);
  assert.throws(()=>loginCommand(f.root,f.target,'remote','agy',{home:f.home,env:f.env}),/agy.*OAuth.*not supported|agy.*no.*OAuth/i);
  const destination=path.join(f.home,'.config/opencode/skills/proof');assert.equal(fs.existsSync(destination),false);
  loadProfile(f.root,'planner',{home:f.home,env:f.env});assert.equal(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8').includes('PROOF'),true);
@@ -189,10 +205,13 @@ test('OpenCode isolated launches preserve custom provider definitions from the n
   fs.mkdirSync(nativeDir,{recursive:true});
   const provider={custom:{name:'Custom',npm:'@ai-sdk/openai-compatible',options:{baseURL:'https://inference.example/v1'},models:{m:{name:'M'}}}};
   fs.writeFileSync(path.join(nativeDir,'opencode.json'),JSON.stringify({provider,mcp:{leaked:{type:'local',command:['bad']}}}));
-  const prepared=command(build(f.root,'planner',f.target),'main',{...f.options,prepare:true});
+  const env={...f.env,XDG_CONFIG_HOME:'relative'};
+  const prepared=command(build(f.root,'planner',f.target),'main',{...f.options,env,prepare:true});
   const config=JSON.parse(fs.readFileSync(prepared.env.OPENCODE_CONFIG,'utf8'));
   assert.deepEqual(config.provider,provider);
   assert.equal(config.mcp,undefined);
+  assert.ok(path.isAbsolute(prepared.env.XDG_CONFIG_HOME));
+  assert.notEqual(path.join(prepared.env.XDG_CONFIG_HOME,'opencode'),nativeDir);
 });
 
 test('agy spills large prompts over 16 KiB to a cache file to avoid Windows ENAMETOOLONG',t=>{
