@@ -166,7 +166,7 @@ function finish(root:string,tree:Tree,agent:Subagent,end:{status?:'failed';code?
   const stop=agent.turn!.stop,status=stop?'stopped':end.status??(end.code!==0||!output.ok?'failed':agent.question?'question':'done'),ended=status==='failed'||status==='stopped';
   const not_sent=stop?.not_sent??(ended?agent.queue.splice(0).map(message=>message.text):[]);
   const result:Result={turn:agent.turns,status,...(agent.question?{question:agent.question}:{}),
-    ...(status==='failed'?{error:end.error??output.error??[`The harness exited with status ${end.code}.`,readText(file+'.err').replace('Reading additional input from stdin...','').trim().slice(-2000)].filter(Boolean).join('\n')}:{}),
+    ...(status==='failed'?{error:end.error??output.error??[(end.code===null?'The harness was killed.':`The harness exited with status ${end.code}.`),readText(file+'.err').replace('Reading additional input from stdin...','').trim().slice(-2000)].filter(Boolean).join('\n')}:{}),
     ...(output.text?(ended?{last_output:output.text}:{reply:output.text}):{}),
     message:output.received?'delivered':'unclear',...(not_sent.length?{not_sent}:{}),output:file};
   agent.status=stop&&agent.queue.length?'queued':status;agent.last=result;delete agent.turn;delete agent.question;
@@ -255,7 +255,8 @@ async function runTurn(root:string,id:string){
   };
   while(code===undefined){
     if(look()){await end();await exited;break;}
-    await Promise.race([exited,new Promise(resolve=>setTimeout(resolve,500))]);
+    // Unref'd, so this process doesn't outlive its turn and hold the agent's folder open on Windows.
+    await Promise.race([exited,new Promise(resolve=>{setTimeout(resolve,500).unref();})]);
   }
   if(look()||code!==0||!readOutput(agent.harness,file).ok)await end();
   locked(root,tree=>{

@@ -66,14 +66,18 @@ function fixture(t,{limit}={}){
  const raw=(...args)=>spawnSync(process.execPath,[cli,'subagents',...args,'--lead',lead,'--config-root',root],{encoding:'utf8',env});
  const call=(...args)=>{const r=raw(...args);assert.equal(r.status,0,r.stderr);return args[0]==='events'?r.stdout.trim().split('\n').map(line=>JSON.parse(line)):JSON.parse(r.stdout);};
  const state=()=>JSON.parse(fs.readFileSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'),'utf8'));
- t.after(async()=>{for(const agent of fs.existsSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'))?state().agents:[])if(['working','stopping'].includes(agent.status))raw('stop',agent.name);fs.rmSync(base,{recursive:true,force:true,maxRetries:10,retryDelay:200});});
+ const children=[];
+ t.after(async()=>{for(const agent of fs.existsSync(path.join(home,'.local/state/agent-farm/subagents',lead,'state.json'))?state().agents:[])if(['working','stopping'].includes(agent.status))raw('stop',agent.name);for(const child of children)child.kill();
+  // A turn's process ends just after its result, and until then Windows keeps the folder it runs in.
+  for(const deadline=Date.now()+15_000;;await sleep(200))try{fs.rmSync(base,{recursive:true,force:true});return;}catch(error){if(Date.now()>deadline)throw error;}
+ });
  const work=()=>fs.existsSync(path.join(base,'work.jsonl'))?fs.readFileSync(path.join(base,'work.jsonl'),'utf8').trim().split('\n').map(line=>JSON.parse(line)).filter(item=>item.message!=='plan'):[];
- return {base,work,root,target,home,env,run,raw,call,state,launched,lead};
+ return {base,children,work,root,target,home,env,run,raw,call,state,launched,lead};
 }
 /** The MCP server a launch was given, spoken to as its harness would. */
-function connect(t,f,launch){
+function connect(f,launch){
  const argv=launch.argv,server=launch.name==='claude'?argv.filter(a=>a.startsWith('{"mcpServers"')).map(a=>JSON.parse(a).mcpServers.agent_farm_subagents).find(Boolean):undefined;
- const child=spawn(server.command,server.args,{env:launch.env,stdio:['pipe','pipe','inherit']});t.after(()=>child.kill());
+ const child=spawn(server.command,server.args,{env:launch.env,stdio:['pipe','pipe','inherit']});f.children.push(child);
  let buffer='',next=0;const pending=new Map();
  child.stdout.on('data',chunk=>{buffer+=chunk;for(let end;(end=buffer.indexOf('\n'))>=0;buffer=buffer.slice(end+1)){const reply=JSON.parse(buffer.slice(0,end));pending.get(reply.id)(reply.result);}});
  const request=(method,params)=>new Promise(resolve=>{pending.set(++next,resolve);child.stdin.write(JSON.stringify({jsonrpc:'2.0',id:next,method,params})+'\n');});
@@ -99,7 +103,7 @@ test('a lead starts agents on both models, answers a question and sends work the
 });
 
 test('two messages sent at once to a working agent wait for its turn and arrive once each',async t=>{
- const f=fixture(t),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ const f=fixture(t),{ready,tool}=connect(f,f.launched().at(-1));await ready;
  await tool('start',{agent:'builder',message:'sleep 1500'});
  const send=message=>{const child=spawn(process.execPath,[cli,'subagents','send','builder-1','--message',message,'--lead',f.lead],{env:f.env,stdio:'ignore'});return once(child,'exit');};
  const codes=await Promise.all([send('left'),send('right')]);assert.deepEqual(codes.map(([code])=>code),[0,0]);
@@ -134,14 +138,14 @@ test('an unlisted agent, another harness and a stranger’s agent are refused',t
 });
 
 test('the limit holds across the tree, and nothing queued starts once the lead has closed',async t=>{
- const f=fixture(t,{limit:1}),lead=connect(t,f,f.launched().at(-1));await lead.ready;
+ const f=fixture(t,{limit:1}),lead=connect(f,f.launched().at(-1));await lead.ready;
  assert.deepEqual((await lead.request('tools/list')).tools.map(tool=>tool.name),['list','start','send','wait','stop']);
  await lead.tool('start',{agent:'builder',message:'sleep 1500'});
  assert.equal((await lead.tool('start',{agent:'reviewer',message:'queued'})).status,'queued');
  lead.child.stdin.end();await once(lead.child,'exit');
  while(f.state().agents[0].status==='working')await sleep(100);
  await sleep(500);assert.equal(f.state().agents[1].status,'queued');
- const again=connect(t,f,f.launched()[0]);await again.ready;
+ const again=connect(f,f.launched()[0]);await again.ready;
  const results=[];while(results.length<2)results.push(...(await again.tool('wait')).results);
  assert.deepEqual(results.map(r=>r.reply).sort(),['Heard: queued','Heard: sleep 1500']);
 });
@@ -175,7 +179,7 @@ test('a stop never ends an unrelated process that now has a turn’s old pid',as
 });
 
 test('a message sent while an agent is being stopped runs after the stop',async t=>{
- const f=fixture(t),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ const f=fixture(t),{ready,tool}=connect(f,f.launched().at(-1));await ready;
  await tool('start',{agent:'builder',message:'stubborn sleep 60000'});await until(()=>f.work().length,'the harness');await sleep(300);
  const first=f.launched().at(-1).pid,stop=tool('stop',{agent:'builder-1'});
  await until(()=>f.state().agents[0].status!=='working','the stop to begin');
@@ -202,7 +206,7 @@ test('an agent’s shell cannot act as its lead',async t=>{
 });
 
 test('a lead returns from wait only once it has a place among those at work',async t=>{
- const f=fixture(t,{limit:1}),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ const f=fixture(t,{limit:1}),{ready,tool}=connect(f,f.launched().at(-1));await ready;
  await tool('start',{agent:'reviewer',message:'nest'});await until(()=>f.work().some(w=>w.message.startsWith('inner')),'the nested agent');
  await tool('start',{agent:'builder',message:'outer sleep 2500'});
  for(const message of ['nest','outer'])await until(()=>f.work().some(w=>w.what==='end'&&w.message.startsWith(message)),message);
@@ -211,12 +215,12 @@ test('a lead returns from wait only once it has a place among those at work',asy
 });
 
 test('nested work waits for the top lead, and continues when it is back',async t=>{
- const f=fixture(t),top=connect(t,f,f.launched().at(-1));await top.ready;
+ const f=fixture(t),top=connect(f,f.launched().at(-1));await top.ready;
  await top.tool('start',{agent:'reviewer',message:'nest sleep 1500'});await until(()=>f.work().length,'the nested lead');
  top.child.stdin.end();await once(top.child,'exit');
  await until(()=>f.state().agents.length===2,'the nested start');await sleep(1500);
  assert.equal(f.state().agents[1].status,'queued');
- const again=connect(t,f,f.launched()[0]);await again.ready;
+ const again=connect(f,f.launched()[0]);await again.ready;
  const {results}=await again.tool('wait');assert.equal(results[0].status,'done');assert.equal(f.state().agents[1].status,'done');
 });
 
@@ -236,7 +240,7 @@ test('a harness that fails before reading the message leaves delivery unclear',t
 });
 
 test('a lead launched with --no-workspace starts agents in an untrusted checkout',async t=>{
- const f=fixture(t),{ready,tool}=connect(t,f,f.launched().at(-1));await ready;
+ const f=fixture(t),{ready,tool}=connect(f,f.launched().at(-1));await ready;
  fs.mkdirSync(path.join(f.target,'.agent-farm'),{recursive:true});fs.writeFileSync(path.join(f.target,'.agent-farm/workspace.yaml'),workspace);spawnSync('git',['init','-q'],{cwd:f.target});
  assert.equal((await tool('list')).error,undefined);assert.equal((await tool('start',{agent:'builder',message:'hi',directory:f.target})).error,undefined);
  assert.equal((await tool('wait')).results[0].reply,'Heard: hi');
