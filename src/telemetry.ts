@@ -11,7 +11,7 @@ import {nativeCommand,type Harness,type LaunchMetadata,type Manifest} from './ru
 import {telemetryProject} from './telemetry-query.js';
 import {exportTelemetry} from './telemetry-export.js';
 
-interface Descriptor {directory:string;bundle:string;route:string;harness:Harness;launch:LaunchMetadata;captureContent?:boolean;
+interface Descriptor {directory:string;bundle:string;route:string;harness:Harness;launch:LaunchMetadata;captureContent?:boolean;isolatedDb?:boolean;
   /** The `agent-farm run` launch ID. */
   launchId?:string;
   /** profile or agent, the parent's launch ID and ref (--parent or an inherited token), and the link it used. */
@@ -186,6 +186,8 @@ async function supervise(descriptor:Descriptor,argv:string[]) {
   catch {console.error('agent-farm: local telemetry unavailable; continuing session');}
   const artifactSession=process.env.AGENT_FARM_ARTIFACT_SESSION_ID??session?.id;
   if(session&&process.env.AGENT_FARM_ARTIFACT_BUNDLE&&artifactSession)env.AGENT_FARM_ARTIFACT_SESSION_ID=artifactSession;
+  // Keep the local session record without forwarding identity to a standalone worker.
+  if(descriptor.isolatedDb)for(const key of ['AGENT_FARM_SESSION_ID','AGENT_FARM_TRACEPARENT','AGENT_FARM_TELEMETRY_STORE','TRACEPARENT'])delete env[key];
   const [file,...args]=nativeCommand(argv,env);
   const child=spawn(file!,args,{cwd:JSON.parse(fs.readFileSync(path.join(descriptor.bundle,'manifest.json'),'utf8')).directory,env,stdio:'inherit'});
   const handlers=new Map<NodeJS.Signals,()=>void>();

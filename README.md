@@ -43,9 +43,11 @@ upgrading Agent Farm, rerun `agent-farm plugin install` and
 `machine-security`), to pick up new profiles. A plugin that is no longer in the
 package stays installed as it is until you run `agent-farm plugin uninstall NAME`.
 
-Launched agents run without permission prompts (Claude
+By default, agents run without permission prompts (Claude
 `--dangerously-skip-permissions`, Codex `--yolo`, `agy`
-`--dangerously-skip-permissions`, OpenCode `--auto`). Read
+`--dangerously-skip-permissions`, OpenCode `--auto`). See
+[headless OpenCode jobs](CONFIGURATION.md#standalone-headless-opencode-jobs)
+for database isolation, read-only permissions and idle timeouts. Read
 [docs/operations.md](docs/operations.md) before pointing one at a repository
 you care about.
 

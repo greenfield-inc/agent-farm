@@ -158,6 +158,31 @@ test('experimental Neon orchestrator compiles and explains cleanly',t=>{
  assert.equal(JSON.parse(result.stdout).launch.model.name,'gemini-4-neon-high');
 });
 
+const render=(input)=>spawnSync(process.execPath,[path.join(root,'skills/page/scripts/render-autonomous.mjs')],{input:JSON.stringify(input),encoding:'utf8',timeout:10000});
+
+test('a cycle of 100 receipts renders in stable ID and part order with escaped text',()=>{
+ const receipts=Array.from({length:100},(_,i)=>({id:'job-'+String(i>>1).padStart(2,'0'),part:i%2+1,title:'Check '+i,
+  status:'<img onerror="oops">',summary:"A&B \u2014 'test'",evidence:['</dd><script>'],['<key>']:'value'}));
+ const first=render({receipts}),second=render(receipts.reverse());
+ assert.equal(first.status,0,first.stderr);assert.equal(second.status,0,second.stderr);
+ assert.equal(first.stdout,second.stdout);
+ assert.equal(first.stdout.match(/<article>/g).length,100);
+ assert.ok(first.stdout.indexOf('Check 0<')<first.stdout.indexOf('Check 1<'));
+ assert.doesNotMatch(first.stdout,/\u2014|<script|<img|<key>/i);
+ for(const value of ['&lt;img onerror=&quot;oops&quot;&gt;','A&amp;B - &#39;test&#39;','&lt;script&gt;','&lt;key&gt;'])assert.ok(first.stdout.includes(value),value);
+});
+
+test('live QA requires a journey from a running build with evidence and verified cleanup',()=>{
+ const journey={id:'search-mobile',worker:'live-qa-runner',buildSha:'abc1234',environment:'local Android 15',
+  actions:['Tap search','Submit empty query'],expected:'Validation appears',observed:'Blank screen',evidence:['mobile.png'],notRun:[],cleanupVerified:true};
+ const instructions=resolveProfile(root,'greenfield/live-qa-runner').nodes.main.instructions;
+ for(const key of Object.keys(journey))assert.ok(instructions.includes('`'+key+'`') || key==='worker',key);
+ const valid=render(journey);assert.equal(valid.status,0,valid.stderr);assert.match(valid.stdout,/mobile\.png/);
+ for(const invalid of [{actions:[],observed:'Read source only'},{evidence:[]},{cleanupVerified:false},{buildSha:undefined},{worker:undefined},{status:'blocked'}]){
+  const result=render({...journey,...invalid});assert.notEqual(result.status,0);assert.match(result.stderr,/Live QA requires/);
+ }
+});
+
 test('every autonomous lead compiles with the shared rules in all seven OpenCode worker prompts',t=>{
  const target=fs.mkdtempSync(path.join(os.tmpdir(),'autonomous-'));
  t.after(()=>fs.rmSync(target,{recursive:true,force:true}));

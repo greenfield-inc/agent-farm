@@ -285,8 +285,8 @@ preparation are unsupported.
 `model.name` must use `provider/model`. It passes to `--model` and to the generated
 config. `model.reasoning` is a nonempty provider-specific variant: interactive
 launches put it in their generated agent config, and `--exec` also passes
-`--variant`. Agent Farm always uses `--auto` (auto-approve unless explicitly
-denied) and `--pure` (no external plugins).
+`--variant`. Agent Farm uses `--pure` (no external plugins) and defaults to
+`--auto` (auto-approve unless explicitly denied).
 
 An interactive launch runs `opencode … --agent agent-farm`, using `--prompt MSG`
 for `--message`. `--exec` runs `opencode run --format json …`, passing `-- MSG`
@@ -329,44 +329,34 @@ commands run inside a launch.
 
 #### Standalone headless OpenCode jobs
 
-For concurrent sweeps, give each standalone `--exec` worker its own SQLite
-file. Strip the caller's Pane identity, launch parent and snapshot **before**
-Agent Farm resolves the worker. Use a subshell so interactive sessions keep
-their database. Keep the original environment for linked or resumed launches.
-
-In Bash, set `repo` to the absolute path of a disposable clone, `scratch` to
-an absolute private scratch directory and `task` to the worker's assignment.
-Save the [read-only patrol template](plugins/greenfield/instructions/autonomous-rules.md)
-as `$scratch/patrol.json` for OpenCode 1.19. Run this once per job.
+Run each patrol in a trusted disposable clone with read-only remote access.
+Give the worker only the credentials it needs. Both OpenCode flags below
+require a local run without native arguments. In Bash, set `repo` to the clone,
+`task` to the assignment and `scratch` to a private directory for this job.
 
 ```bash
-(
-  set -eu
-  if [[ -n ${AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME:-} ]]; then
-    XDG_CONFIG_HOME=$(node -p 'require("node:path").dirname(process.env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME)')
-    export XDG_CONFIG_HOME
-  fi
-  unset "${!PANE_@}" "${!AGENT_FARM_@}"
-  job=$(mktemp -d "${scratch:?}/patrol.XXXXXXXX")
-  export OPENCODE_DB="$job/opencode.db"
-  permission=$(cat "$scratch/patrol.json")
-  export OPENCODE_PERMISSION="${permission:?}"
-  cd "${repo:?}"
-  agent-farm run greenfield/proof-auditor --directory "$repo" --no-workspace \
-    --exec --message "${task:?}" > "$job/events.jsonl"
-)
+agent-farm run greenfield/proof-auditor --directory "$repo" --no-workspace \
+  --exec --isolated-db --read-only-permissions --idle-timeout 360 \
+  --message "$task" > "$scratch/events.jsonl"
 ```
 
-The subshell restores the native provider location before clearing the
-parent's variables. The opt-in template denies every shell command outside
-the Git allowlist, including `runpane *`. To check the template alone, run
-`opencode debug config --pure` inside the subshell before `agent-farm run`
-and inspect only the permission field. For the effective worker configuration,
-replace `--exec` with `--print-launch` and run the same check with the
-returned `env` overrides and `cwd`. Agent Farm supplies fresh launch
-metadata and sets `OPENCODE_CONFIG_CONTENT` to `{}`.
-Keep the database and event log private until the job finishes, then remove
-the job directory once its receipts are saved.
+- `--isolated-db` gives a standalone OpenCode `--exec` job a private temporary
+  `OPENCODE_DB`. Agent Farm ignores inherited parent and snapshot variables,
+  reads the native provider settings and removes `PANE_*` and `AGENT_FARM_*`
+  from the worker environment. It deletes the database directory when the
+  child closes. Leave this flag off for linked jobs and resumes.
+- `--read-only-permissions` compiles an OpenCode 1.19 `permission` policy into
+  the selected agent's config. It replaces inherited `OPENCODE_PERMISSION`
+  rules, omits `--auto` and denies edits, external directories and unlisted
+  tools. It allows file reads, glob searches and selected Git commands,
+  including `git status`, `git show` and `git fetch origin main`. Fetch updates
+  local Git metadata. Shell patterns alone cannot isolate a process.
+  Use `--build` to inspect `main/opencode.json` or `--print-launch` to inspect
+  the effective `OPENCODE_CONFIG` before a run.
+- `--idle-timeout SECONDS` works with any `--exec` harness. It forwards both
+  output streams and restarts the deadline on each chunk. On silence it
+  stops the job, writes a JSON stall event to stderr and exits with code
+  124. Fractional seconds are supported. The default has no deadline.
 
 ## Profiles
 
@@ -575,7 +565,8 @@ A link names an agent or a variant set, in this plugin or another
 its own plugin (agents only, as a named link). `plugin validate` checks that every link target exists
 and that it and each of its variants resolve.
 
-**The parent check.** Every launch gets a launch ID, and its harness gets
+**The parent check.** Each launch gets an ID. Except with
+[`--isolated-db`](#standalone-headless-opencode-jobs), the harness gets
 `AGENT_FARM_PARENT=<ref>@<launch id>` in its environment, for example
 `greenfield/orchestrator:claude@3f2a…`. When `agent-farm run NAME` has a parent,
 from `--parent TOKEN` or else from an inherited `AGENT_FARM_PARENT`, NAME must
@@ -687,7 +678,7 @@ this order:
 
 1. `--snapshot PATH`.
 2. On `--resume ID`, the snapshot in the launch record.
-3. An inherited `AGENT_FARM_SNAPSHOT` (empty counts as unset). It wins over
+3. An inherited `AGENT_FARM_SNAPSHOT` (ignored when empty or with `--isolated-db`). It wins over
    `--config-root`, so when its plugins differ from those installed in the
    config root in use (a plugin added, removed, or reinstalled with any file
    changed, by its receipt's checksums, or with files added in place), or its `default_plugin` differs, the launch prints `Resolving from AGENT_FARM_SNAPSHOT=PATH,
@@ -705,7 +696,8 @@ its current `--directory` first, so it still finds the snapshot after the
 folder moved, then against the directory it recorded.
 
 Everything a launch resolves comes from its snapshot: the parent check, its own
-bundle, a process link started by name, and a resume. Its harness gets
+bundle, a process link started by name, and a resume. Unless you use
+`--isolated-db`, the harness gets
 `AGENT_FARM_SNAPSHOT` with the snapshot's absolute path (empty for a bundle
 built without one), and each launch-link line carries `--snapshot`, so children
 and grandchildren share the parent's folder rather than copying it. The trace

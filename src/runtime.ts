@@ -224,6 +224,7 @@ export function toml(value: unknown): string {
 export const harnessNames=['claude','codex','agy','opencode'] as const;
 export type Harness=typeof harnessNames[number];
 export interface Agent {
+  read_only_permissions?: boolean;
   source_file?: string; name: string; description?: string; mode?: 'native' | 'process'; harness: Harness; model: string;
   speed?: Speed; reasoning_effort?: string; instructions?: string; skills: string[];
   plugin?: string; plugin_version?: string; qualified_name?: string; skill_sources?: Record<string,string>;
@@ -241,7 +242,22 @@ export interface Agent {
 export function agyPrompt(agent: Agent,directory: string,instructions=agent.instructions??''): string {
   return [instructions,...(agent.skills.length?['Selected skill files (read these before doing the assigned work; resolve their links relative to each skill directory):',...agent.skills.map(skill=>path.join(directory,'skills',skill,'SKILL.md'))]:[])].filter(Boolean).join('\n');
 }
+// OpenCode 1.19 applies the last matching rule. Keep denials after inspection commands.
+const secretPatterns={'*.env*':'deny','*.pem':'deny','*API_KEY*':'deny','*TOKEN*':'deny','*PASSWORD*':'deny','*SECRET*':'deny'};
+const patrolPermissions={
+  '*':'deny',edit:'deny',external_directory:'deny',
+  read:{'*':'allow',...secretPatterns},glob:'allow',
+  bash:{
+    '*':'deny','git fetch':'allow','git fetch origin':'allow','git fetch origin main':'allow',
+    'git rev-parse FETCH_HEAD':'allow','git rev-parse origin/main':'allow','git cat-file blob *':'allow',
+    'git status':'allow','git status *':'allow','git show':'allow','git show *':'allow',
+    'git push*':'deny','gh pr merge*':'deny','printenv*':'deny',...secretPatterns,
+    '*--output*':'deny','*--ext-diff*':'deny','*--textconv*':'deny',
+    '*>*':'deny','*|*':'deny','*;*':'deny','*&*':'deny','*$*':'deny','*`*':'deny'
+  }
+};
 export interface OpenCodeConfig {
+  permission?:typeof patrolPermissions;
   $schema:string;model:string;default_agent:string;
   agent:Record<string,{description:string;mode:'primary';prompt:string;variant?:string}>;
   provider?:Record<string,unknown>;
@@ -252,6 +268,7 @@ export function opencodeConfig(agent: Agent,directory: string,instructions=agent
   const servers=Object.entries(agent.connections);
   return {
     $schema:'https://opencode.ai/config.json',model:agent.model,default_agent:'agent-farm',
+    ...(agent.read_only_permissions?{permission:patrolPermissions}:{}),
     agent:{'agent-farm':{description:agent.description??agent.name,mode:'primary',prompt:instructions,...(agent.reasoning_effort?{variant:agent.reasoning_effort}:{})}},
     ...(agent.skills.length?{skills:{paths:[path.join(directory,'skills')]}}:{}),
     ...(servers.length?{mcp:Object.fromEntries(servers.map(([key,value])=>[connectionName(key),opencodeConnection(value)]))}:{})
@@ -797,6 +814,7 @@ export function referencesNote(directory: string): string {
   return `Bundled references: ${directory}. A path written as \`.references/<path>\` in your instructions or skills means ${path.join(directory,'<path>')}; read it from there, not from the repository.`;
 }
 export interface LaunchOptions { headless?: boolean; nativeArgs?: string[]; message?: string; prepare?: boolean; env?: NodeJS.ProcessEnv; home?: string; configRoot?: string; model?: string; reasoning?: string; speed?: string; args?: string[]; resume?: string; sessionId?: string;
+  isolatedDb?: boolean; readOnlyPermissions?: boolean;
   /** The `agent-farm run` launch ID, recorded on the telemetry session so `telemetry export --launch` finds it. */
   launchId?: string;
   /** How this launch was started: its entry kind, the parent that started it and the link it used. */
@@ -1124,6 +1142,8 @@ function prepareAgyPrompt(prompt: string,home: string,prepare: boolean): string 
 /** The launch-specific OpenCode config and its isolated global root. Explaining computes paths without writing. */
 function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string {
   const config=opencodeConfig(resolved.agent,resolved.directory,resolved.instructions);
+  if(options.readOnlyPermissions)config.permission=patrolPermissions;
+  if(config.permission)resolved.envOverrides.OPENCODE_PERMISSION='{}';
   config.model=resolved.launch.model.name;
   const native=config.agent['agent-farm']!;
   if(resolved.launch.model.reasoning)native.variant=resolved.launch.model.reasoning;else delete native.variant;
@@ -1147,7 +1167,7 @@ function prepareOpencode(resolved: ResolvedLaunch,options: LaunchOptions):string
   return file;
 }
 /** Wraps a prepared launch the way every consumer must spawn it: provider secrets resolve in the child, then telemetry. */
-function wrapLaunch(resolved: ResolvedLaunch, argv: string[], acp?: {adapter: string}, launchId?: string, context?: LaunchContext): string[] {
+function wrapLaunch(resolved: ResolvedLaunch, argv: string[], acp?: {adapter: string}, launchId?: string, context?: LaunchContext, isolatedDb?: boolean): string[] {
   const {provider,agent,bundle,telemetry}=resolved;
   if (provider && agent.harness==='claude') {
     // Claude treats AUTH_TOKEN literally. Resolve only inside the launched child,
@@ -1158,7 +1178,7 @@ function wrapLaunch(resolved: ResolvedLaunch, argv: string[], acp?: {adapter: st
   if (telemetry.enabled) {
     // The receiver starts only when this command executes, including when a
     // consumer spawns --print-launch or --print-acp output. No ports or session IDs at build time.
-    const descriptor={directory:telemetry.directory,bundle,route:resolved.route,harness:agent.harness,launch:resolved.launch,captureContent:telemetry.capture_content===true,...(acp?{acp}:{}),...(launchId?{launchId}:{}),...(context?.entry_kind?{entryKind:context.entry_kind}:{}),...(context?.parent?{parentLaunchId:context.parent.launch_id,parentRef:context.parent.ref}:{}),...(context?.link?{link:context.link}:{})};
+    const descriptor={isolatedDb,directory:telemetry.directory,bundle,route:resolved.route,harness:agent.harness,launch:resolved.launch,captureContent:telemetry.capture_content===true,...(acp?{acp}:{}),...(launchId?{launchId}:{}),...(context?.entry_kind?{entryKind:context.entry_kind}:{}),...(context?.parent?{parentLaunchId:context.parent.launch_id,parentRef:context.parent.ref}:{}),...(context?.link?{link:context.link}:{})};
     argv=[process.execPath,path.join(bundle,'telemetry.mjs'),JSON.stringify(descriptor),'--',...argv];
   }
   return argv;
@@ -1167,6 +1187,12 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
   const resolved=resolveLaunchFor(bundle,route,options);
   const {manifest,agent,launch,directory,env,envOverrides,instructions}=resolved;
   let nativeArgs=options.nativeArgs ?? [];
+  const patrol=options.readOnlyPermissions || agent.read_only_permissions;
+  if((options.isolatedDb || patrol) && nativeArgs.length)throw new Error('--isolated-db and --read-only-permissions require a local OpenCode run without native arguments');
+  if(options.isolatedDb && (agent.harness!=='opencode' || !options.headless || options.context?.parent || route!=='main' || options.resume))
+    throw new Error('--isolated-db requires a standalone OpenCode --exec launch without a parent or resume');
+  if(options.readOnlyPermissions && (agent.harness!=='opencode' || !options.headless))
+    throw new Error('--read-only-permissions requires headless OpenCode');
   // Explicit native arguments own the mode and output format, including resume.
   const defaultHeadless=options.headless && nativeArgs.length===0;
   let argv: string[];
@@ -1228,7 +1254,13 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     argv.push(...extra);
   } else {
     prepareOpencode(resolved,options);
-    argv=['opencode',...(defaultHeadless?['run','--format','json']:[]),'--auto','--pure','--model',launch.model.name,'--agent','agent-farm'];
+    if(options.isolatedDb){
+      // prepareOpencode needs the original native config path before we discard host identity.
+      for(const source of [env,envOverrides])for(const key of Object.keys(source))
+        if(/^(PANE_|AGENT_FARM_|OPENCODE_DB$|TRACEPARENT$)/i.test(key))delete source[key];
+      if(options.prepare!==false)envOverrides.OPENCODE_DB=path.join(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-')),'opencode.db');
+    }
+    argv=['opencode',...(defaultHeadless?['run','--format','json']:[]),...(patrol?[]:['--auto']),'--pure','--model',launch.model.name,'--agent','agent-farm'];
     if(options.headless && launch.model.reasoning)argv.push('--variant',launch.model.reasoning);
     if(options.resume)argv.push('--session',options.resume);
     argv.push(...nativeArgs);
@@ -1241,7 +1273,7 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     if (options.message!==undefined) argv.push('--',options.message);
   }
   Object.assign(env,envOverrides);
-  argv=wrapLaunch(resolved,argv,undefined,options.launchId,options.context);
+  argv=wrapLaunch(resolved,argv,undefined,options.launchId,options.context,options.isolatedDb);
   return {argv,env,envOverrides,cwd:manifest.directory,launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable,mcp:resolved.mcp};
 }
 /** Launch-time MCP note for the inherit opt-in: a profile connection shadows a user server. The default prints nothing. Names only, never configuration. */
@@ -1327,21 +1359,52 @@ export function nativeCommand(argv: string[], environment: NodeJS.ProcessEnv): s
   const target=path.resolve(path.dirname(executable),script.replaceAll('\\',path.sep));
   return /\.(exe|com)$/i.test(target) ? [target,...argv.slice(1)] : [process.execPath,target,...argv.slice(1)];
 }
-/** Returns the spawned harness on Windows, which has no exec, or when `ignoreStdin` is set; otherwise POSIX never
- *  returns at all. A caller that would otherwise exit on its own must wait for that child, or it kills the harness it just started. */
-export function execute(argv: string[], cwd: string, environment: NodeJS.ProcessEnv, options: {ignoreStdin?: boolean} = {}): ChildProcess | undefined {
+/** A watched launch can include telemetry and provider wrappers. Stop the whole job on expiry. */
+function watchOutput(child:ChildProcess,idleMs:number){
+  let partial=false,stalled=false;
+  const timer=setTimeout(()=>{
+    stalled=true;
+    if(partial)process.stderr.write('\n');
+    console.error(JSON.stringify({event:'stall',idleSeconds:idleMs/1000,exitCode:124}));
+    if(!child.pid)return;
+    // A descendant can still own a pipe after its wrapper exits.
+    const disconnect=()=>{child.stdout!.destroy();child.stderr!.destroy();};
+    if(process.platform==='win32'){
+      if(child.exitCode===null && child.signalCode===null){
+        const result=spawnSync(path.join(process.env.SystemRoot!,'System32','taskkill.exe'),['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore',timeout:2000});
+        if(result.status!==0)child.kill();
+      }
+      disconnect();
+    }else{
+      const group=-child.pid;
+      const stop=(signal:NodeJS.Signals)=>{try{process.kill(group,signal);}catch(error){if((error as NodeJS.ErrnoException).code!=='ESRCH')throw error;}};
+      stop('SIGTERM');
+      setTimeout(()=>{stop('SIGKILL');disconnect();},1000).unref();
+    }
+  },idleMs);
+  const reset=()=>{if(!stalled)timer.refresh();};
+  child.stdout!.on('data',reset).pipe(process.stdout,{end:false});
+  child.stderr!.on('data',(chunk:Buffer)=>{partial=chunk.at(-1)!==10;reset();}).pipe(process.stderr,{end:false});
+  child.once('close',()=>{
+    clearTimeout(timer);
+    if(stalled)process.exitCode=124;
+  });
+}
+/** POSIX replaces this process unless stdin, supervision or cleanup requires a child. */
+export function execute(argv: string[], cwd: string, environment: NodeJS.ProcessEnv, options: {ignoreStdin?: boolean; idleMs?:number; wait?:boolean} = {}): ChildProcess | undefined {
   const env=Object.fromEntries(Object.entries(environment).filter((pair): pair is [string,string]=>pair[1]!==undefined));
   const [executable,...args]=nativeCommand(argv,env);
   if (!path.isAbsolute(executable!)) throw new Error(`Missing native harness: ${argv[0]}`);
-  // exec cannot redirect stdin, so a harness that must not read it is spawned instead.
-  if (process.platform==='win32' || options.ignoreStdin) {
-    // The harness shares this terminal, so Ctrl+C reaches it directly; stay alive and pass on its exit status.
-    process.on('SIGINT',()=>{});
+  if (process.platform==='win32' || options.ignoreStdin || options.idleMs || options.wait) {
+    const detached=!!options.idleMs && process.platform!=='win32';
+    const output=options.idleMs?'pipe':'inherit';
     // Nothing here should compete with the harness for console input.
     if (!options.ignoreStdin) process.stdin.pause();
-    const child=spawn(executable!,args,{cwd,env,stdio:[options.ignoreStdin ? 'ignore' : 'inherit','inherit','inherit']})
+    const child=spawn(executable!,args,{cwd,env,detached,stdio:[options.ignoreStdin ? 'ignore' : 'inherit',output,output]})
       .on('error',e=>{console.error('error:',e.message);process.exitCode=1;})
       .on('exit',(code,signal)=>{process.exitCode=code ?? (signal ? 128+(os.constants.signals[signal] ?? 0) : 1);});
+    if(options.idleMs)watchOutput(child,options.idleMs);
+    process.on('SIGINT',()=>{if(detached)child.kill('SIGINT');});
     if (process.platform!=='win32') for (const signal of ['SIGTERM','SIGHUP'] as const) process.on(signal,()=>child.kill(signal));
     return child;
   }
@@ -1423,7 +1486,9 @@ function launchContext(manifest: Manifest, route: string, checked?: LaunchContex
 /** `start` is what `agent-farm run` checked about this launch (its entry kind, parent and link) and the CLI argv for
  *  launch-link command lines. A dispatched process child passes none; its parent then comes from AGENT_FARM_PARENT. */
 export function run(bundle: string, route: string, args: string[], launchCommand: typeof command = command, configRoot?: string, dispatched = false, start: {context?: LaunchContext; cli?: string[]} = {}): ChildProcess | undefined {
-  const {values,tokens}=parseArgs({args,options:{exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
+  const {values,tokens}=parseArgs({args,options:{
+    'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
+    exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'}},strict:true,allowPositionals:true,tokens:true});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? args.length;
   if (tokens.some(t=>t.kind==='positional' && t.index<separator)) throw new Error('Native arguments must follow -- or use --native-arg');
   if (values['switch-profile'] && values.resume===undefined) throw new Error('--switch-profile moves a resumed session to another profile; use it with --resume ID');
@@ -1434,7 +1499,11 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   if (values['print-acp'] && (values.message!==undefined || values.resume!==undefined || values['native-arg'] || separator<args.length)) throw new Error('--print-acp does not accept --message, --resume or native arguments; an ACP client sends prompts and loads sessions itself');
   const mcp: McpMode|undefined=values['strict-mcp'] ? 'strict' : values['inherit-mcp'] ? 'inherit' : undefined;
   verify(bundle);
-  const requested={headless:values.exec || values['print-launch'],model:values.model,reasoning:values.reasoning,speed:values.speed,args:values.arg};
+  const isolatedDb=values['isolated-db'];
+  if(isolatedDb && (!values.exec || dispatched || values.explain || values['print-launch']))throw new Error('--isolated-db requires standalone --exec');
+  const idleMs=values['idle-timeout']===undefined ? undefined : Number(values['idle-timeout'])*1000;
+  if(idleMs!==undefined && (!values.exec || !(idleMs>=1 && idleMs<=2147483647)))throw new Error('--idle-timeout requires --exec and a positive number of seconds between 0.001 and 2147483.647');
+  const requested={isolatedDb,readOnlyPermissions:values['read-only-permissions'],headless:values.exec || values['print-launch'],model:values.model,reasoning:values.reasoning,speed:values.speed,args:values.arg};
   const manifest: Manifest=JSON.parse(fs.readFileSync(path.join(bundle,'manifest.json'),'utf8'));
   assertWorkspaceTrust(manifest.workspace_source);
   const selected=manifest.nodes[route]; if (!selected) throw new Error('Unknown bundled child');
@@ -1450,7 +1519,7 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   const nativeArgs=[...(values['native-arg'] ?? []),...args.slice(separator+1)];
   // A dispatcher passes no context: its child is an agent, started through the process link its route names.
   const started=start.context ?? (route==='main' ? undefined : {entry_kind:'agent' as const,link:route.slice(route.lastIndexOf('/')+1)});
-  const session=launchSession(manifest,selected.harness,values.resume,{interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started,switchProfile:values['switch-profile']});
+  const session=launchSession(manifest,selected.harness,values.resume,{env:isolatedDb?{}:process.env,interactive:!requested.headless && !values.explain,headless:!!values.exec && !values.explain,nativeArgs,route,launch:started,switchProfile:values['switch-profile']});
   // A printed launch is spawned by its consumer: it gets an ID for its children's parent token and telemetry, but no record.
   const launchId=session.launch ?? (values['print-launch'] ? randomUUID() : undefined);
   // Telemetry carries how this launch started: from its record (a resume keeps its first parent), else from the check.
@@ -1469,7 +1538,15 @@ export function run(bundle: string, route: string, args: string[], launchCommand
   if (!values.explain && !values['print-launch']) for (const warning of mcpWarnings(launch.mcp)) console.error(warning);
   if (values.explain) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,launch:launch.launch},null,2));
   else if (values['print-launch']) console.log(JSON.stringify({...metadata,argv:launch.argv,cwd:launch.cwd,bundle,env:launch.envOverrides,launch:launch.launch},null,2));
-  else return execute(launch.argv,launch.cwd,launch.env,{ignoreStdin:(dispatched || !!values.exec) && values.message!==undefined});
+  else {
+    const db=isolatedDb ? launch.envOverrides.OPENCODE_DB : undefined;
+    const cleanup=()=>{if(db)fs.rmSync(path.dirname(db),{recursive:true,force:true,maxRetries:3});};
+    try {
+      const child=execute(launch.argv,launch.cwd,launch.env,{idleMs,wait:!!db,ignoreStdin:(dispatched || !!values.exec) && values.message!==undefined});
+      if(db)child?.once('close',cleanup);
+      return child;
+    } catch(error){cleanup();throw error;}
+  }
   return undefined;
 }
 

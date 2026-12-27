@@ -6,12 +6,12 @@ syntax, see [CONFIGURATION.md](../CONFIGURATION.md). For releases, see
 
 ## Launch permissions
 
-Every launch runs Codex with `--yolo`, Claude and `agy` with
-`--dangerously-skip-permissions`, and OpenCode with `--auto`, including headless
-runs and generated process children. There is no setting to turn this off. Codex
-bypasses approval prompts and sandboxing; Claude and `agy` bypass permission
-checks; OpenCode auto-approves permissions that are not explicitly denied. Agent
-Farm does not modify native global permission settings.
+Codex runs with `--yolo`, which bypasses approval prompts and sandboxing.
+Claude and `agy` bypass permission checks with `--dangerously-skip-permissions`.
+OpenCode defaults to `--auto`, which approves actions unless explicitly denied.
+For [headless OpenCode patrols](../CONFIGURATION.md#standalone-headless-opencode-jobs),
+use `--read-only-permissions` to restrict the selected worker. Native global
+permission settings stay unchanged.
 
 Codex launches also pass `-c check_for_update_on_startup=false`, so a Codex tab
 never opens on Codex's "Update available" screen. Update Codex yourself, for
