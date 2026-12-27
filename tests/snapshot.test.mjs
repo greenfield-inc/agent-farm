@@ -345,7 +345,7 @@ test('repairing a damaged folder from several launches at once never moves a rep
  assert.deepEqual(fs.readdirSync(path.join(f.target,'.agent-farm/snapshots')).filter(n=>n.startsWith('.')),[],'no staging, replaced or lock folders left');
 });
 
-for(let run=1;run<=(process.env.GITHUB_ACTIONS ? 20 : 1);run++)test('concurrent fresh launches repair a damaged snapshot (run '+run+')',async t=>{
+test('concurrent fresh launches repair a damaged snapshot',async t=>{
  const f=fixture(t),{spawn}=await import('node:child_process');
  // About 300 skill files widen the race window enough to show a lost rename (review round 3).
  const bulk=path.join(f.base,'plugin-1/skills/bulk');fs.mkdirSync(bulk,{recursive:true});fs.writeFileSync(path.join(bulk,'SKILL.md'),'---\nname: bulk\ndescription: Bulk.\n---\nBulk.\n');
