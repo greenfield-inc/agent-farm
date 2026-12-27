@@ -3,18 +3,26 @@ import path from 'node:path';
 import os from 'node:os';
 import {resolve,resolveProfile,splitVariant} from './compiler.js';
 import {stringify} from 'yaml';
-import {files,hash,symlink,unlink} from './runtime.js';
+import {files,hash,harnessNames,nativeOpencodeConfigHome,symlink,unlink,type Harness} from './runtime.js';
 import {userSkillSource} from './skill-layout.js';
 import {namespaces} from './config.js';
 
-type Harness = 'claude' | 'codex';
 interface Entry { name:string; plugin?:string; source: string; destination: string }
 interface Loaded { profile: string; variant?: string; plugin?:string; plugin_version?:string; harness: Harness; root: string; skills: Entry[] }
 interface State { version: 1; profiles: Record<string,Loaded> }
 export interface UserSkillOptions { home?: string; env?: NodeJS.ProcessEnv; harness?: string }
 function harness(value: string): Harness {
-  if (value!=='claude' && value!=='codex') throw new Error('harness must be claude or codex');
-  return value;
+  if (!harnessNames.includes(value as Harness)) throw new Error('harness must be claude, codex, agy, or opencode');
+  return value as Harness;
+}
+function nativeSkillHome(selected: Exclude<Harness,'agy'>,options: UserSkillOptions):string {
+  const home=options.home ?? os.homedir(),env=options.env ?? process.env;
+  if(selected==='codex')return env.AGENT_FARM_NATIVE_CODEX_HOME ?? env.ORCHESTRA_NATIVE_CODEX_HOME ?? env.CODEX_HOME ?? path.join(home,'.codex');
+  if(selected==='opencode')return nativeOpencodeConfigHome(env,home);
+  return env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude');
+}
+function assertGlobalSkills(selected: Harness): asserts selected is Exclude<Harness,'agy'> {
+  if(selected==='agy')throw new Error('Global skills are not supported for agy; use agent-farm run to bundle profile skills');
 }
 function stat(file: string) {
   try { return fs.lstatSync(file); } catch (e) { if ((e as NodeJS.ErrnoException).code==='ENOENT') return undefined; throw e; }
@@ -47,9 +55,9 @@ export function loadedProfiles(options: UserSkillOptions={}): Loaded[] {
 export function loadProfile(root: string, profile: string, options: UserSkillOptions={}): Loaded {
   root=fs.realpathSync(root);
   const resolved=resolveProfile(root,profile),agent=resolved.nodes.main!;
-  const selected=harness(options.harness ?? agent.harness);
-  const home=options.home ?? os.homedir(),env=options.env ?? process.env;
-  const nativeHome=selected==='codex' ? env.AGENT_FARM_NATIVE_CODEX_HOME ?? env.ORCHESTRA_NATIVE_CODEX_HOME ?? env.CODEX_HOME ?? path.join(home,'.codex') : env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude');
+  const selected=harness(options.harness ?? agent.harness);assertGlobalSkills(selected);
+  const home=options.home ?? os.homedir();
+  const nativeHome=nativeSkillHome(selected,options);
   const directory=path.resolve(nativeHome,'skills');
   return withState(options,(state,save)=>{
     fs.mkdirSync(directory,{recursive:true});
@@ -84,7 +92,7 @@ export function loadProfile(root: string, profile: string, options: UserSkillOpt
   });
 }
 export function unloadProfile(profile: string, options: UserSkillOptions={}): Loaded[] {
-  if (options.harness) harness(options.harness);
+  if (options.harness) assertGlobalSkills(harness(options.harness));
   // Loaded state is keyed by profile, so `name:variant` unloads whichever variant of that profile is loaded.
   profile=splitVariant(profile).name;
   return withState(options,(state,save)=>{
@@ -110,12 +118,11 @@ export function unloadProfile(profile: string, options: UserSkillOptions={}): Lo
 }
 
 export interface GlobalSkill { name:string; destination:string; status:'managed'|'unmanaged'|'changed'; profiles:string[] }
-function skillDirectories(selected:Harness,options:UserSkillOptions):string[] {
-  const home=options.home ?? os.homedir(),env=options.env ?? process.env;
-  const native=selected==='codex' ? env.AGENT_FARM_NATIVE_CODEX_HOME ?? env.ORCHESTRA_NATIVE_CODEX_HOME ?? env.CODEX_HOME ?? path.join(home,'.codex') : env.CLAUDE_CONFIG_DIR ?? path.join(home,'.claude');
+function skillDirectories(selected:Exclude<Harness,'agy'>,options:UserSkillOptions):string[] {
+  const home=options.home ?? os.homedir(),native=nativeSkillHome(selected,options);
   return [...new Set([path.resolve(native,'skills'),...(selected==='codex'?[path.join(home,'.agents/skills')]:[])].map(d=>fs.existsSync(d)?fs.realpathSync(d):d))];
 }
-function scanSkills(selected:Harness,options:UserSkillOptions,state:State):GlobalSkill[] {
+function scanSkills(selected:Exclude<Harness,'agy'>,options:UserSkillOptions,state:State):GlobalSkill[] {
   const result:GlobalSkill[]=[];
   for(const dir of skillDirectories(selected,options)) {
     if(!fs.existsSync(dir))continue;
@@ -131,13 +138,13 @@ function scanSkills(selected:Harness,options:UserSkillOptions,state:State):Globa
   return result;
 }
 export function globalSkills(options:UserSkillOptions):GlobalSkill[] {
-  const selected=harness(options.harness ?? '');
+  const selected=harness(options.harness ?? '');assertGlobalSkills(selected);
   return withState(options,state=>scanSkills(selected,options,state));
 }
 export function globalSkillWarning(options:UserSkillOptions):string|undefined {
+  const selected=harness(options.harness!);if(selected==='agy')return undefined;
   const entries=globalSkills(options);
   if(!entries.length)return undefined;
-  const selected=harness(options.harness!);
   const lines=[`Warning: ${entries.length} global skill(s) may add context outside this agent profile (${selected}).`,
     ...entries.map(e=>`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} — ${e.destination}`)];
   for(const profile of new Set(entries.filter(e=>e.status==='managed').flatMap(e=>e.profiles)))lines.push(`Unmount managed skills: agent-farm unset global ${profile} --harness ${selected}`);
@@ -151,7 +158,7 @@ function snapshot(folder:string):string {
 }
 /** Preserve a complete, validated copy before moving any pre-existing skill. */
 export function saveGlobalSkills(root:string,profile:string,model:string,options:UserSkillOptions):{profile:string;backup:string;skills:number} {
-  const selected=harness(options.harness ?? '');
+  const selected=harness(options.harness ?? '');assertGlobalSkills(selected);
   if(!/^[a-z][a-z0-9_-]{0,63}$/.test(profile))throw new Error('Expected a lowercase profile name, not a path');
   if(!model?.trim())throw new Error('Saving a profile requires --model MODEL to pin its launch model');
   fs.mkdirSync(root,{recursive:true});root=fs.realpathSync(root);

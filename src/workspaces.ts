@@ -1,6 +1,6 @@
 import os from 'node:os';
 import {execFileSync} from 'node:child_process';
-import {hash,assertWorkspaceTrust,trustFile,validateTelemetry,mergeTelemetry,type TelemetrySettings,type WorkspaceMetadata} from './runtime.js';
+import {refPattern,hash,assertWorkspaceTrust,workspaceGit,trustFile,validateTelemetry,mergeTelemetry,type TelemetrySettings,type WorkspaceMetadata} from './runtime.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import {parseDocument} from 'yaml';
@@ -8,29 +8,14 @@ import {configurationName} from './config.js';
 import {connections} from './connections.js';
 import type {Connection} from './runtime.js';
 
-export interface Repository { root:string; common:string }
-export interface WorkspaceData {name?:string; instructions:string; connections:Record<string,Connection>;telemetry?:TelemetrySettings}
+export interface Repository { root:string; common:string; approvalRoot?:string }
+export interface WorkspaceData {models?:Record<string,{name?:string;reasoning?:string}>;name?:string; instructions:string; connections:Record<string,Connection>;telemetry?:TelemetrySettings}
 export function repository(directory:string):Repository|undefined {
   let root=fs.realpathSync(directory);
   if(!fs.statSync(root).isDirectory())throw new Error(`Launch directory is not a directory: ${directory}`);
   for(;;){
-    const marker=path.join(root,'.git');
-    let stat:fs.Stats|undefined;
-    try{stat=fs.lstatSync(marker);}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
-    if(stat){
-      let git=marker;
-      if(stat.isFile()){
-        const match=/^gitdir: (.+)\r?\n?$/.exec(fs.readFileSync(marker,'utf8'));
-        if(!match)throw new Error(`Invalid Git directory file: ${marker}`);
-        git=path.resolve(root,match[1]!);
-      }else if(!stat.isDirectory())throw new Error(`Unsupported Git directory entry: ${marker}`);
-      git=fs.realpathSync(git);
-      if(!fs.statSync(git).isDirectory())throw new Error(`Invalid Git directory: ${git}`);
-      const commonFile=path.join(git,'commondir');
-      // The native realpath expands Windows short names, so every worktree of a repository shares one identity.
-      const common=fs.realpathSync.native(fs.existsSync(commonFile)?path.resolve(git,fs.readFileSync(commonFile,'utf8').trim()):git);
-      return {root,common};
-    }
+    const git=workspaceGit(root);
+    if(git)return {root,...git};
     const parent=path.dirname(root);if(parent===root)return;root=parent;
   }
 }
@@ -54,6 +39,12 @@ export function workspaceDocument(content:string,file:string,kind:'repository'|'
     if(doc.errors.length)throw new Error(doc.errors.map(e=>e.message).join('; '));
     const data=mapping(doc.toJS({maxAliasCount:100}));
     const allowed=kind==='overlay'?['connections','instructions','telemetry']:['name','connections','instructions','telemetry'];
+    allowed.push('models');
+    if(data.models!==undefined)for(const [ref,value] of Object.entries(mapping(data.models))){
+      const fields=Object.entries(mapping(value));
+      if(!refPattern.test(ref)||!fields.length||fields.some(([key,v])=>!['name','reasoning'].includes(key)||typeof v!=='string'||!v.trim()))
+        throw new Error(`Invalid models entry ${ref}. Use a launch name and nonempty name or reasoning fields.`);
+    }
     for(const key of Object.keys(data))if(!allowed.includes(key))throw new Error(`Unsupported workspace field: ${key}`);
     if(kind==='repository'||data.name!==undefined)configurationName(data.name,'workspace name');
     if(data.instructions!==undefined&&typeof data.instructions!=='string')throw new Error('Workspace instructions must be text');
@@ -69,7 +60,7 @@ export function validateWorkspace(data:Record<string,unknown>,file:string):Works
   }
   let telemetry:TelemetrySettings|undefined;
   try{telemetry=validateTelemetry(data.telemetry);}catch(e){throw new Error(`${file}: ${(e as Error).message}`);}
-  return {name:data.name as string|undefined,instructions:data.instructions as string??'',connections:result,...(telemetry===undefined?{}:{telemetry})};
+  return {...(data.models!==undefined && {models:data.models as WorkspaceData['models']}),name:data.name as string|undefined,instructions:data.instructions as string??'',connections:result,...(telemetry===undefined?{}:{telemetry})};
 }
 
 export interface WorkspaceOptions {directory?:string;noWorkspace?:boolean;home?:string}
@@ -81,6 +72,8 @@ function readOptional(file:string):string|undefined {
   try{return fs.readFileSync(file,'utf8');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e;}
 }
 function provenance(data:Record<string,unknown>,source:string,result:Record<string,string|string[]>){
+  for(const [ref,value] of Object.entries(mapping(data.models??{})))
+    for(const key of Object.keys(mapping(value)))result[`models.${ref}.${key}`]=source;
   if(data.instructions!==undefined)result.instructions=source;
   if(data.telemetry!==undefined){
     result.telemetry=source;
@@ -117,7 +110,9 @@ export function applyOverlay(shared:WorkspaceData,content:string,file:string,sou
       } catch(e){throw new Error(`connection ${key}: ${(e as Error).message}`);}
     }
     const telemetry=mergeTelemetry(shared.telemetry,validateTelemetry(data.telemetry));
-    const result=validateWorkspace({name:shared.name,connections:merged,instructions:[shared.instructions,data.instructions].filter(Boolean).join('\n\n'),telemetry},file);
+    const models={...shared.models};
+    for(const [ref,patch] of Object.entries(mapping(data.models??{})))models[ref]={...models[ref],...mapping(patch)};
+    const result=validateWorkspace({name:shared.name,models:Object.keys(models).length ? models : undefined,connections:merged,instructions:[shared.instructions,data.instructions].filter(Boolean).join('\n\n'),telemetry},file);
     const previous={...sources};provenance(data,`overlay:${file}`,sources);
     if(data.telemetry!==undefined&&shared.telemetry!==undefined)sources.telemetry=[String(previous.telemetry),`overlay:${file}`];
     if(shared.telemetry?.agent_access!==undefined&&validateTelemetry(data.telemetry)?.agent_access!==undefined)sources['telemetry.agent_access']=[String(previous['telemetry.agent_access']),`overlay:${file}`];
@@ -161,7 +156,7 @@ export function resolveWorkspace(root:string,options:WorkspaceOptions={}):Resolv
   return {...data,metadata:{source,trust:'personal'},provenance:sources};
 }
 function redacted(data:WorkspaceData){
-  return {name:data.name,connections:Object.fromEntries(Object.entries(data.connections).map(([name,value])=>[name,'url' in value?value:{...value,env:Object.keys(value.env)}])),instructions:data.instructions,...(data.telemetry===undefined?{}:{telemetry:data.telemetry})};
+  return {name:data.name,models:data.models,connections:Object.fromEntries(Object.entries(data.connections).map(([name,value])=>[name,'url' in value?value:{...value,env:Object.keys(value.env)}])),instructions:data.instructions,...(data.telemetry===undefined?{}:{telemetry:data.telemetry})};
 }
 function changedFields(before:unknown,after:unknown,prefix=''):string[]{
   if(JSON.stringify(before)===JSON.stringify(after))return [];
@@ -202,9 +197,11 @@ export async function trustWorkspace(directory:string,options:{home?:string;yes?
   const approved=await (options.confirm?options.confirm(summary):confirmApproval(summary,!!options.yes));
   if(!approved)return false;
   const current=candidate(directory,options.home);
-  if(!current||current.repo.common!==item.repo.common||current.file!==item.file||current.content!==item.content)throw new Error(`Workspace changed during approval: ${item.file}; run agent-farm workspace trust again`);
-  const record={version:1,common:item.repo.common,sha256:item.metadata.sha256};
-  saveJson(trustFile(item.metadata,options.home),record);
+  if(!current||current.repo.common!==item.repo.common||current.repo.approvalRoot!==item.repo.approvalRoot||current.file!==item.file||current.content!==item.content)throw new Error(`Workspace changed during approval: ${item.file}; run agent-farm workspace trust again`);
+  const scope=item.repo.approvalRoot?{version:2,repository:item.repo.approvalRoot}:{version:1};
+  const record={...scope,common:item.repo.common,sha256:item.metadata.sha256};
+  // Reapproving from a linked worktree preserves the main checkout's recorded root.
+  if(current.metadata.trust!=='trusted')saveJson(trustFile(item.metadata,options.home),record);
   saveJson(lastFile(item.repo.common,options.home),{...record,content:item.content});
   return true;
 }

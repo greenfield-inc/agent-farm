@@ -17,8 +17,6 @@ const hostEntries=['.plugins','plugins','settings.json','.agent-farm','.git','no
 const osMetadata=new Set(['.DS_Store','Thumbs.db','desktop.ini']);
 /** The largest file a snapshot takes from a plugin folder when the install receipt doesn't list it. */
 const unlistedLimit=5*1024*1024;
-/** How long a launch may hold the lock that replaces a bad snapshot folder before another takes it as abandoned. */
-const repairTimeout=5000;
 
 export interface Snapshot {
   /** The snapshot folder, absolute. It reads as a config root. */
@@ -81,21 +79,26 @@ function unlisted(pluginRoot:string,listed:Record<string,string>):Map<string,str
 /** A receipt's checksums plus those of the files it doesn't list, as a snapshot's own receipt records them. */
 const withUnlisted=(listed:Record<string,string>,added:Map<string,string>)=>({...listed,...Object.fromEntries([...added].map(([relative,file])=>[relative,hash(fs.readFileSync(file))]))});
 
-/** Moves the folder at `target` aside unless it is good. Only one launch at a time may, and it checks again once it
- *  holds the lock: otherwise a launch that saw the bad folder could move away the copy another just put there, which
- *  that launch is already reading. */
-function replaceBad(target:string,good:()=>boolean):void{
-  const lock=path.join(path.dirname(target),`.repairing-${path.basename(target)}`);
-  try{fs.mkdirSync(lock);}catch{
-    // Held by another launch, or left by one that was killed.
-    const held=fs.statSync(lock,{throwIfNoEntry:false});
-    if(held&&Date.now()-held.mtimeMs>repairTimeout)try{fs.rmdirSync(lock);}catch{/* Another launch removed it. */}
-    return;
+/** Publish a nonempty lock directory atomically. A waiter removes only a dead owner's
+ * unique marker. A late rmdir cannot remove the next owner's nonempty lock. */
+function takeRepairLock(candidate:string,lock:string):boolean{
+  try{fs.renameSync(candidate,lock);return true;}catch(error){
+    if(!['ENOTEMPTY','EEXIST','EPERM','EACCES'].includes((error as NodeJS.ErrnoException).code!))throw error;
   }
-  const aside=path.join(path.dirname(target),`.replaced-${randomUUID()}`);
-  try{if(!good())fs.renameSync(target,aside);}catch{/* Open in another process on Windows: the caller tries again. */}
-  finally{fs.rmSync(lock,{recursive:true,force:true});}
-  fs.rmSync(aside,{recursive:true,force:true});
+  try{
+    if(!fs.lstatSync(lock).isDirectory())return false;
+    const [marker]=fs.readdirSync(lock);
+    if(marker){
+      const pid=/^([0-9]+)-[a-f0-9-]+$/.exec(marker)?.[1];
+      if(!pid)return false;
+      try{process.kill(Number(pid),0);return false;}catch(error){
+        if((error as NodeJS.ErrnoException).code!=='ESRCH')return false;
+      }
+      fs.rmdirSync(path.join(lock,marker));
+    }
+    fs.rmdirSync(lock);
+  }catch{/* The owner or another waiter released it. */}
+  return false;
 }
 
 /** Copies what a config root can resolve (each installed plugin's receipt files and the files added to its sections
@@ -157,14 +160,31 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
     }
     fs.writeFileSync(path.join(staging,'snapshot.json'),JSON.stringify({format:snapshotFormat,digest,plugins,created_at:new Date().toISOString()},null,2)+'\n');
     fs.writeFileSync(path.join(staging,'checksums.json'),JSON.stringify(contents(staging),null,2));
-    // Launches can race here. Each puts its copy at an empty name, or takes a turn at replacing a bad folder, until the
-    // folder is good; a swap by another launch can briefly leave the name empty.
-    for(const deadline=Date.now()+2*repairTimeout;Date.now()<deadline;Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,50)){
-      if(fs.existsSync(target))replaceBad(target,()=>!!reuse());
-      // A lost race leaves another launch's copy in place; EPERM is the Windows form.
-      if(!fs.existsSync(target)&&fs.existsSync(staging))try{fs.renameSync(staging,target);for(const warning of warnings)console.error(warning);}catch(error){if(!['ENOTEMPTY','EEXIST','EPERM'].includes((error as NodeJS.ErrnoException).code!)&&!fs.existsSync(target))throw error;}
-      const found=reuse();if(found)return found;
-    }
+    const lock=path.join(parent,'.repairing-'+digest),candidate=fs.mkdtempSync(path.join(parent,'.claim-'));
+    try{
+      fs.mkdirSync(path.join(candidate,process.pid+'-'+randomUUID()));
+      const pause=new Int32Array(new SharedArrayBuffer(4));
+      for(const deadline=Date.now()+30_000;Date.now()<deadline;Atomics.wait(pause,0,0,25)){
+        if(!takeRepairLock(candidate,lock)){
+          const found=reuse();if(found)return found;
+          continue;
+        }
+        const aside=path.join(parent,'.replaced-'+randomUUID());
+        try{
+          // Recheck under the same lock that publishes the staged copy, even for an empty target.
+          const found=reuse();if(found)return found;
+          if(fs.lstatSync(target,{throwIfNoEntry:false}))fs.renameSync(target,aside);
+          fs.renameSync(staging,target);
+          for(const warning of warnings)console.error(warning);
+          return {path:target,digest,plugins};
+        }catch(error){
+          if(!['EPERM','EACCES','ENOTEMPTY','EEXIST'].includes((error as NodeJS.ErrnoException).code!))throw error;
+        }finally{
+          fs.renameSync(lock,candidate);
+          fs.rmSync(aside,{recursive:true,force:true,maxRetries:3});
+        }
+      }
+    }finally{fs.rmSync(candidate,{recursive:true,force:true});}
   }finally{fs.rmSync(staging,{recursive:true,force:true});}
   return refuse(target,'does not hold the files its name was computed from, and could not be replaced');
 }

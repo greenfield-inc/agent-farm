@@ -8,7 +8,7 @@ import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace} from './workspaces.js';
 import {build,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
-import {run,execute,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type LaunchContext} from './runtime.js';
+import {run,execute,harnessNames,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type Harness,type LaunchContext} from './runtime.js';
 import {differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
 import {checkParent,resumeLink} from './links.js';
 import {spawnSync} from 'node:child_process';
@@ -77,7 +77,8 @@ function launchArguments(values:Record<string,string|boolean|string[]|undefined>
   if (values.explain) args.push('--explain');
   if (values['print-launch']) args.push('--print-launch');
   if (values['print-acp']) args.push('--print-acp');
-  for (const key of ['acp-adapter','model','reasoning','speed']) if (values[key]!==undefined) args.push(`--${key}=${values[key]}`);
+  for (const key of ['acp-adapter','model','reasoning','speed','idle-timeout']) if (values[key]!==undefined) args.push(`--${key}=${values[key]}`);
+  for (const key of ['isolated-db','read-only-permissions']) if (values[key]) args.push('--'+key);
   for (const value of (values.arg as string[]|undefined) ?? []) args.push('--arg='+value);
   if (values.message!==undefined) args.push('--message='+values.message);
   if (values.resume!==undefined) args.push('--resume='+values.resume);
@@ -118,12 +119,16 @@ try {
     'config-root':{type:'string',default:path.join(os.homedir(),'.config/agent-farm')},
     save:{type:'string'},model:{type:'string'},reasoning:{type:'string'},speed:{type:'string'},arg:{type:'string',multiple:true},harness:{type:'string'},'no-workspace':{type:'boolean'},yes:{type:'boolean'},directory:{type:'string',default:process.cwd()},'base-url':{type:'string'},'api-key-env':{type:'string'},
     build:{type:'boolean'},exec:{type:'boolean'},message:{type:'string'},explain:{type:'boolean'},
+    'isolated-db':{type:'boolean'},'read-only-permissions':{type:'boolean'},'idle-timeout':{type:'string'},
     'print-launch':{type:'boolean'},'print-acp':{type:'boolean'},'acp-adapter':{type:'string'},'native-arg':{type:'string',multiple:true},resume:{type:'string'},'switch-profile':{type:'boolean'},'strict-mcp':{type:'boolean'},'inherit-mcp':{type:'boolean'},parent:{type:'string'},'agent-only':{type:'boolean'},snapshot:{type:'string'},reload:{type:'boolean'},json:{type:'boolean'},title:{type:'string'},description:{type:'string'},photo:{type:'string'}
   }});
   const separator=tokens.find(t=>t.kind==='option-terminator')?.index ?? rawArgs.length;
   const positionals=tokens.flatMap(t=>t.kind==='positional' && t.index<separator ? [t.value] : []);
   const nativeArgs=[...(values['native-arg'] ?? []),...rawArgs.slice(separator+1)];
   const runCommand=['run','agent'].includes(positionals[0] ?? '');
+  if (values['isolated-db'] && (!runCommand || !values.exec || values.parent!==undefined || values.resume!==undefined)) throw new Error('--isolated-db requires a standalone --exec launch without --parent or --resume');
+  if (values['read-only-permissions'] && (!runCommand || !(values.exec || values['print-launch'] || values.build))) throw new Error('--read-only-permissions requires --exec, --print-launch or --build');
+  if (values['idle-timeout']!==undefined && (!runCommand || !values.exec)) throw new Error('--idle-timeout requires --exec');
   settleChanges(path.resolve(values['config-root']!));
   if ((values['print-launch'] || values['print-acp'] || values['acp-adapter']!==undefined || values['native-arg'] || values.resume!==undefined || values['switch-profile'] || separator<rawArgs.length) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('Prepared launches, --resume, --switch-profile and native arguments require run or agent');
   if ((values['strict-mcp'] || values['inherit-mcp']) && !['run','agent'].includes(positionals[0] ?? '')) throw new Error('--strict-mcp and --inherit-mcp require run or agent');
@@ -143,14 +148,14 @@ try {
     const operation=positionals[0],profile=positionals[2];
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('Global commands do not accept launch options');
     if (positionals.length>3) throw new Error('Use set global PROFILE, unset global PROFILE, or status global');
-    if(values.harness && !['claude','codex'].includes(values.harness))throw new Error('harness must be claude or codex');
+    if(values.harness && !harnessNames.includes(values.harness as Harness))throw new Error('harness must be claude, codex, agy, or opencode');
     if(operation==='set')await beforeStart(path.resolve(values['config-root']!));
     if(operation==='status') {
-      if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness claude|codex]');
-      for(const harness of values.harness?[values.harness]:['claude','codex']) {
+      if(profile || values['no-workspace'] || values.save || values.model)throw new Error('Use status global [--harness HARNESS]');
+      for(const harness of values.harness?[values.harness]:['claude','codex','opencode']) {
         const entries=globalSkills({harness});
         console.log(`${harness}: ${entries.length} global skill(s)`);
-        for(const e of entries)console.log(`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} — ${e.destination}`);
+        for(const e of entries)console.log(`  ${e.name}: ${e.status}${e.profiles.length?' ('+e.profiles.join(', ')+')':''} \u2014 ${e.destination}`);
       }
       for(const w of loadedWorkspaces().filter(w=>!values.harness||w.harness===values.harness))console.log(`Workspace: ${w.workspace} (${w.harness})`);
     } else if(values.save!==undefined) {
@@ -222,7 +227,7 @@ try {
           console.log(`Provider: ${settings.provider.name}`);
           console.log(`  base_url: ${settings.provider.base_url}`);
           console.log(`  api_key_env: ${settings.provider.api_key_env}`);
-          console.log(`  key set: ${process.env[settings.provider.api_key_env] ? 'yes' : 'NO — export ' + settings.provider.api_key_env}`);
+          console.log(`  key set: ${process.env[settings.provider.api_key_env] ? 'yes' : 'NO \u2014 export ' + settings.provider.api_key_env}`);
         } else console.log('No provider configured.');
       } else console.log('No provider configured.');
     } else if (operation==='clear') {
@@ -233,16 +238,16 @@ try {
       } else console.log('No provider to clear.');
     } else throw new Error('Use: agent-farm provider set|show|clear');
   } else if (positionals[0]==='mcp') {
-    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !['claude','codex'].includes(values.harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex]');
+    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode|agy]');
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('MCP login does not accept launch options');
     const root=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),connection=positionals[2]!,options={noWorkspace:values['no-workspace']};
     if (values.harness) {
-      const launch=loginCommand(root,directory,connection,values.harness as 'claude'|'codex',options);
+      const launch=loginCommand(root,directory,connection,values.harness as Harness,options);
       execute(launch.argv,launch.cwd,launch.env);
     } else {
       // Sign in once per service: every installed harness that holds no sign-in for it yet.
       const plan=loginPlan(root,directory,connection,options);
-      if (!plan.length) throw new Error('Neither claude nor codex is installed; install one, or pass --harness');
+      if (!plan.length) throw new Error('No OAuth-capable harness (claude, codex, or opencode) is installed; install one, or pass --harness');
       for (const {harness,state,login} of plan) {
         if (!login) { console.log(`${harness}: already signed in to ${connection}`); continue; }
         console.log(`${harness}: ${state==='missing' ? 'signing in' : 'could not confirm a sign-in; signing in'} to ${connection}`);
@@ -315,18 +320,21 @@ try {
     const record=values.resume!==undefined ? readLaunchRecord(values.resume) : undefined;
     // The snapshot this launch resolves from (D-2): --snapshot, the resumed record's, an inherited AGENT_FARM_SNAPSHOT,
     // else a new one of what is installed. --reload always takes a new one. One that can't be read is refused (D-3).
-    const inherited=process.env[snapshotVariable] || undefined;
+    const inherited=values['isolated-db'] ? undefined : process.env[snapshotVariable] || undefined;
     const earlier=!values.reload&&(values.snapshot!==undefined||!!record?.snapshot||!!inherited);
     launchRoot=realRoot;
     if(!earlier)await beforeStart(realRoot,{update:!values.build&&!values.explain});
-    const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,directory)
+    // Bundle entry points compare argv with Node's resolved module path, including through temporary directory links.
+    const isolatedRoot=values['isolated-db'] ? fs.mkdtempSync(path.join(fs.realpathSync.native(os.tmpdir()),'agent-farm-')) : undefined;
+    if(isolatedRoot)process.once('exit',()=>fs.rmSync(isolatedRoot,{recursive:true,force:true,maxRetries:3}));
+    const snapshot:Snapshot=values.reload ? takeSnapshot(realRoot,isolatedRoot??directory)
       : values.snapshot!==undefined ? openSnapshot(values.snapshot,directory)
       : record?.snapshot ? recordedSnapshot(record.snapshot,directory,record.directory)
       // An inherited snapshot wins over --config-root. Say so only when it differs from what that root has installed
       // (D-7): a Pane Session tab passes --config-root and a matching snapshot, and stays quiet; a check against
       // another plugin version is warned.
       : inherited ? (()=>{const opened=openSnapshot(inherited,directory);if(differsFromInstalled(opened.path,realRoot))console.error(`Resolving from ${snapshotVariable}=${inherited}, which differs from what is installed in ${realRoot} (set ${snapshotVariable}= to resolve from --config-root)`);return opened;})()
-      : takeSnapshot(realRoot,directory);
+      : takeSnapshot(realRoot,isolatedRoot??directory);
     if(earlier){await beforeStart(realRoot,{snapshot:snapshot.path});resolvingFrom=snapshot.path;}
     const root=snapshot.path,built={snapshot:{path:snapshot.path,digest:snapshot.digest}};
     // A resume whose recorded name no longer resolves (a removed profile, agent or variant) starts nothing: there is
@@ -346,7 +354,7 @@ try {
     // A launch with a parent must be one of its links (D2). The flag wins over the token this shell inherited.
     // A resume keeps the parent and link recorded at its first launch, so it is not checked again.
     if (values.parent==='') throw new Error('--parent needs a parent token (PLUGIN/NAME[:VARIANT]@LAUNCH-ID)');
-    const token=values.parent ?? (process.env[parentVariable] || undefined);
+    const token=values['isolated-db'] ? undefined : values.parent ?? (process.env[parentVariable] || undefined);
     const checked=token!==undefined && values.resume===undefined ? checkParent(root,requested,token,workspace,values.parent!==undefined?'--parent':'AGENT_FARM_PARENT') : undefined;
     const cli=path.basename(process.argv[1] ?? '')==='agent-farm' ? [path.resolve(process.argv[1]!)] : [process.execPath,path.resolve(process.argv[1] ?? fileURLToPath(import.meta.url))];
     let context:LaunchContext|undefined=checked?.context;
@@ -367,7 +375,7 @@ try {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);
     }
-    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built});
+    const bundle=build(root,requested,directory,workspace,{...resolveOptions,...built,modelFlags:{name:values.model,reasoning:values.reasoning},outputRoot:isolatedRoot,readOnlyPermissions:values['read-only-permissions']});
     resolvingFrom=launchRoot=undefined;
     // Another variant of a pulled profile is pulled too, so this failure suggests none.
     const starting=launching;launching=undefined;refusePulled(realRoot,root,bundle);launching=starting;
@@ -380,13 +388,18 @@ try {
       } catch(error) { console.error('Warning: unable to inspect global skills:',error instanceof Error?error.message:error); }
     }
     if (values.build) console.log(bundle);
-    else run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli});
+    else {
+      // An explicit suffix can name the default too. A pinned link can supply a missing suffix.
+      const variantSource=splitVariant(positionals[1]!).variant ? 'flag' : checked && splitVariant(requested).variant ? 'link' : 'default';
+      run(bundle,'main',[...(values.exec?['--exec']:[]),...launchArguments(values,nativeArgs)],undefined,realRoot,false,{context,cli,isolatedRoot,variantSource});
+    }
     }
   }
   }
 } catch (error) {
   const message=error instanceof Error ? error.message : String(error),variant=!(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
-  console.error('error:',variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message);
+  const detail=variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message;
+  console.error('error:',detail.split('\n').map(visible).join('\n'));
   if (resolvingFrom) console.error(`Resolved from snapshot ${resolvingFrom}, taken ${JSON.parse(fs.readFileSync(path.join(resolvingFrom,'snapshot.json'),'utf8')).created_at}.`);
   if (launchRoot) for (const off of switchedOff(launchRoot)) console.error(off);
   process.exitCode=1;

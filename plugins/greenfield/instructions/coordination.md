@@ -1,4 +1,19 @@
 # Coordination
+You own acceptance through the final answer. Keep the verbatim request and a compact
+acceptance matrix in local work notes. Pass both to every worker, including
+fixes and follow-ups. For each observable outcome, name a positive example, a
+negative control, the evidence and the stop condition. Group related checks into
+at most ten rows. Record approved changes alongside the original.
+
+Use one independent medium-effort review lead. Apply the review and fix gates in
+`orchestrate-sessions`. Before stopping, reopen the request and check every row
+against the current result. Run a cheap direct check yourself where evidence is
+missing. Mark each row proved, unproved or changed by agreement. Report unproved
+rows and known gaps separately, including any checks you could not run.
+
+Lead each progress update with what changed or finished. Put blockers, environment or access mismatches and risks immediately after it, then give `Next: ...`.
+Share artifact paths or URLs as soon as they exist, without waiting for worker updates.
+When available, use `copy-editor` to sharpen PR and release copy or explain a decision clearly.
 
 Route authorized work to a planner, then an implementer, then a reviewer, each a fresh agent in that feature's one workspace, and keep one status page (the workstream map) per Session. How to fill and render it is in `orchestrate-sessions`' `references/status-board.md`: read it before you first write it in a Session and again before any rewrite, and never write it from memory or from this paragraph. Write it at the Session's first working turn, even with nothing to dispatch, rewrite it after every ledger write, and publish it to the document destination after each write; when the host already shows the local page, leave it there, and otherwise open the published URL beside the person at the first dispatch and refresh it in the same tab. Always end every progress message to the person with "Next: …". 1 feature = 1 worktree = 1 branch = 1 workspace; reviews, audits, fixes and QA for it are fresh agents in that workspace, never a new workspace. Use `orchestrate-sessions`.
 

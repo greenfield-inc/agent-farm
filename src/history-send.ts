@@ -146,7 +146,7 @@ export class Sender{
    for(const file of agent.transcripts??[])add(file,agent.kind,agent.name);
   }
   for(const record of own)if(!session.agents.some(agent=>agent.launch===record.id))for(const file of this.transcripts(session,record))add(file,'worker',record.profile);
-  memory.leftOut=own.filter(record=>record.harness==='codex'&&!this.codexNames(session,record).all&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
+  memory.leftOut=own.filter(record=>record.harness!=='claude'&&!(record.harness==='codex'&&this.codexNames(session,record).all)&&!session.agents.some(agent=>agent.launch===record.id&&agent.transcripts?.length)).map(record=>record.id);
 
   const lead=[...transcripts.keys()][0];
   const facts=async()=>{

@@ -26,7 +26,7 @@ const keys=()=>{const pair=generateKeyPairSync('ec',{namedCurve:'P-256'});return
 async function setup(t){
  const base=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-gallery-'))),root=path.join(base,'config'),key=keys();fs.mkdirSync(root);fs.mkdirSync(path.join(base,'project'));
  const state={versions:[],pulled:[],sequence:1,issued:Date.now(),answers:{},down:false,slow:0,requests:[]},stored=new Map();
- const signed=(more={},by=key.secret)=>{const payload=JSON.stringify({type:'agent-farm-pulled-versions',sequence:state.sequence,issued_at:new Date(state.issued).toISOString(),pulled:state.pulled,...more});return JSON.stringify({schema:1,key:'k',payload,signature:sign('sha256',Buffer.from(payload),by).toString('base64')});};
+ const signed=(more={},by=key.secret)=>{const payload=typeof more==='string'?more:JSON.stringify({type:'agent-farm-pulled-versions',sequence:state.sequence,issued_at:new Date(state.issued).toISOString(),pulled:state.pulled,...more});return JSON.stringify({schema:1,key:'k',payload,signature:sign('sha256',Buffer.from(payload),by).toString('base64')});};
  const server=http.createServer(async(request,response)=>{
   const route=request.url.slice(4);state.requests.push(route);
   if(state.down)return request.socket.destroy();if(state.slow)await new Promise(resolve=>setTimeout(resolve,state.slow));
@@ -56,6 +56,20 @@ describe('profiles from a registry',{concurrency:4},()=>{
  test('without a registry set, it says so plainly',async t=>{
   const {root,run,nothing}=await setup(t);fs.writeFileSync(path.join(root,'settings.json'),'{}');
   const result=await run('install',id);assert.equal(result.status,1);assert.match(result.error,/No registry is set, and there is no public one yet/);nothing();
+ });
+
+ test('invalid registry JSON reports the route without quoting response bytes',async t=>{
+  const {run,state,publish,signed,nothing}=await setup(t),about=`profiles/${id}`,bad='\x1b[2Jprivate\x07\r';
+  publish('1.0.0',{},{fingerprint:fingerprint(Buffer.from(bad))});
+  for(const [route,body] of [['pulled',bad],['pulled',signed(bad)],[about,bad],[`${about}/versions/1.0.0/download`,bad]]){
+   state.answers={[route]:[200,body]};
+   const result=await run('install',id);
+   assert.equal(result.status,1);
+   assert.equal(result.error,`error: The registry sent invalid JSON for /v1/${route}\n`);
+   nothing();
+  }
+  const option=await run('install',id,'--bad\x1b[2J');
+  assert.ok(option.error.includes('--bad\\u{1b}[2J'),option.error);
  });
 
  test('a first install shows every power and waits; only that exact version can be accepted',async t=>{

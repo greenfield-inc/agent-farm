@@ -1,0 +1,13 @@
+title: Autonomous
+description: Always-on 24/7 research, defense, QA and briefing fleet on Coral Bricks and Boundless, with Neon writing and automatic quota failover.
+photo: autonomous.svg
+variants:
+  neon:
+    agent: autonomous-neon
+  opencode:
+    agent: autonomous-kimi
+  claude:
+    agent: autonomous-opus
+  codex:
+    agent: autonomous-astra
+default: neon

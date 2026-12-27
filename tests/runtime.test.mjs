@@ -36,6 +36,45 @@ function fixture(t,harness='codex') {
  return {base,root,target,home,bin,record,env,invoke};
 }
 
+test('Codex checks the launch home before starting an interactive or headless worker',t=>{
+ const f=fixture(t);
+ for(const key of ['AGENT_FARM_PREFLIGHT','AGENT_FARM_SIGNIN_CHECK','OPENAI_API_KEY','CODEX_API_KEY','CODEX_ACCESS_TOKEN','OPENAI_BASE_URL'])delete f.env[key];
+ writeHarness(f.bin,'codex',`
+ const fs=require('node:fs'),home=process.env.CODEX_HOME;
+ if(process.argv[2]==='login' && process.argv[3]==='status'){
+   // A native keyring login is visible only in the original home.
+   if(home===process.env.AGENT_FARM_NATIVE_CODEX_HOME || process.env.RUNTIME_KEYRING){
+     console.error('Logged in using ChatGPT');process.exit(0);
+   }
+   const file=require('node:path').join(home,'auth.json');
+   if(!fs.existsSync(file)){console.error('Not logged in');process.exit(1);}
+   if(fs.readFileSync(file,'utf8')!=='AUTH-SECRET-FIXTURE'){
+     console.error('Error checking login status: invalid PRIVATE-DATA');process.exit(1);
+   }
+   console.error('Logged in using ChatGPT');process.exit(0);
+ }
+ fs.writeFileSync(process.env.RECORD,home);`);
+ const auth=path.join(f.home,'.codex/auth.json');
+ fs.writeFileSync(auth,'invalid');
+ const invalid=f.invoke(['--exec','--message','check']);
+ assert.equal(invalid.status,1);assert.match(invalid.stderr,/cannot read credentials.*codex login/);
+ assert.doesNotMatch(invalid.stderr,/PRIVATE-DATA/);assert.ok(!fs.existsSync(f.record));
+ fs.unlinkSync(auth);
+ const missing=f.invoke([]);
+ assert.equal(missing.status,1);assert.match(missing.stderr,/signed out.*codex login.*CODEX_HOME/);
+ assert.ok(!fs.existsSync(f.record));
+ f.env.RUNTIME_KEYRING='yes';
+ assert.equal(f.invoke([]).status,0);
+ const runtime=fs.readFileSync(f.record,'utf8');
+ assert.notEqual(runtime,f.env.CODEX_HOME);assert.ok(missing.stderr.includes(runtime));
+ delete f.env.RUNTIME_KEYRING;
+ fs.writeFileSync(auth,'AUTH-SECRET-FIXTURE');
+ const launched=f.invoke(['--exec','--message','check'],'implementer');
+ assert.equal(launched.status,0,launched.stderr);
+ const other=fs.readFileSync(f.record,'utf8');
+ assert.notEqual(other,runtime);assertLinked(path.join(other,'auth.json'),auth);
+});
+
 test('print-launch prepares Codex bundle and home exactly as exec, without launching or printing inherited secrets',t=>{
  const f=fixture(t),result=f.invoke(['--print-launch']);
  assert.equal(result.status,0,result.stderr);assert.equal(result.stderr,'');
@@ -407,6 +446,32 @@ test('explain keeps runtime home unprepared',t=>{
  assert.equal(fs.existsSync(f.record),false);
 });
 
+test('large workspace instructions reach Claude and its native agent on a short command line',t=>{
+ const f=fixture(t,'claude'),workspace='Read "this" file in C:\\work. ✓ '.repeat(1800)+'End of workspace.';
+ fs.writeFileSync(path.join(f.root,'workspace.yaml'),'instructions: '+JSON.stringify(workspace)+'\n');
+ fs.appendFileSync(path.join(f.root,'agents/planner.yaml'),'instructions: Plan carefully.\nsubagents: {worker: {agent: implementer, mode: native, harness: claude}}\n');
+ fs.appendFileSync(path.join(f.root,'agents/implementer.yaml'),'instructions: Check the plan.\n');
+ writeHarness(f.bin,'claude',`
+ const fs=require('node:fs'),args=process.argv.slice(2);
+ const value=flag=>args[args.indexOf(flag)+1],read=file=>fs.readFileSync(file,'utf8');
+ const agents=value('--agents'),print=args.includes('--print');
+ const {worker}=JSON.parse(print && !agents.startsWith('{')?read(agents):agents);
+ const start=worker.prompt.indexOf(process.env.HOME);
+ const child=print || start<0 ? worker.prompt : read(worker.prompt.slice(start,worker.prompt.indexOf('.md',start)+3));
+ fs.writeFileSync(process.env.RECORD,JSON.stringify({
+   argv:process.argv,prompt:read(value('--append-system-prompt-file')),child
+ }));`);
+ for(const headless of [false,true]){
+  const result=f.invoke(headless?['--exec','--message','Go']:[]);
+  assert.equal(result.status,0,result.stderr);
+  const {argv,prompt,child}=JSON.parse(fs.readFileSync(f.record,'utf8'));
+  assert.ok(JSON.stringify(argv).length<8000,'leave room for Windows quoting and wrappers');
+  assert.ok(prompt.startsWith(workspace+'\n\nPlan carefully.\n'));
+  assert.ok(prompt.endsWith('LAUNCH CONTEXT\nheadless: '+headless));
+  assert.ok(child.startsWith(workspace+'\n\nCheck the plan.\n'));
+ }
+});
+
 test('a native print-mode Claude run through passthrough is marked headless, so its session hook stays quiet (review F-1)',t=>{
  const f=fixture(t,'claude');
  for(const native of [['--print'],['-p'],['-pc'],['--output-format','json','-p']]){
@@ -638,6 +703,38 @@ test('Windows links Codex config files as hard links it still recognizes on the 
  assert.equal(fs.readFileSync(path.join(runtime,'skills/proof/SKILL.md'),'utf8'),'Proof skill');
 });
 
+test('hard-linked Codex auth follows replacement and logout in the native home',t=>{
+ const f=fixture(t),bundle=build(f.root,'planner',f.target);
+ withoutFileSymlinks(t);
+ const prepare=()=>codexHome(bundle,'main',{...f.env},f.home);
+ const auth=path.join(f.home,'.codex/auth.json'),linked=path.join(prepare(),'auth.json');
+ fs.writeFileSync(auth+'.new','new login');fs.renameSync(auth+'.new',auth);
+ prepare();assertLinked(linked,auth);assert.equal(fs.readFileSync(linked,'utf8'),'new login');
+ fs.unlinkSync(auth);prepare();assert.equal(fs.existsSync(linked),false);
+});
+
+test('a concurrent Codex login survives stale link cleanup and a sibling refresh is reused',t=>{
+ const f=fixture(t),bundle=build(f.root,'planner',f.target);
+ withoutFileSymlinks(t);
+ const prepare=()=>codexHome(bundle,'main',{...f.env},f.home);
+ const auth=path.join(f.home,'.codex/auth.json'),runtime=prepare(),linked=path.join(runtime,'auth.json');
+ // Simulate another writer immediately after the launcher observes the old file.
+ const stat=fs.lstatSync;
+ let concurrent;
+ t.mock.method(fs,'lstatSync',(file,...args)=>{
+  const result=stat(file,...args);
+  if(file===linked && concurrent){const run=concurrent;concurrent=undefined;run();}
+  return result;
+ });
+ fs.writeFileSync(auth+'.new','refreshed');fs.renameSync(auth+'.new',auth);
+ concurrent=prepare;
+ assert.equal(prepare(),runtime);assertLinked(linked,auth);
+ fs.unlinkSync(auth);
+ concurrent=()=>{fs.writeFileSync(linked+'.new','independent login');fs.renameSync(linked+'.new',linked);};
+ assert.throws(prepare,/Conflicting runtime path/);
+ assert.equal(fs.readFileSync(linked,'utf8'),'independent login');
+});
+
 test('hard-linked runtime paths keep refusing files Agent Farm does not own',t=>{
  const f=fixture(t),bundle=build(f.root,'implementer',f.target);
  withoutFileSymlinks(t);
@@ -693,7 +790,7 @@ function mcpFixture(t,harness) {
 }
 const userCodexConfig='model = "gpt"\n[mcp_servers.mine]\ncommand = "mine-cmd"\n[mcp_servers.mine.env]\nTOKEN = "USER-MCP-SECRET"\n[mcp_servers."orchestra_svc"]\ncommand = "user-svc"\n[profiles.x]\nmodel = "y"\n';
 
-test('Claude launches stay strict by default and print nothing about MCP',t=>{
+test('Default Claude launches tell the person and agent which MCP servers strict mode excluded',t=>{
  const f=mcpFixture(t,'claude');
  fs.writeFileSync(path.join(f.home,'.claude.json'),JSON.stringify({mcpServers:{mine:{command:'x',env:{TOKEN:'USER-MCP-SECRET'}}},projects:{[f.target]:{mcpServers:{local_one:{command:'y'}}}}}));
  fs.writeFileSync(path.join(f.target,'.mcp.json'),JSON.stringify({mcpServers:{project_one:{command:'z'}}}));
@@ -701,9 +798,17 @@ test('Claude launches stay strict by default and print nothing about MCP',t=>{
  // Regression: strict is the default by design; loading the user's servers is opt-in.
  // The argv main launches with before the opt-in existed.
  assert.deepEqual(launch.argv.slice(0,9),['claude','--dangerously-skip-permissions','--model','test','--plugin-dir',path.join(launch.bundle,'main'),'--mcp-config',path.join(launch.bundle,'main','mcp.json'),'--strict-mcp-config']);
- assert.deepEqual(launch.mcp,{mode:'strict',user_servers:['mine','local_one','project_one'],overridden:[]});
+ const hint=launch.mcp.hint;
+ assert.match(hint,/3 of your MCP servers \(mine, local_one, \+1\).*--inherit-mcp/);
+ assert.ok(launch.argv[launch.argv.indexOf('--append-system-prompt')+1].includes(hint));
+ assert.doesNotMatch(launch.argv[launch.argv.indexOf('--append-system-prompt')+1],/project_one/);
+ assert.equal(JSON.parse(f.invoke(['--explain']).stdout).mcp.hint,hint);
  assert.equal(launch.env.AGENT_FARM_MCP,undefined);
- const ran=f.invoke(['--exec']);assert.equal(ran.status,7);assert.equal(ran.stderr.includes('MCP'),false);
+ const ran=f.invoke(['--exec']);assert.equal(ran.status,7);assert.deepEqual(ran.stderr.split(/\r?\n/).filter(line=>line.includes('MCP')),[hint]);
+ assert.doesNotMatch(ran.stderr,/USER-MCP-SECRET/);
+ assert.doesNotMatch(f.invoke(['--exec','--strict-mcp']).stderr,/--inherit-mcp/);
+ f.settings({mcp:'strict'});
+ assert.doesNotMatch(f.invoke(['--exec']).stderr,/--inherit-mcp/);
  assert.ok(JSON.parse(fs.readFileSync(f.record,'utf8')).args.includes('--strict-mcp-config'));
 });
 
@@ -761,6 +866,8 @@ test('a Codex provider config carries the user mcp_servers over only on inherit,
   f.settings({provider,...(mcp?{mcp}:{})});
   const launch=JSON.parse(f.invoke(['--print-launch']).stdout);homes[mcp]=launch.env.CODEX_HOME;
   const data=parseToml(fs.readFileSync(path.join(launch.env.CODEX_HOME,'config.toml'),'utf8'));
+  if(!mcp)assert.match(launch.mcp.hint,/1 of your MCP servers \(mine\).*--inherit-mcp/);
+  else assert.equal(launch.mcp.hint,undefined);
   assert.equal(data.model_provider,'cliproxy');assert.equal(data.profiles,undefined);assert.equal(data.model,undefined);
   // Codex merges same-named tables, so the user's orchestra_svc is left out and the profile's connection stands alone.
   if(mcp==='inherit')assert.deepEqual(data.mcp_servers,{mine:{command:'mine-cmd',env:{TOKEN:'USER-MCP-SECRET'}}});
@@ -775,6 +882,8 @@ test('a Codex provider config carries the user mcp_servers over only on inherit,
 test('inherit skips a user Codex server holding a multi-line string and names it',t=>{
  const f=mcpFixture(t,'codex');
  fs.writeFileSync(path.join(f.home,'.codex/config.toml'),'developer_instructions = """\nExample:\n[mcp_servers.example]\ncommand = "demo"\n"""\n[mcp_servers.multi]\ncommand = "x"\nnote = \'\'\'\n[not.a.header]\n\'\'\'\n[mcp_servers.plain]\ncommand = "y"\n');
+ f.settings({provider});
+ assert.match(JSON.parse(f.invoke(['--explain']).stdout).mcp.hint,/1 of your MCP servers \(plain\)/);
  f.settings({provider,mcp:'inherit'});
  const result=f.invoke(['--print-launch']);assert.equal(result.status,0,result.stderr);
  const launch=JSON.parse(result.stdout);

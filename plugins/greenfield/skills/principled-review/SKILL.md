@@ -1,15 +1,15 @@
 ---
 name: principled-review
-description: Spawn parallel review agents for the code-quality principles the diff touches, each with project-aware discovery.
+description: Check the relevant review principles against the project's conventions.
 argument-hint: "[branch name or PR number]"
 disable-model-invocation: true
 ---
 
 # Principled Review
 
-Review a branch or PR against the code-quality principles below that its
-diff touches, in parallel. Each principle is checked by a dedicated sub-agent that first discovers the
-project's own conventions, then evaluates the diff against them.
+Start with one lead at the selected effort and zero sub-reviewers, including for
+review-only tasks. Check the requested behaviour first. Follow-ups stay with
+one lead and cover only the fix diff and the original findings.
 
 ## Step 1: Gather Context
 
@@ -20,7 +20,7 @@ Otherwise, if a PR number is provided, fetch its metadata to get the
 correct base:
 
 ```bash
-# PR provided — use its base and head
+# Use the PR base and head
 gh pr view "$pr_number" --json baseRefName,headRefName,headRefOid
 # Then diff against the PR's actual base
 git diff "$base_ref"..."$head_ref" --name-only
@@ -48,8 +48,7 @@ the PR with `gh pr view` and each issue it closes or references with
 
 ## Step 2: Project Discovery
 
-Before spawning agents, gather the project's conventions so each agent
-reviews against what the project actually does, not generic assumptions.
+Gather the project's conventions before evaluating the diff.
 
 1. Read `AGENTS.md` and/or `CLAUDE.md` at the repo root and in changed directories
 2. Read lint/build configuration (tsconfig, pyproject.toml, Cargo.toml, .eslintrc, etc.)
@@ -64,24 +63,28 @@ Compose a `PROJECT_CONTEXT` block summarizing:
 - Testing patterns
 - Any project-specific review criteria
 
-## Step 3: Spawn the Applicable Review Agents in Parallel
+## Step 3: Check the applicable principles
 
 Read the diff, then choose principles by the review's size. The `review` skill sizes the range first (its Size step); run on your own, size it the same way with `../review/scripts/review-size.mjs` when it is bundled, or use standard.
 
 | Size | Principles that run |
 | --- | --- |
-| small | 4, 5 and 13; plus 9 when the diff adds or changes a query, data access, or work on a hot path, and 12 when there is a spec or cover sheet. 3 to 5 agents. Skip 3: a small batch has no scope to creep |
-| standard | 3, 4, 5, 12 and 13, plus those the diff makes relevant: 9 for queries, data access or hot paths; 14 and 15 when behaviour or tests changed; the rest only when relevant files changed (for example 7 and 10 only when UI components changed). Up to 10 agents |
+| small | 4, 5 and 13; plus 9 when the diff adds or changes a query, data access, or work on a hot path, and 12 when there is a spec or cover sheet. Skip 3: a small batch has no scope to creep |
+| standard | 3, 4, 5, 12 and 13, plus those the diff makes relevant: 9 for queries, data access or hot paths; 14 and 15 when behaviour or tests changed; the rest only when relevant files changed (for example 7 and 10 only when UI components changed). Up to 10 principles |
 | large | every relevant principle, up to all 15 |
 
 Principle 13 (security and PHI) runs at every size, and 12 joins at every size when a spec or cover sheet exists. List every skipped principle in one line with the reason; the `review` skill copies the Ran/Skipped line into its Principles section.
 
-Spawn the chosen agents in parallel in a single message. Pass each
-agent the branch name, changed file list, and the PROJECT_CONTEXT block.
+Apply the selected principles yourself. On an initial review, use at most two
+specialists total, only for a large diff or an unresolved authentication,
+security, data-loss or concurrency risk. Give each one a distinct question
+that could change a finding, the same range, relevant files and project context.
+Specialists work alone. When effort is unpinned, escalate to high effort only after recording a concrete
+uncertainty and how deeper reasoning could resolve it.
 
-**Sub-agent model rules (hard requirement):**
+Specialist defaults for fields the launch and helper leave unspecified
 - Claude harness: each sub-agent uses claude-sonnet-5-6 with reasoning: medium
-- Codex harness: each sub-agent uses gpt-6.2-sol with reasoning: low on the ultrafast speed
+- Codex harness: each sub-agent uses gpt-6.3-astra with reasoning: low
 
 ### Principle 1: Reuse Over Recreation
 
@@ -175,7 +178,7 @@ WHAT TO CHECK:
 1. Get the full diff: git diff {diff_range}
 2. Read CLAUDE.md/AGENTS.md for explicitly forbidden patterns
 3. Check that import style matches the project's convention (aliases,
-   relative paths, barrel exports — whatever the project uses)
+   relative paths, barrel exports)
 4. Verify error handling follows the project's established pattern
 5. Look for dynamic imports that should be static (or vice versa per
    project convention)
@@ -186,7 +189,7 @@ WHAT TO CHECK:
    missing injection. Name the cycle or root cause. Framework lazy
    loading (React.lazy, Next.js dynamic, Python TYPE_CHECKING) is fine.
 
-SMELL BASELINE (always applies, even when the repo documents nothing —
+SMELL BASELINE (always applies, even when the repo documents nothing,
 from Fowler's Refactoring ch.3; repo standards override these):
 - Mysterious Name: a function/variable/type whose name doesn't reveal
   what it does. Rename it.
@@ -272,8 +275,7 @@ WHAT TO CHECK:
 3. Find exemplar files: identify the most mature or well-structured
    modules in the backend and use them as the reference
 4. Check for consistent patterns in:
-   - Request handling (middleware, decorators, handlers — whatever the
-     project uses)
+   - Request handling (middleware, decorators, handlers)
    - Service/business logic layer separation
    - Error handling and error types
    - Database access patterns (ORM, query builders, raw queries)
@@ -419,7 +421,7 @@ Changed files: {file_list}
 
 THE PRINCIPLE: Temporary, optional, or removable features should be
 self-contained. Removing or adding the feature should require touching
-as few files as possible — ideally ONE.
+as few files as possible, ideally one.
 
 Problems with non-self-contained components:
 - Removing a feature requires changes across multiple files
@@ -462,7 +464,7 @@ Inconsistency here causes LLMs to proliferate competing approaches.
 WHAT TO CHECK:
 1. Get the full diff: git diff {diff_range}
 2. Identify the project's data layer (e.g., TanStack Query, SWR, Redux,
-   Apollo, tRPC, Zustand, REST clients, ORM patterns — whatever is used)
+   Apollo, tRPC, Zustand, REST clients, ORM patterns)
 3. Find the project's exemplar files for data access patterns
 4. Check new code against the established patterns:
    - Cache/query key structure: consistent with existing keys?
@@ -483,7 +485,7 @@ recommendations.
 ### Principle 12: Spec Fidelity
 
 ```
-Review the diff for SPEC FIDELITY — does this change actually implement
+Review the diff for SPEC FIDELITY. Does this change actually implement
 what was asked for?
 
 PROJECT_CONTEXT: {project_context}
@@ -495,7 +497,7 @@ quality so a clean code pass cannot hide a wrong feature.
 
 WHAT TO CHECK:
 1. Get the full diff: git diff {diff_range}
-2. Find the spec source — look for:
+2. Find the spec source by checking the following.
    a. Issue references in commit messages (#123, Closes #45, etc.)
       and fetch them via gh issue view
    b. PR description and linked issues
@@ -508,8 +510,7 @@ WHAT TO CHECK:
       looks wrong
 5. Quote the spec line for each finding
 
-If no spec/issue can be found, report "no spec available" and skip —
-do not invent requirements.
+If no spec/issue can be found, report "no spec available" and skip this check.
 
 OUTPUT: PASS/WARN/FAIL/SKIPPED status, the one-line claim, missing
 requirements with spec quotes, scope creep findings, wrong
@@ -525,8 +526,8 @@ This principle runs on every review, whatever the size.
 PROJECT_CONTEXT: {project_context}
 Changed files: {file_list}
 
-THE PRINCIPLE: Every value that originates outside the process — user
-input, client data, LLM output, webhook, file, external API — crosses
+THE PRINCIPLE: Every value that originates outside the process (user
+input, client data, LLM output, webhook, file, external API) crosses
 a trust boundary. Each boundary needs a control at the sink. Map
 boundaries first, then check controls.
 
@@ -584,14 +585,14 @@ dangerous defaults, recommendations.
 ### Principle 14: Test Integrity
 
 ```
-Review the diff for TEST INTEGRITY — does each test actually prove
+Review the diff for TEST INTEGRITY. Does each test actually prove
 something about real behavior?
 
 PROJECT_CONTEXT: {project_context}
 Changed files: {file_list}
 
 THE PRINCIPLE: A test exists to catch a real regression. A test that
-passes whether the code works or not is worse than no test — it gives
+passes whether the code works or not is worse than no test. It gives
 false confidence and costs maintenance. Every test should answer: "if
 production broke in this way, would this test fail?"
 
@@ -617,7 +618,7 @@ WHAT TO CHECK:
    - Assertions that restate the setup ("set X to 5, assert X is 5")
 
    DEAD ON ARRIVAL: Would this test catch a regression?
-   - Flip the logic in the code under test — does the test fail? If
+   - Flip the logic in the code under test. Does the test fail? If
      you can't tell from reading it, flag it
    - Tests with no assertions or only try/catch with no rethrow
    - Tests that catch errors and assert nothing about them
@@ -638,7 +639,7 @@ assert instead.
 ### Principle 15: Test Strategy
 
 ```
-Review the diff for TEST STRATEGY — are we testing the right things,
+Review the diff for TEST STRATEGY. Are we testing the right things,
 at the right level, without waste?
 
 PROJECT_CONTEXT: {project_context}
@@ -652,7 +653,7 @@ wasted lines of code.
 
 WHAT TO CHECK:
 1. Get the full diff: git diff {diff_range}
-2. Identify what the PR changes functionally — the actual behaviors
+2. Identify what the PR changes and which behaviors
    that could break in production
 3. Check test coverage strategy:
 
@@ -681,7 +682,7 @@ WHAT TO CHECK:
    PRODUCTION FIDELITY: Does the test environment reflect reality?
    - Test data that's nothing like production data (single-character
      strings, sequential IDs starting at 1, empty optional fields)
-   - Missing concurrency — testing a concurrent system sequentially
+   - Concurrency gaps from testing a concurrent system sequentially
    - Environment differences that would hide real bugs (different DB
      engine, disabled auth, relaxed validation)
 
@@ -696,7 +697,7 @@ should be deleted, production fidelity gaps, recommendations.
 
 ## Step 4: Aggregate Results
 
-After the started agents complete, aggregate into a final report:
+Reconcile your checks and any specialist evidence once. For a PR review, use the review template and severity rubric. For a standalone principle report, use this format.
 
 ```markdown
 # Principled Review: {branch}
@@ -724,22 +725,22 @@ After the started agents complete, aggregate into a final report:
 Ran: {n, names} · Skipped: {names - reason each, or "none"}
 
 ## Critical Issues (Must Fix)
-{Aggregate critical issues from all agents}
+{Aggregate critical issues}
 
 ## Warnings
-{Aggregate warnings from all agents}
+{Aggregate warnings}
 
 ## Detailed Reports
-{Each agent's full report under its principle heading}
+{Evidence for each failed principle}
 ```
 
 ## Scoring Rules
 
-- Any agent FAIL → overall FAIL
-- Any agent WARN (none FAIL) → overall WARN
-- Principle 5 (Single Way) violations are weighted most heavily
+- Any principle FAIL → overall FAIL
+- Any principle WARN (none FAIL) → overall WARN
+- Rank findings by consequences for real callers
 - Skipped principles count as N/A
-- Principles 6, 7, 9, 11 report N/A when their domain has no changes — N/A
+- Principles 6, 7, 9, 11 report N/A when their domain has no changes. N/A
   does not affect the overall score
 - Principle 12 reports SKIPPED when no spec/issue is found
 - Mismatched data-layer patterns (Principle 11) are CRITICAL severity
@@ -750,5 +751,5 @@ Ran: {n, names} · Skipped: {names - reason each, or "none"}
   severity
 - Principles 14, 15 report N/A when the diff contains no test changes and
   no testable behavior changes
-- Test theater (Principle 14) — tests that pass with broken code — is a
+- Test theater (Principle 14, tests that pass with broken code) is a
   CRITICAL finding

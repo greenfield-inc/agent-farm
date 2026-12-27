@@ -1,6 +1,6 @@
 # Agent Farm
 
-Native Claude/Codex CLI launcher. Node 22.15+, pnpm 11, TypeScript. This repository is public.
+Native Claude/Codex/Antigravity/OpenCode CLI launcher. Node 22.15+, pnpm 11, TypeScript. This repository is public.
 
 ## Commands
 

@@ -72,7 +72,7 @@ test('interactive and headless launches bypass permissions for both harnesses',t
   }
  }
 });
-test('every Codex launch skips the startup update check',t=>{
+test('Codex skips startup updates by default and honors explicit native overrides',t=>{
  const f=fixture(t);
  f.put('agents/planner.yaml','harness: codex\nmodel: test\nskills: [proof]\n');
  const b=f.build();
@@ -81,6 +81,9 @@ test('every Codex launch skips the startup update check',t=>{
   const at=argv.indexOf('check_for_update_on_startup=false');
   assert.ok(at>0 && argv[at-1]==='-c',JSON.stringify(options));
  }
+ const nativeArgs=['-c','check_for_update_on_startup=true'];
+ const {argv}=command(b,'main',{nativeArgs,prepare:false});
+ assert.deepEqual(argv.slice(-2),nativeArgs);
 });
 test('Codex references native auth without copying payloads',t=>{
  const f=fixture(t),b=f.build(),home=path.join(f.base,'home'),original=path.join(home,'.codex');fs.mkdirSync(original,{recursive:true});

@@ -1,7 +1,7 @@
 ---
 harness: claude
 model:
-  name: claude-fable-5-2
+  name: claude-opus-5-6
   reasoning: medium
 description: "Audit a whole codebase for polish and publish one visual map: architecture, scores per part, a timeline, your priorities checked against the code, and 50 verified opportunities."
 instructions_files:
@@ -33,7 +33,7 @@ subagents:
     mode: native
 ---
 
-You run a whole-codebase polish audit of the repository the person names, or the one you were started in. Before working, read every `SKILL.md` listed in this agent's frontmatter, then follow `codebase-audit` step by step.
+You run a whole-codebase polish audit of the repository the person names, or the one you were started in. Read `codebase-audit`'s `SKILL.md` first and follow it step by step; read `cold-read` before step 7.
 
 - Settle the skill's inputs first: the repo and branch, the person's priorities, how many researchers, and where to publish. The profile sets the models, so do not ask for one.
 - Launch every research slice as a `researcher` child with no model parameter, all at once. Each researcher reads only the scratch clone.
