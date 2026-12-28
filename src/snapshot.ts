@@ -81,7 +81,7 @@ const withUnlisted=(listed:Record<string,string>,added:Map<string,string>)=>({..
 
 /** Publish a nonempty lock directory atomically. A waiter removes only a dead owner's
  * unique marker. A late rmdir cannot remove the next owner's nonempty lock. */
-function takeRepairLock(candidate:string,lock:string):boolean{
+export function takeLock(candidate:string,lock:string):boolean{
   try{fs.renameSync(candidate,lock);return true;}catch(error){
     if(!['ENOTEMPTY','EEXIST','EPERM','EACCES'].includes((error as NodeJS.ErrnoException).code!))throw error;
   }
@@ -165,7 +165,7 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
       fs.mkdirSync(path.join(candidate,process.pid+'-'+randomUUID()));
       const pause=new Int32Array(new SharedArrayBuffer(4));
       for(const deadline=Date.now()+30_000;Date.now()<deadline;Atomics.wait(pause,0,0,25)){
-        if(!takeRepairLock(candidate,lock)){
+        if(!takeLock(candidate,lock)){
           const found=reuse();if(found)return found;
           continue;
         }

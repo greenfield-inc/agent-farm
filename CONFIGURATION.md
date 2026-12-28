@@ -7,7 +7,7 @@ generated launch bundles, which read it at dispatch time. The bare
 `agent-farm` menu, `init`, and `doctor` always use `$HOME/.config/agent-farm`.
 
 ```text
-settings.json                  Host settings: telemetry, usage, provider, default_plugin, mcp, registry
+settings.json                  Host settings: telemetry, usage, provider, default_plugin, mcp, registry, subagent_limit
 profiles/
   planner.yaml                 CLI entry point with claude and codex variants
   implementer.yaml             CLI entry point: agent: implementer
@@ -612,9 +612,12 @@ the token can't say which one started the parent. Precedence, highest first: a c
 the profile or set preset, the agent's own setting. A name matching a process
 link runs the parent's compiled route headless, exactly as its dispatcher does.
 
-An agent's instructions start with its links: the shared command once, then one
-line per link. The agent's own text follows, and `LAUNCH CONTEXT` stays last. An
-agent with no links gets no such block.
+An agent's instructions start with its links. Outside Pane, a Claude or Codex
+agent is told to start them with its [subagent tools](#subagents). Inside Pane,
+in launches a host prepares (`--print-launch`, `--print-acp`) and on other
+harnesses, it gets the shared command once, then one line per link, as below. The
+agent's own text follows, and `LAUNCH CONTEXT` stays last. An agent with no links
+gets no such block.
 
 ```text
 Launch links. Start an agent with this command, changing only NAME to a name below: … Any other name is refused:
@@ -647,6 +650,72 @@ child runs the command, with the name filled in, as the tab's command.
 `AGENT_FARM_PARENT` or leave out `--parent`. The check catches wrong and stale
 names, keeps a host's tree of who started whom truthful, and records the
 parent, which is all it is for.
+
+### Subagents
+
+**Background agents run without permission prompts**, like every Agent Farm
+launch, and nobody is watching them. Read [Launch permissions](docs/operations.md#launch-permissions)
+before starting any.
+
+Outside Pane, a Claude or Codex agent with launch links or process children is a
+lead: it can start those agents, message them and get their results, on either
+model. It gets one MCP server, `agent_farm_subagents`, with these tools. The same
+actions are CLI commands that print JSON; in the lead's own shell they need no
+`--lead`. In your own shell, `--lead` takes its launch ID; an agent's shell can act
+only for that agent and refuses another `--lead`.
+
+| Tool | Command | What it does |
+|---|---|---|
+| `list` | `agent-farm subagents list` | The agents it can start, and those it started with their status and last result |
+| `start` | `agent-farm subagents start NAME --message TEXT` | Starts an agent in the background and names it, such as `builder-1`. Takes `directory`, `model`, `reasoning`, `speed` and `args` |
+| `send` | `agent-farm subagents send AGENT --message TEXT` | More work, or an answer. The agent keeps its conversation |
+| `wait` | `agent-farm subagents wait [AGENT...]` | Returns when an agent finishes, asks or fails, or after four minutes (`--timeout SECONDS`) with who is still working. A nested lead's wait can last longer, until it has a place among the agents at work |
+| `stop` | `agent-farm subagents stop AGENT` | Ends the agent, its commands and any agents it started. A message sent meanwhile runs afterwards |
+| `report` | `agent-farm subagents report --message QUESTION` | For a subagent: asks its lead a question |
+
+- **Who can message whom.** A lead and the agents it started, nobody else. A
+  subagent with links of its own is the lead of what it starts.
+- **Results.** An agent's final reply is its result. `wait` returns each result
+  once; `list` keeps the last one.
+- **Questions.** The agent calls `report` and ends its turn. Its status is
+  `question`, and the lead's next `send` is the answer.
+- **Busy agents.** A message to a working agent waits for its turn to end. Each
+  message is delivered at most once. When a turn ends before the harness showed it
+  had the message, the result says `"message": "unclear"`; it is not sent again.
+  A message can be up to 10,000 characters, so put a longer brief in a file.
+- **How many at once.** Four across a lead and everything started under it; the
+  rest wait. Set `"subagent_limit": 6` in `settings.json` to change it. An agent
+  blocked in its own `wait` doesn't count, and gets a place back before `wait` returns.
+  Known limit: cancelling a nested lead's `wait` can briefly let one more agent run.
+- **Failures.** After a crash, a usage limit or a stop, the result has the error
+  and the last output, and lists messages that were waiting as `not_sent`. Nothing
+  restarts by itself. A later `send` continues the conversation. Agent Farm ends
+  only processes it knows the agent started, and says so when it can't tell.
+- **Closing the lead.** Working agents finish their turn and waiting ones don't
+  start, at any level: agents started by its agents wait for the top lead too.
+  Resume the lead and the queue continues and it can collect the results. This also works after
+  `--switch-profile`.
+- **Workspace.** A lead launched with `--no-workspace` starts its agents without
+  one too.
+- **Files.** Agent Farm doesn't stop two agents from editing the same files. Give
+  each its own `directory`.
+
+There is no service: each turn is one background process that continues the
+harness's own conversation. Agents on `agy` and OpenCode can't be started this way
+yet; the launch command still runs them.
+
+`agent-farm subagents events --follow --lead ID` prints one JSON object per line
+for the lead and everything started under it, for another program to show. Each has
+`seq`, `at`, `event`, `id`, `name` and `lead`. The events are `started`, `sent`,
+`working`, `reported`, then `done`, `question`, `failed` or `stopped`.
+
+Messages, replies and raw harness output are kept, readable only by you, in
+`~/.local/state/agent-farm/subagents/`. Agent Farm never deletes them; delete a
+lead's folder there to remove its records. This is separate from telemetry, so
+turning content capture off doesn't stop it.
+
+Inside Pane, agents use `runpane` instead: these tools aren't added and the
+commands refuse to run.
 
 Agents may also declare launch arguments in frontmatter:
 
@@ -920,7 +989,7 @@ variant, harness, directory, entry kind (`profile` or `agent`), the
 launch ID, parent ref and link when it has a parent, under
 `~/.local/state/agent-farm/launches/`. Headless launches (`--exec`, process
 children) are recorded with `headless: true` so they can be found; they can't be
-resumed. `--explain` writes nothing, and `--print-launch` and `--print-acp` give
+resumed, except that a lead continues its own [subagents](#subagents). `--explain` writes nothing, and `--print-launch` and `--print-acp` give
 the printed launch an ID for its parent token and telemetry without a record.
 Claude uses an interactive launch's ID as its own session ID. Codex picks its own, so Agent Farm finds the
 top-level Codex session the launch started in its runtime Codex home. This managed

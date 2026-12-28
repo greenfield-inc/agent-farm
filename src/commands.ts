@@ -67,6 +67,26 @@ export const commands: Command[] = [
     ],
   },
   {
+    name: 'subagents',
+    usage: 'agent-farm subagents list | start NAME --message TEXT | send AGENT --message TEXT | wait [AGENT...] | stop AGENT | events [--follow]\n       agent-farm subagents report --message QUESTION',
+    group: 'launch',
+    description: 'Start and message a lead\'s Claude and Codex subagents outside Pane, as JSON: the same actions as the tools the lead has. Agents run in the background without permission prompts. NAME must be one of the lead\'s launch or process links. See CONFIGURATION.md, Subagents.',
+    flags: [
+      {name: 'lead', description: 'The lead\'s launch ID; an agent\'s own shell has it already (AGENT_FARM_PARENT)', type: 'string'},
+      {name: 'message', description: 'The message for start and send, or the question for report', type: 'string'},
+      {name: 'directory', description: 'start: folder the agent works in', type: 'string', default: 'the lead\'s'},
+      {name: 'model', description: 'start: model override; --reasoning, --speed and --arg work as in run', type: 'string'},
+      {name: 'timeout', description: 'wait: seconds before it returns with no results', type: 'string', default: '240'},
+      {name: 'follow', description: 'events: keep printing new events, one JSON object per line', type: 'boolean'},
+      {name: 'config-root', description: 'Configuration directory', type: 'string', default: 'the lead\'s'},
+    ],
+    examples: [
+      'agent-farm subagents start builder --message "Fix the login test"',
+      'agent-farm subagents send builder-1 --message "Also cover the empty password"',
+      'agent-farm subagents events --follow --lead 4f07cdb3-6e0d-4926-b680-917e38acccc4',
+    ],
+  },
+  {
     name: 'init',
     usage: 'agent-farm init [--full]',
     group: 'start',

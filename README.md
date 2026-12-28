@@ -154,6 +154,14 @@ publish the same name: if another installed plugin also has an `implementer`,
 `--arg` values are declared by each agent; `agent-farm inspect PROFILE` lists
 them. Run `agent-farm help run` for all flags.
 
+### Subagents
+
+In a plain terminal, a lead on Claude or Codex can start the agents its profile
+lists, on either model, send them more work, answer their questions and collect
+their results. Just ask it: "have your implementer fix this and your reviewer
+check it". They work in the background **without permission prompts**, up to four at
+once. See [Subagents](CONFIGURATION.md#subagents).
+
 ### Dashboard
 
 `agent-farm ui` opens a local browser dashboard with **Sessions** and
@@ -242,3 +250,10 @@ plugins, workspaces and trust, launch arguments, telemetry, and providers.
 The bundled plugins are not all edited here. `plugins/orchestra/` is generated
 from upstream by a script, so hand edits to it are overwritten. `plugins/greenfield/`
 and `plugins/machine-security/` are written here. See [RUNBOOK.md](RUNBOOK.md#update-bundled-plugins).
+
+## License
+
+Agent Farm is licensed under [Apache 2.0](LICENSE). A few bundled files come from
+other projects and keep their own licenses, listed in
+[Third-party notices](plugins/greenfield/THIRD_PARTY_NOTICES.md). They include the
+`tdd` and `codebase-design` skills (MIT), which the orchestra plugin also carries.

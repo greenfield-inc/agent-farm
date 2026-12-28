@@ -6,6 +6,12 @@ syntax, see [CONFIGURATION.md](../CONFIGURATION.md). For releases, see
 
 ## Launch permissions
 
+**Agents run without permission prompts, including the
+[subagents](../CONFIGURATION.md#subagents) a lead starts in the background, which
+nobody is watching.** They can change and delete files, run commands and use every
+connection they were given. Start them only in folders you trust, and stop one with
+`agent-farm subagents stop`.
+
 Codex runs with `--yolo`, which bypasses approval prompts and sandboxing.
 Claude and `agy` bypass permission checks with `--dangerously-skip-permissions`.
 OpenCode defaults to `--auto`, which approves actions unless explicitly denied.
