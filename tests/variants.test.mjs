@@ -170,6 +170,27 @@ test('a named variant launches without the default notice',t=>{
  assert.equal(r.status,0,r.stderr);assert.equal(r.launched,'claude');assert.doesNotMatch(r.stderr,/Using |Try another variant/);
 });
 
+test('an undeclared argument suggests the same launch without exposing the inputs',t=>{
+ const f=launcher(t);
+ const result=f.invoke('planner:claude',['--arg','parent=private.json','--arg=source=brief.md','--message','private prompt','--','private native argument']);
+ assert.equal(result.status,1);assert.equal(result.launched,undefined);
+ assert.match(result.stderr,/planner-claude does not declare argument parent; accepted arguments: none/);
+ assert.match(result.stderr,/Try without --arg: agent-farm run planner:claude --config-root .* --directory .* --no-workspace$/m);
+ assert.doesNotMatch(result.stderr,/private\.json|private prompt|private native|brief\.md|Try another variant/);
+});
+
+test('the argument hint preserves the plugin name and inspection mode',t=>{
+ const f=launcher(t),host=withPlugin(t,f);
+ const invoke=args=>spawnSync(process.execPath,[cli,...args],{cwd:f.base,env:f.env,encoding:'utf8'});
+ const result=invoke(['run','fixture/planner:codex','--explain','--config-root='+path.basename(host),'--no-workspace','--arg=source=brief.md']);
+ assert.equal(result.status,1);
+ const retry=result.stderr.match(/Try without --arg: agent-farm (.*)$/m)?.[1];
+ assert.equal(retry,'run fixture/planner:codex --explain --config-root=host --no-workspace');
+ const launched=invoke(retry.split(' '));
+ assert.equal(launched.status,0,launched.stderr);
+ assert.equal(JSON.parse(launched.stdout).variant,'codex');
+});
+
 test('an unknown variant fails listing the valid ones',t=>{
  const f=launcher(t),r=f.invoke('planner:gemini');
  assert.equal(r.status,1);assert.equal(r.launched,undefined);
