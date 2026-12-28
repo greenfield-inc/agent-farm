@@ -8,7 +8,7 @@ import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace} from './workspaces.js';
 import {build,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
-import {run,execute,harnessNames,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,type Harness,type LaunchContext} from './runtime.js';
+import {run,execute,harnessNames,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,shellArgument,UndeclaredArgument,type Harness,type LaunchContext} from './runtime.js';
 import {differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
 import {checkParent,resumeLink} from './links.js';
 import {spawnSync} from 'node:child_process';
@@ -97,6 +97,7 @@ function recordedSnapshot(reference:string,directory:string,recorded:string|unde
 }
 /** A resume that can't be honoured; printed as is, without the variant hint. */
 class StartFresh extends Error {}
+let argumentHint:(()=>string)|undefined;
 let launching:{root:string;requested:string;workspace:Parameters<typeof resolveProfile>[2]}|undefined;
 /** The earlier snapshot (given, recorded or inherited) names are being resolved from, so a failure can say how old it is. */
 let resolvingFrom:string|undefined;
@@ -308,6 +309,16 @@ try {
     if (values.reload && values.resume===undefined) throw new Error('--reload takes a new snapshot for a resume; use it with --resume ID');
     if (values.reload && values.snapshot!==undefined) throw new Error('Choose only one of --snapshot or --reload');
     if (values.snapshot==='') throw new Error('--snapshot needs the path of a snapshot folder');
+    // Keep the caller's link name and launch flags. Leave prompts, --arg values and native argv out of stderr.
+    if (values.arg) argumentHint=()=>{
+      const flags=tokens.flatMap(t=>{
+        if (t.kind!=='option' || ['arg','message','native-arg'].includes(t.name)) return [];
+        if (t.value===undefined) return [t.rawName];
+        const value=shellArgument(t.value,'<value>');
+        return t.inlineValue ? [`${t.rawName}=${value}`] : [t.rawName,value];
+      });
+      return ['agent-farm run',positionals[1],...flags].join(' ');
+    };
     const realRoot=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),options={directory,noWorkspace:values['no-workspace']};
     const interactive=!values.exec&&!values['print-launch']&&!values['print-acp']&&!values.build&&!values.explain&&!!process.stdin.isTTY&&!!process.stderr.isTTY;
     // Workspaces, provider, telemetry, records and trust come from the real config root; names resolve from the snapshot.
@@ -395,8 +406,10 @@ try {
   }
   }
 } catch (error) {
-  const message=error instanceof Error ? error.message : String(error),variant=!(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
-  const detail=variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message;
+  const message=error instanceof Error ? error.message : String(error);
+  const retry=error instanceof UndeclaredArgument && argumentHint?.();
+  const variant=!retry && !(error instanceof StartFresh) && !(error instanceof SnapshotUnreadable) && launching && variantHint(launching.root,launching.requested,launching.workspace);
+  const detail=retry ? `${message}. Try without --arg: ${retry}` : variant ? `${variant.failed} failed to start: ${message.replace(/\.$/,'')}.${variant.hint}` : message;
   console.error('error:',detail.split('\n').map(visible).join('\n'));
   if (resolvingFrom) console.error(`Resolved from snapshot ${resolvingFrom}, taken ${JSON.parse(fs.readFileSync(path.join(resolvingFrom,'snapshot.json'),'utf8')).created_at}.`);
   if (launchRoot) for (const off of switchedOff(launchRoot)) console.error(off);

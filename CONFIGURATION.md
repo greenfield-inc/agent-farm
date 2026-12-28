@@ -750,8 +750,13 @@ In a repository, add `/.agent-farm/snapshots/` to `.gitignore`, as for
 
 ## Launch overrides and context
 
-The repeatable `--arg key=value` flag sets declared arguments. `--model`,
-`--reasoning`, and `--speed` override the entry agent's settings for that launch.
+The repeatable `--arg key=value` flag sets declared arguments. An undeclared
+key stops the launch. The error lists the accepted arguments and shows a
+retry command for the same target. The command omits all `--arg` values,
+the message and native arguments. Add back any inputs you need.
+
+`--model`, `--reasoning`, and `--speed` override the entry agent's settings for
+that launch.
 Native and process child bindings can set `inherit_overrides: true` to take the parent's
 explicit model name and reasoning from a preset, workspace or command line.
 Each unspecified field keeps its child setting. A model name also selects

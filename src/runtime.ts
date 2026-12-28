@@ -440,6 +440,7 @@ export function verify(bundle: string): void {
   const expected = checksums(bundle);
   if (canonical(fileMap(bundle,runtimeCaches(expected))) !== canonical(expected)) throw new Error('Bundle integrity check failed; refusing modified bundle');
 }
+export class UndeclaredArgument extends Error {}
 function acceptedArguments(agent: Agent): string {
   const entries=Object.entries(agent.argument_definitions ?? {}).map(([key,item])=>item.values ? `${key} (${item.values.join('|')})` : `${key} (${item.type})`);
   return entries.length ? entries.join(', ') : 'none';
@@ -457,7 +458,7 @@ function resolveLaunch(agent: Agent, options: Pick<LaunchOptions,'headless'|'mod
     const separator=pair.indexOf('=');
     if (separator<1) throw new Error(`Agent ${agent.name} argument ${JSON.stringify(pair)} is malformed; use key=value. Accepted arguments: ${acceptedArguments(agent)}`);
     const key=pair.slice(0,separator),value=pair.slice(separator+1),definition=agent.argument_definitions?.[key];
-    if (!definition) throw new Error(`Agent ${agent.name} does not declare argument ${key}; accepted arguments: ${acceptedArguments(agent)}`);
+    if (!definition) throw new UndeclaredArgument(`Agent ${agent.name} does not declare argument ${key}; accepted arguments: ${acceptedArguments(agent)}`);
     if (definition.values && !definition.values.includes(value)) throw new Error(`Agent ${agent.name} argument ${key} value ${JSON.stringify(value)} is invalid; accepted: ${definition.values.join(', ')}. Accepted arguments: ${acceptedArguments(agent)}`);
     arguments_[key]=value;
   }
