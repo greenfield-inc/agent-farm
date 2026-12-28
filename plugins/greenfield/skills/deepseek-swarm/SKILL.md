@@ -63,7 +63,18 @@ Read `manifest.json` first. A failed worker leaves the others running and the CL
 
 Choose the smallest benchmark or prototype that separates the strongest contender from the baseline. Before running it, specify the metric and reversal threshold. Run both on the same real task, inputs and environment. Record measurements and limitations. If they contradict Stage 2, return the measurements to the same synthesizer for one revision.
 
-With or without a spike, save `synthesis.json` with plain text fields `title`, `summary`, `dissent` and `spike`. Include verified citations in the summary and say when the spike was skipped. Render the decision page and inspect it on phone and desktop. Keep it private because it embeds worker reports.
+Save the decision in `synthesis.json` using this format.
+
+```json
+{
+  "title": "Decision question",
+  "summary": "Recommendation with verified citations",
+  "dissent": "Strongest counterargument and missing evidence",
+  "spike": "Measurements against the baseline or why the experiment was skipped"
+}
+```
+
+Render the decision page and inspect it on phone and desktop. It embeds worker reports. Keep it local unless the person explicitly asks to publish or upload it.
 
 ```sh
 node "$skill/scripts/render-swarm.mjs" "$out/manifest.json" --synthesis synthesis.json --out "$out/decision.html"

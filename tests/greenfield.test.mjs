@@ -16,7 +16,7 @@ const root=fileURLToPath(new URL('../plugins/greenfield/',import.meta.url));
 // each with every variant. A link target is looked up as an agent, as Agent Farm does when it starts one.
 function entries(){
  const result=[],seen=new Set(),queue=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>({name:file.replace(/\.yaml$/,''),kind:'profile'}));
- for(const name of ['audits','code-smell-fixes','codebase-audit','customer-insights-loop'])queue.push({name,kind:'agent'});
+ for(const name of ['audits','code-smell-fixes','codebase-audit','customer-insights-loop','research-swarm'])queue.push({name,kind:'agent'});
  while(queue.length){
   const {name,kind}=queue.shift(),key=kind+':'+name;if(seen.has(key))continue;seen.add(key);
   const options=kind==='agent'?{agentOnly:true}:{},base=resolveProfile(root,name,undefined,options);

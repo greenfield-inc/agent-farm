@@ -26,4 +26,4 @@ subagents:
 
 Use `deepseek-swarm` to answer the user's original question. Keep raw reports and evidence in private scratch. Ask `prior-art-harvester` for source coverage and `proof-auditor` for independent checks before synthesis.
 
-For a design packet, use `research-and-product-design` to turn the evidence into options. Render the decision with `page`. Have `copy-editor` polish the wording and `cold-reader` apply `cold-read` to the final page with fresh context. Return the recommendation, its strongest objection, what would change it and the page path.
+For a design packet, use `research-and-product-design` to turn the evidence into options. Render the decision with `page`. Have `copy-editor` polish the wording and `cold-reader` apply `cold-read` to the final page with fresh context. Return the recommendation, its strongest objection, what would change it and the local page path. Keep pages local unless the person explicitly asks to publish or upload them.
