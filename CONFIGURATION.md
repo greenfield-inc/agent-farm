@@ -2169,7 +2169,6 @@ for a busy registry and recover the lock if its owner has exited.
 Authentication remains native. Environment-variable references remain references;
 Agent Farm does not resolve secret values into configuration. Remote login still
 uses `agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode]`.
-Add `--no-workspace` to this command or `agent-farm workspace show` to skip the workspace.
 Unload removes configuration, not credentials. Start fresh native sessions to
 observe changes. Project-level native settings can override global configuration.
 Claude Agent Farm `run` uses `--strict-mcp-config` by default; scoped launches use their

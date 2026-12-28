@@ -24,6 +24,27 @@ test('completed Codex responses count only new input and Claude cache durations 
  assert.equal(summary.cache_write_tokens,21);
 });
 
+test('Codex request and completion logs join only on the same trace and span without an exported span',()=>{
+ const request=event('codex.api_request',{model:'test'});
+ const completed=event('codex.sse_event',{'event.kind':'response.completed',input_token_count:20,output_token_count:7});
+ const {turns,summary}=normalizeConversation([],[
+  {...request,trace_id:'a',span_id:'1'},{...completed,trace_id:'a',span_id:'1'},
+  {...request,trace_id:'b',span_id:'1'},{...request,trace_id:'a',span_id:'2'}
+ ]);
+ assert.equal(summary.requests,3);
+ assert.equal(turns[0].model,'test');
+ assert.equal(turns[0].usage.output,7);
+});
+
+test('Claude split cache counts take precedence over a response body aggregate',()=>{
+ const {summary}=normalizeConversation([],[
+  event('api_request',{request_id:'r',cache_creation_5m_tokens:5,cache_creation_1h_tokens:6}),
+  event('api_response_body',{request_id:'r',body:{usage:{cache_creation_input_tokens:99,output_tokens:4}}})
+ ]);
+ assert.equal(summary.cache_write_tokens,11);
+ assert.equal(summary.output_tokens,4);
+});
+
 test('missing content and prices remain unavailable; unrelated request bodies are never guessed',()=>{
  const result=normalizeConversation([span()],[event('api_request_body',{request_body_id:'unmatched',body:JSON.stringify({system:'Unmatched instructions',messages:[]})}),event('assistant_response',{request_id:'request-1',response:'<REDACTED>'})]);
  assert.equal(result.turns.length,2);assert.equal(result.turns[0].instructions.length,0);assert.equal(result.turns[0].output.length,0);assert.equal(result.summary.cost_usd,null);assert.equal(result.summary.cost_complete,false);assert.equal(result.turns[1].kind,'unlinked');assert.equal(result.summary.requests,1);

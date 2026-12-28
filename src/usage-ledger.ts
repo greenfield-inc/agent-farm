@@ -73,12 +73,15 @@ export function projectName(directory:unknown):string|null {
 const repositoryName=(gitDirectory:string)=>{const base=path.basename(gitDirectory);return (base==='.git'?path.basename(path.dirname(gitDirectory)):base.replace(/\.git$/,''))||null;};
 
 function lock(file:string){
-  const token=process.pid+':'+randomUUID(),guard=file+'.guard';
+  const pidText=String(process.pid),guard=file+'.guard';
+  let owner:fs.BigIntStats;
   // Serialize stale-owner checks and replacement. A second waiter must never move a successor's lock.
   const pause=new Int32Array(new SharedArrayBuffer(4)),deadline=Date.now()+30_000;
   while(!withLock(guard,()=>{
-    if(fs.existsSync(file)){
+    const held=fs.statSync(file,{throwIfNoEntry:false});
+    if(held)try{
       const pid=Number(fs.readFileSync(file,'utf8').split(':')[0]);
+      if(!held.size&&Date.now()-held.mtimeMs<60_000)return false;
       if(Number.isSafeInteger(pid)&&pid>0){
         try{process.kill(pid,0);return false;}catch(error){
           if((error as NodeJS.ErrnoException).code!=='ESRCH')return false;
@@ -87,34 +90,48 @@ function lock(file:string){
       const stale=file+'.'+randomUUID();
       fs.renameSync(file,stale);
       fs.unlinkSync(stale);
+    }catch(error){
+      // An older writer can release its lock without taking the guard.
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
     }
-    fs.writeFileSync(file,token,{flag:'wx',mode:0o600});
-    return true;
+    // Legacy readers parse the entire file as a number. Publish a complete PID
+    // without replacing a lock that an older CLI may have just created.
+    const candidate=file+'.'+randomUUID();
+    fs.writeFileSync(candidate,pidText,{flag:'wx',mode:0o600});
+    try{
+      owner=fs.statSync(candidate,{bigint:true});
+      fs.linkSync(candidate,file);
+      return true;
+    }catch(error){
+      if((error as NodeJS.ErrnoException).code==='EEXIST')return false;
+      throw error;
+    }finally{fs.unlinkSync(candidate);}
   })){
     if(Date.now()>=deadline)throw new Error('Another usage run holds '+file);
     Atomics.wait(pause,0,0,200);
   }
-  const owns=()=>fs.existsSync(file)&&fs.readFileSync(file,'utf8')===token;
+  const owns=()=>{
+    const current=fs.statSync(file,{bigint:true,throwIfNoEntry:false});
+    return current&&current.dev===owner.dev&&current.ino===owner.ino&&current.mtimeNs===owner.mtimeNs&&fs.readFileSync(file,'utf8')===pidText;
+  };
   const check=()=>{if(!owns())throw new Error('Lost usage lock '+file);};
   let next=Date.now()+60_000;
   return {
     refresh(){
       if(Date.now()<next)return;
       check();
-      const now=new Date();fs.utimesSync(file,now,now);next=Date.now()+60_000;
+      const now=new Date();fs.utimesSync(file,now,now);
+      owner=fs.statSync(file,{bigint:true});next=Date.now()+60_000;
     },
     check,
     release(){withLock(guard,()=>{if(owns())fs.unlinkSync(file);});}
   };
 }
 
-function appendLines(file:string,rows:string[]){
-  const fd=fs.openSync(file,'a+',0o600);
-  try{
-    const size=fs.fstatSync(fd).size,last=Buffer.alloc(1);
-    if(size)fs.readSync(fd,last,0,1,size-1);
-    fs.appendFileSync(fd,(size&&last[0]!==10?'\n':'')+rows.join('\n')+'\n');
-  }finally{fs.closeSync(fd);}
+/** A complete final row counts toward deduplication even if the writer missed its newline. */
+function finishLine(fd:number){
+  const size=fs.fstatSync(fd).size,last=Buffer.alloc(1);
+  if(size&&fs.readSync(fd,last,0,1,size-1)===1&&last[0]!==10)fs.writeSync(fd,'\n',size);
 }
 
 /** This machine's folder of the ledger, opened for one run under a lock. A key is written once, and a Codex
@@ -132,11 +149,17 @@ export class Ledger {
     this.lock=lock(path.join(this.folder,'.lock'));
     try{
       for(const name of fs.readdirSync(this.folder).filter(n=>/^\d{4}-\d{2}\.jsonl$/.test(n)).sort()){
-        const fd=fs.openSync(path.join(this.folder,name),'r');
-        try{for(const line of lines(fd)){this.lock.refresh();let row:UsageRow;try{row=JSON.parse(line);}catch{continue;}this.remember(row);}}finally{fs.closeSync(fd);}
+        const fd=fs.openSync(path.join(this.folder,name),'r+');
+        try{
+          finishLine(fd);
+          for(const line of lines(fd)){this.lock.refresh();let row:UsageRow;try{row=JSON.parse(line);}catch{continue;}this.remember(row);}
+        }finally{fs.closeSync(fd);}
       }
       const markers=path.join(this.folder,'indexed-sessions');
-      if(fs.existsSync(markers))for(const id of fs.readFileSync(markers,'utf8').split('\n'))if(id)this.indexed.add(id);
+      if(fs.existsSync(markers)){
+        const fd=fs.openSync(markers,'r+');
+        try{finishLine(fd);for(const id of lines(fd))this.indexed.add(id);}finally{fs.closeSync(fd);}
+      }
     }catch(e){this.lock.release();throw e;}
   }
   private remember(row:UsageRow){this.keys.add(row.key);if(row.harness==='codex'&&row.session&&!this.codex.has(row.session))this.codex.set(row.session,row.source);}
@@ -157,10 +180,10 @@ export class Ledger {
     this.lock.check();
     const months=new Map<string,string[]>();
     for(const row of this.pending){const month=row.ts.slice(0,7);months.set(month,[...(months.get(month)??[]),JSON.stringify(row)]);}
-    for(const [month,rows] of months)appendLines(path.join(this.folder,month+'.jsonl'),rows);
+    for(const [month,rows] of months)fs.appendFileSync(path.join(this.folder,month+'.jsonl'),rows.join('\n')+'\n',{mode:0o600});
     this.pending=[];
     // Markers follow their rows, so an interrupted run re-reads those sessions and the keys skip what was written.
-    if(this.newlyIndexed.length){appendLines(path.join(this.folder,'indexed-sessions'),this.newlyIndexed);this.newlyIndexed=[];}
+    if(this.newlyIndexed.length){fs.appendFileSync(path.join(this.folder,'indexed-sessions'),this.newlyIndexed.join('\n')+'\n',{mode:0o600});this.newlyIndexed=[];}
   }
   close(){try{this.flush();}finally{this.lock.release();}}
 }

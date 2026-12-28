@@ -194,7 +194,7 @@ export const commands: Command[] = [
   },
   {
     name: 'mcp login',
-    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode] [--no-workspace]',
+    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode]',
     group: 'configure',
     description: "Sign in to a remote MCP connection using the native harness's OAuth flow, for each installed harness that is not signed in yet (or only --harness). Run once per connection. Launch inside the repository to use its approved workspace.",
     examples: [

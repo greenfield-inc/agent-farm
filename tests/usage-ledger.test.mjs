@@ -155,10 +155,24 @@ test('simultaneous first runs use one persisted machine identity',async t=>{
 
 test('closing a ledger preserves a successor lock even under the same PID',t=>{
   const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
-  const ledger=new Ledger(f.home),lock=path.join(ledger.folder,'.lock'),next=process.pid+':b16d0bca-8c59-419b-9a05-8e2b4838a262';
-  fs.writeFileSync(lock,next);
+  const ledger=new Ledger(f.home),lock=path.join(ledger.folder,'.lock');
+  assert.equal(Number(fs.readFileSync(lock,'utf8')),process.pid,'older CLIs must see a live PID');
+  fs.renameSync(lock,lock+'.previous');
+  fs.writeFileSync(lock,String(process.pid));
   ledger.close();
-  assert.equal(fs.readFileSync(lock,'utf8'),next);
+  assert.equal(fs.readFileSync(lock,'utf8'),String(process.pid));
+});
+
+test('retrying a complete row without its final newline counts the request once',t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
+  f.session('11111111-1111-4111-8111-111111111111','claude',[
+    {'event.name':'api_request','event.timestamp':'2026-11-30T23:59:59Z',request_id:'complete'}
+  ],'running');
+  const {ledger}=f.run('index','--directory',f.store),month=path.join(ledger,'2026-11.jsonl');
+  fs.truncateSync(month,fs.statSync(month).size-1);
+  assert.equal(f.run('index','--directory',f.store).added,0);
+  assert.deepEqual(f.ledger().map(row=>row.key),['complete']);
+  assert.ok(fs.readFileSync(month,'utf8').endsWith('\n'));
 });
 
 test('an interrupted row and marker leave the next request readable and indexed',t=>{
