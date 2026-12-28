@@ -59,6 +59,8 @@ test('dry runs route by model, preview smaller pools and reject unsafe batches b
     assert.throws(()=>validateManifest([track(id)]),/Invalid track id/);
   assert.throws(()=>validateManifest([a,a]),/Duplicate/);
   assert.throws(()=>validateManifest([track('a','unknown/flash')]),/model/);
+  await assert.rejects(runSwarm({...options,fallbackModel:'coral/flash'}),/requires --retry-failed/);
+  await assert.rejects(runSwarm({...options,retryFailed:true,fallbackModel:'unknown/flash'}),/model/);
   assert.throws(()=>validateManifest([{...a,prompt:''}]),/prompt/);
   assert.ok(!fs.existsSync(out));
 });
@@ -79,8 +81,11 @@ test('the custom runner receives a literal prompt and preserves partial output o
   const [record]=JSON.parse(result.stdout).tracks;
   assert.deepEqual([record.status,record.exitCode],['failed',7]);
   const args=JSON.parse(fs.readFileSync(path.join(out,'workers/a.md'),'utf8'));
-  assert.ok(args.some(arg=>arg.startsWith('--message=') && arg.endsWith(prompt)));
-  assert.match(args.find(a=>a.startsWith('--message=')),/24 focused tool calls/);
+  const message=args.find(a=>a.startsWith('--message='));
+  assert.ok(message.endsWith(prompt));
+  assert.match(message,/24 focused tool calls/);
+  assert.match(message,/Skip binary files.*\.webp.*visual inspection.*supports vision/);
+  assert.match(message,/at most 2,500 words/);
   assert.equal(args[args.indexOf('--idle-timeout')+1],'480');
   assert.ok(!args.includes('--snapshot'));
   for(const flag of ['--exec','--isolated-db','--read-only-permissions'])assert.ok(args.includes(flag));
@@ -116,6 +121,42 @@ test('the host receives just the selected key name and only worker text becomes 
   assert.equal(partial.rawTrace,'workers/y.ndjson');
 });
 
+test('a reasoning cap leaves a partial trace and a fallback retry switches only failed tracks',t=>{
+  const dir=scratch(t),out=path.join(dir,'results'),host=path.join(dir,'host.mjs');
+  fs.writeFileSync(host,`
+    const model=process.argv[process.argv.indexOf('--model')+1];
+    const capped=model==='boundless/deepseek/flash';
+    console.log(JSON.stringify({type:'step_finish',part:{reason:capped?'length':'stop',tokens:{reasoning:32000,output:0}}}));
+    const project=process.argv[process.argv.indexOf('--project')+1];
+    if(!capped)console.log(JSON.stringify({type:'text',part:{text:project+' '+model}}));
+  `);
+  fs.writeFileSync(path.join(dir,'tracks.json'),'\uFEFF'+JSON.stringify([track('a'),track('b','boundless/kimi')]));
+  const start=(...flags)=>spawnSync(process.execPath,[path.join(scripts,'run-swarm.mjs'),
+    '--tracks','tracks.json','--out',out,'--agent-farm','unused.mjs','--no-snapshot',...flags],
+    {cwd:dir,encoding:'utf8',env:{...process.env,SWARM_SECRETS_CLI:host}});
+  const first=start();
+  assert.equal(first.status,1,first.stderr);
+  const {batchHash,tracks:[a,b]}=JSON.parse(first.stdout);
+  assert.deepEqual([a.status,a.exitCode,a.reasoningCapHit,a.partialTrace],['failed',0,true,true]);
+  assert.match(fs.readFileSync(path.join(out,'workers/a.md'),'utf8'),/^# Partial trace .*reasoning cap hit/);
+  assert.equal(b.status,'ok');
+  assert.ok(!b.reasoningCapHit);
+
+  fs.writeFileSync(path.join(out,'manifest.json'),'\uFEFF'+first.stdout);
+  const flags=['--retry-failed','--fallback-model','coral/flash'];
+  assert.deepEqual(JSON.parse(start(...flags,'--dry-run').stdout).waves,[[{id:'a',provider:'coral',model:'coral/flash'}]]);
+  const retry=start(...flags);
+  assert.equal(retry.status,0,retry.stderr);
+  const manifest=JSON.parse(fs.readFileSync(path.join(out,'manifest.json'),'utf8'));
+  assert.equal(manifest.batchHash,batchHash);
+  const [fixed,skipped]=manifest.tracks;
+  assert.deepEqual(skipped,b);
+  assert.deepEqual([fixed.originalModel,fixed.model,fixed.provider,fixed.attempts,fixed.status],
+    ['boundless/deepseek/flash','coral/flash','coral',2,'ok']);
+  assert.equal(fs.readFileSync(path.join(out,'workers/a.md'),'utf8'),'coral-bricks coral/flash');
+  assert.equal(fs.readFileSync(path.join(out,'workers/b.md'),'utf8'),'boundless boundless/kimi');
+});
+
 test('a single clean snapshot feeds both providers and a timeout keeps recoverable evidence',t=>{
   const dir=scratch(t),target=path.join(dir,'target repo'),out=path.join(dir,'results');
   fs.mkdirSync(target);
@@ -130,9 +171,11 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
     import os from 'node:os';
     if(process.argv[2]==='snapshot'){
       fs.writeFileSync('creation.json',JSON.stringify(process.argv.slice(2)),{flag:'wx'});
+      fs.mkdirSync(path.join(process.argv.at(-1),'resolved'));
       console.log(path.join(process.argv.at(-1),'resolved'));
       process.exit(0);
     }
+    fs.accessSync(process.argv[process.argv.indexOf('--snapshot')+1]);
     console.error(JSON.stringify({args:process.argv.slice(1),home:os.homedir()}));
     console.log('Provider ready');
     const emit=event=>console.log(JSON.stringify(event));
@@ -161,6 +204,7 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
   assert.equal(targetDir,target);
   assert.deepEqual(JSON.parse(fs.readFileSync(path.join(dir,'creation.json'),'utf8')),
     ['snapshot','create','--directory',path.join(out,'_snapshot')]);
+  assert.ok(!fs.existsSync(path.join(out,'_snapshot')));
   assert.notEqual(launch('a').home,launch('b').home);
   for(const {args} of [launch('a'),launch('b')]){
     assert.ok(args.includes(agentFarm));
@@ -182,8 +226,10 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
   assert.deepEqual(fs.readdirSync(target),[]);
 
   env.SWARM_AGENT_FARM_CLI=agentFarm;
+  fs.mkdirSync(path.join(dir,'pinned'));
   const retry=start('--retry-failed','--snapshot','pinned','--idle-timeout','900','--keep-traces');
   assert.equal(retry.status,0,retry.stderr);
+  assert.ok(fs.existsSync(path.join(dir,'pinned')));
   assert.doesNotMatch(retry.stderr,/start b /);
   const manifest=JSON.parse(read('manifest.json'));
   assert.deepEqual(manifest,JSON.parse(retry.stdout));
@@ -218,12 +264,12 @@ test('the decision page sorts by lens then id and treats all evidence as text',t
   const dir=scratch(t),payload='<script>alert("test")</script>\u2014';
   const row={provider:'boundless',durationSec:42,citationCount:1,shallowWarning:true,status:'ok'};
   const tracks=[{...row,id:'z',lens:'A',model:'boundless/flash'},{...row,id:'a',lens:payload+' Z'},
-    {...row,id:'b',lens:'A',model:'boundless/flash',status:'failed',attempts:2,partialTrace:true,citationCount:0}];
+    {...row,id:'b',lens:'A',model:'boundless/flash',status:'failed',attempts:2,partialTrace:true,reasoningCapHit:true,citationCount:0}];
   fs.mkdirSync(path.join(dir,'workers'));
   fs.writeFileSync(path.join(dir,'workers/z.md'),'Worker '+payload);
-  fs.writeFileSync(path.join(dir,'synthesis.json'),JSON.stringify({summary:'Result '+payload,dissent:'Still disputed',spike:'12 ms'}));
+  fs.writeFileSync(path.join(dir,'synthesis.json'),'\uFEFF'+JSON.stringify({summary:'Result '+payload,dissent:'Still disputed',spike:'12 ms'}));
   function render(rows){
-    fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({targetDir:'repo '+payload,tracks:rows}));
+    fs.writeFileSync(path.join(dir,'manifest.json'),'\uFEFF'+JSON.stringify({targetDir:'repo '+payload,tracks:rows}));
     const result=spawnSync(process.execPath,[path.join(scripts,'render-swarm.mjs'),'manifest.json','--synthesis','synthesis.json'],{cwd:dir,encoding:'utf8'});
     assert.equal(result.status,0,result.stderr);
     return result.stdout;
@@ -235,7 +281,7 @@ test('the decision page sorts by lens then id and treats all evidence as text',t
   assert.match(html,/<h3>a .*<h3>b .*<h3>z /s);
   assert.match(html,/repo &lt;script&gt;/);
   assert.match(html,/boundless\/flash.*1 of 2 completed · 1 citation/);
-  assert.match(html,/<h3>b .*Failed.*Partial trace.*2 attempts · 42.0 s · 0 citations/s);
+  assert.match(html,/<h3>b .*Failed.*Reasoning cap hit.*Partial trace.*2 attempts · 42.0 s · 0 citations/s);
 });
 
 test('research-swarm compiles as a standalone Neon lead with a GLM proof gate',t=>{

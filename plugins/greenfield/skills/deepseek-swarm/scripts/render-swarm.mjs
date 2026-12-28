@@ -1,15 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {parseArgs} from 'node:util';
-import {validateIds} from './run-swarm.mjs';
+import {readJson,validateIds} from './run-swarm.mjs';
 
 const string={type:'string'};
 const {values,positionals:[file,...extra]}=parseArgs({allowPositionals:true,options:{synthesis:string,out:string}});
 if(!file || extra.length)throw new Error('Usage: render-swarm.mjs manifest.json [--synthesis synthesis.json] [--out page.html]');
-const read=file=>JSON.parse(fs.readFileSync(file,'utf8'));
-const {tracks,targetDir}=read(file);
+const {tracks,targetDir}=readJson(file);
 validateIds(tracks);
-const synthesis=values.synthesis?read(values.synthesis):{};
+const synthesis=values.synthesis?readJson(values.synthesis):{};
 const escape=value=>String(value).replaceAll('\u2014','-').replaceAll('&','&amp;')
   .replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'",'&#39;');
 const compare=(a,b)=>a<b?-1:a>b?1:0;
@@ -41,7 +40,7 @@ function row(track){
   const text=fs.existsSync(report)?fs.readFileSync(report,'utf8'):'';
   const badge=status==='ok'?'<small class="ok">OK</small>':'<small class="bad">Failed</small>';
   return `<article>
-    <h3>${escape(id)} ${badge}${partialTrace?' <small>Partial trace</small>':''}${shallowWarning?' <small>Shallow run</small>':''}</h3>
+    <h3>${escape(id)} ${badge}${track.reasoningCapHit?' <small class="bad">Reasoning cap hit</small>':''}${partialTrace?' <small>Partial trace</small>':''}${shallowWarning?' <small>Shallow run</small>':''}</h3>
     <div>${escape(model??provider)} <span>${escape(attempts)} ${attempts===1?'attempt':'attempts'} · ${Number(durationSec).toFixed(1)} s · ${escape(citationCount)} ${citationCount===1?'citation':'citations'}</span></div>
     ${text?`<p>${escape(text.slice(0,180))}${text.length>180?'…':''}</p>`:'<p>Report unavailable.</p>'}
     ${text.length>180?`<details><summary>Full worker report</summary><pre>${escape(text)}</pre></details>`:''}
