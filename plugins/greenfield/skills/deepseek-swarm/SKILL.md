@@ -56,7 +56,7 @@ Read `manifest.json` first. A failed worker leaves the others running and the CL
 ## Stage 2. Check claims and synthesize once
 
 1. Give `proof-auditor` (`boundless/z-ai/glm-5.3`) the load-bearing claims. Reopen each URL or exact revision and line. Record the supporting passage and a verdict of supported, contradicted or unchecked.
-2. Give **one** strong reader the user's original request, the verdicts and **every** `workers/<id>.md` in full, including dissent, partial failures and retries. Use `gemini-4-neon-xhigh`. If quota or context prevents a complete read, hand the full set to `prior-art-harvester` on `boundless/moonshotai/kimi-k3.1-pro` for synthesis. Check that every report fits before proceeding.
+2. Give **one** strong reader the user's original request, the verdicts and **every** `workers/<id>.md` in full, including dissent, partial failures and retries. Use `gemini-4-neon-xhigh`. If quota or context prevents a complete read, start a fresh OpenCode session on `boundless/moonshotai/kimi-k3.1-pro` with the sole task of synthesis. Give it the full set and the instructions below. Check that every report fits before proceeding.
 3. Recommend an approach using verified evidence. Combine useful ideas across fields, name the strongest objection, show missing coverage and list hypotheses a measurement could falsify. Keep unsupported claims visibly separate.
 
 ## Stage 3. Test a disputed prediction when it could change the decision

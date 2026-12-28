@@ -73,7 +73,7 @@ test('the custom runner receives a literal prompt and preserves partial output o
   const [record]=JSON.parse(result.stdout).tracks;
   assert.deepEqual([record.status,record.exitCode],['failed',7]);
   const args=JSON.parse(fs.readFileSync(path.join(out,'workers/a.md'),'utf8'));
-  assert.ok(args.includes('--message='+prompt));
+  assert.ok(args.some(arg=>arg.startsWith('--message=') && arg.endsWith(prompt)));
   for(const flag of ['--exec','--isolated-db','--read-only-permissions'])assert.ok(args.includes(flag));
   assert.match(fs.readFileSync(path.join(out,'workers/a.log'),'utf8'),/interrupted/);
 });
@@ -81,6 +81,7 @@ test('the custom runner receives a literal prompt and preserves partial output o
 test('the host receives just the selected key name and only worker text becomes evidence',t=>{
   const dir=scratch(t),out=path.join(dir,'results'),host=path.join(dir,'host.mjs');
   fs.writeFileSync(host,`
+    if(Object.keys(process.env).some(key=>/^(boundless|coral_bricks)_api_key$/i.test(key)))throw new Error('Unexpected inherited key');
     console.error(JSON.stringify(process.argv.slice(2)));
     console.log(JSON.stringify({type:'tool_use',part:{text:'https://example.org/noise'}}));
     console.log(JSON.stringify({type:'text',part:{text:'One '}}));
@@ -90,6 +91,7 @@ test('the host receives just the selected key name and only worker text becomes 
   if(process.platform==='win32')fs.writeFileSync(path.join(dir,'agent-farm.cmd'),'"%dp0%\\\\cli.js" %*');
   fs.writeFileSync(path.join(dir,'tracks.json'),JSON.stringify([track('x','coral/flash'),track('y')]));
   const env={...process.env,SWARM_SECRETS_CLI:host};
+  env.Boundless_Api_Key='fixture';
   const key=Object.keys(env).find(k=>k.toUpperCase()==='PATH');
   env[key]=dir+path.delimiter+env[key];
   const result=spawnSync(process.execPath,[path.join(scripts,'run-swarm.mjs'),'--tracks','tracks.json','--out',out],{cwd:dir,env,encoding:'utf8'});
@@ -118,7 +120,7 @@ test('the decision page sorts by lens then id and treats all evidence as text',t
   }
   const html=render(tracks);
   assert.equal(render(tracks.reverse()),html);
-  assert.doesNotMatch(html,/<script>|\u2014/);
+  assert.doesNotMatch(html,/<script\b|\u2014/i);
   for(const text of ['Result &lt;script&gt;','Worker &lt;script&gt;','Still disputed','12 ms','Shallow run'])assert.ok(html.includes(text));
   assert.match(html,/<h3>a .*<h3>b .*<h3>z /s);
 });

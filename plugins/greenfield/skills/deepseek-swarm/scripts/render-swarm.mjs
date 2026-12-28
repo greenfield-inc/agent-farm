@@ -75,5 +75,5 @@ ${[...groups.keys()].sort(compare).map(lens=>`<section><h2>${escape(lens)} (${gr
 ${groups.get(lens).sort((a,b)=>compare(a.id,b.id)).map(row).join('\n')}</section>`).join('\n')}
 </body></html>
 `;
-if(values.out)fs.writeFileSync(values.out,html);
+if(values.out)fs.writeFileSync(values.out,html,{mode:0o600});
 else process.stdout.write(html);

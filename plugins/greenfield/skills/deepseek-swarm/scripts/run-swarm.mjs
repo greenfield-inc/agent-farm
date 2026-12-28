@@ -82,11 +82,10 @@ async function launch(track,runner,report,log){
     ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--',...command('agent-farm')
   ];
   const [file,...args]=argv;
+  const message='Read-only harvest. Return the snapshot, verified receipts, coverage and separate exclusion ledger as Markdown on stdout for the lead to save. Include queries and source locations.\n'+track.prompt;
   args.push('run','greenfield/prior-art-harvester','--exec','--isolated-db','--read-only-permissions',
-    '--idle-timeout','360','--no-workspace','--directory',process.cwd(),'--model',track.model,'--message='+track.prompt);
-  const env={...process.env};
-  delete env.BOUNDLESS_API_KEY;
-  delete env.CORAL_BRICKS_API_KEY;
+    '--idle-timeout','360','--no-workspace','--directory',process.cwd(),'--model',track.model,'--message='+message);
+  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^(BOUNDLESS|CORAL_BRICKS)_API_KEY$/i.test(name)));
   if(process.platform==='win32' && !runner)env.ELECTRON_RUN_AS_NODE='1';
   const stdout=fs.openSync(report,'w');
   try{
@@ -135,9 +134,9 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
   }
 
   if(!runner && !process.env.SWARM_SECRETS_CLI)throw new Error('Set SWARM_SECRETS_CLI to the host secrets CLI or supply --runner');
-  fs.mkdirSync(out,{recursive:true});
+  fs.mkdirSync(out,{recursive:true,mode:0o700});
   const workers=path.join(out,'workers');
-  fs.mkdirSync(workers);
+  fs.mkdirSync(workers,{mode:0o700});
   const results=await Promise.allSettled(ordered.map(track=>{
     const {id,lens,model}=track;
     const {provider}=classifyTrack(track);
@@ -171,7 +170,7 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
     if(result.status==='rejected')throw result.reason; // Storage failure after the queue drained.
     return result.value;
   })};
-  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx'});
+  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
   return manifest;
 }
 
