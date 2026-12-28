@@ -1,0 +1,6 @@
+# Sources
+
+- [Dax on parallel research](https://x.com/thdxr/status/2133102107255242938) and [a 20-agent example](https://x.com/thdxr/status/2129801208860680217) show how to divide a search across independent workers. [Rhys Sullivan](https://x.com/RhysSullivan/status/2136822982215700614/photo/1) applies the idea to work that looks sequential.
+- [Kit Langton's explanation](https://x.com/kitlangton/status/2137251262165111275) and [research workflow](https://skills.kitlangton.com/skills/swarm/SKILL.md) motivate a single reader for all raw reports and a small experiment to challenge the result.
+- [Josh's post](https://x.com/jjpcodes/status/2137416837260509617) and [jjpstack](https://github.com/joshp123/jjpstack) connect [deepseek-swarm](https://github.com/joshp123/jjpstack/tree/main/skills/deepseek-swarm), [better](https://github.com/joshp123/jjpstack/tree/main/skills/better) and [search-smuggling](https://github.com/joshp123/jjpstack/tree/main/skills/search-smuggling). The [source ledger](https://github.com/joshp123/jjpstack/blob/main/skills/deepseek-swarm/SOURCES.md) traces the posts above and inspired this file.
+- Dan Shapiro's [Search Smuggling](https://www.danshapiro.com/blog/2026/12/search-smuggling/) motivates finding the population before filtering and checking whether a search could surface counterexamples.
