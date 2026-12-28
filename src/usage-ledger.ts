@@ -1,10 +1,10 @@
 // The usage ledger: one row per model request, built from an allow-list of counts and short labels, never text.
-// node: builtins only, so a launch bundle can write rows too.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {parseArgs} from 'node:util';
+import {withLock,writeWhole} from './state.js';
 import {lines,telemetryProject} from './telemetry-query.js';
 import {nativeCodexHome,resolveTelemetry} from './runtime.js';
 
@@ -25,7 +25,7 @@ const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function usageDirectory(configRoot:string,home=os.homedir()):string {
   const file=path.join(configRoot,'settings.json');
   let usage:unknown;
-  try{usage=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')).usage:undefined;}catch{throw new Error('Host settings must be valid JSON');}
+  try{usage=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')).usage:undefined;}catch{throw new Error('Host settings must be valid JSON');}
   if(usage!==undefined&&(!object(usage)||Object.keys(usage).some(k=>k!=='directory')||(usage.directory!==undefined&&(typeof usage.directory!=='string'||!path.isAbsolute(usage.directory)||usage.directory.includes('\0')))))throw new Error('usage supports only directory (absolute path)');
   return (usage as {directory?:string}|undefined)?.directory??path.join(home,'.local/state/agent-farm/usage');
 }
@@ -33,13 +33,27 @@ export function usageDirectory(configRoot:string,home=os.homedir()):string {
 /** A machine's stable id, made once. Hostnames change with the network; Pane may set the display name. */
 export function machineIdentity(directory:string):{id:string;name:string} {
   const file=path.join(directory,'machine.json');
-  try{const saved=JSON.parse(fs.readFileSync(file,'utf8'));if(/^m_[0-9a-f]{12}$/.test(saved.id))return {id:saved.id,name:label(saved.name)??saved.id};}
-  catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw new Error(`Unreadable ${file}`);}
-  const identity={id:'m_'+randomBytes(6).toString('hex'),name:os.hostname().replace(/\.(local|lan|home)$/i,'')};
+  function read(){
+    for(let attempt=0;;attempt++)try{
+      const saved=JSON.parse(fs.readFileSync(file,'utf8'));
+      if(!/^m_[0-9a-f]{12}$/.test(saved?.id))throw new Error('Invalid machine ID');
+      return {id:saved.id,name:label(saved.name)??saved.id};
+    }catch(e){
+      const code=(e as NodeJS.ErrnoException).code;
+      if(code==='ENOENT')return;
+      // Older writers created machine.json before filling it.
+      if(attempt>=3||!(e instanceof SyntaxError||code==='EBUSY'||code==='EEXIST'))throw new Error('Unreadable '+file);
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,25);
+    }
+  }
+  const saved=read();if(saved)return saved;
   fs.mkdirSync(directory,{recursive:true,mode:0o700});
-  try{fs.writeFileSync(file,JSON.stringify(identity,null,2)+'\n',{mode:0o600,flag:'wx'});}
-  catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')return machineIdentity(directory);throw e;}
-  return identity;
+  return withLock(path.join(directory,'.machine-lock'),()=>{
+    const winner=read();if(winner)return winner;
+    const identity={id:'m_'+randomBytes(6).toString('hex'),name:os.hostname().replace(/\.(local|lan|home)$/i,'')};
+    writeWhole(file,JSON.stringify(identity,null,2)+'\n');
+    return identity;
+  });
 }
 
 /** The repository folder name, never a path: null outside a repository. */
@@ -58,18 +72,66 @@ export function projectName(directory:unknown):string|null {
 }
 const repositoryName=(gitDirectory:string)=>{const base=path.basename(gitDirectory);return (base==='.git'?path.basename(path.dirname(gitDirectory)):base.replace(/\.git$/,''))||null;};
 
-function lock(file:string):()=>void {
-  for(const started=Date.now();;){
-    try{fs.writeFileSync(file,String(process.pid),{flag:'wx',mode:0o600});return ()=>fs.rmSync(file,{force:true});}
-    catch(e){
-      if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;
-      // A run that was killed leaves its lock: take it over once its process is gone or it has gone quiet.
-      const alive=(pid:number)=>{if(!(pid>0))return false;try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code==='EPERM';}};
-      try{if(!alive(Number(fs.readFileSync(file,'utf8')))||Date.now()-fs.statSync(file).mtimeMs>10*60_000){fs.rmSync(file,{force:true});continue;}}catch{continue;}
-      if(Date.now()-started>30_000)throw new Error(`Another usage run holds ${file}`);
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,200);
+function lock(file:string){
+  const pidText=String(process.pid),guard=file+'.guard';
+  let owner:fs.BigIntStats;
+  // Serialize stale-owner checks and replacement. A second waiter must never move a successor's lock.
+  const pause=new Int32Array(new SharedArrayBuffer(4)),deadline=Date.now()+30_000;
+  while(!withLock(guard,()=>{
+    const held=fs.statSync(file,{throwIfNoEntry:false});
+    if(held)try{
+      const pid=Number(fs.readFileSync(file,'utf8').split(':')[0]);
+      if(!held.size&&Date.now()-held.mtimeMs<60_000)return false;
+      if(Number.isSafeInteger(pid)&&pid>0){
+        try{process.kill(pid,0);return false;}catch(error){
+          if((error as NodeJS.ErrnoException).code!=='ESRCH')return false;
+        }
+      }
+      const stale=file+'.'+randomUUID();
+      fs.renameSync(file,stale);
+      fs.unlinkSync(stale);
+    }catch(error){
+      // An older writer can release its lock without taking the guard.
+      if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;
     }
+    // Legacy readers parse the entire file as a number. Publish a complete PID
+    // without replacing a lock that an older CLI may have just created.
+    const candidate=file+'.'+randomUUID();
+    fs.writeFileSync(candidate,pidText,{flag:'wx',mode:0o600});
+    try{
+      owner=fs.statSync(candidate,{bigint:true});
+      fs.linkSync(candidate,file);
+      return true;
+    }catch(error){
+      if((error as NodeJS.ErrnoException).code==='EEXIST')return false;
+      throw error;
+    }finally{fs.unlinkSync(candidate);}
+  })){
+    if(Date.now()>=deadline)throw new Error('Another usage run holds '+file);
+    Atomics.wait(pause,0,0,200);
   }
+  const owns=()=>{
+    const current=fs.statSync(file,{bigint:true,throwIfNoEntry:false});
+    return current&&current.dev===owner.dev&&current.ino===owner.ino&&current.mtimeNs===owner.mtimeNs&&fs.readFileSync(file,'utf8')===pidText;
+  };
+  const check=()=>{if(!owns())throw new Error('Lost usage lock '+file);};
+  let next=Date.now()+60_000;
+  return {
+    refresh(){
+      if(Date.now()<next)return;
+      check();
+      const now=new Date();fs.utimesSync(file,now,now);
+      owner=fs.statSync(file,{bigint:true});next=Date.now()+60_000;
+    },
+    check,
+    release(){withLock(guard,()=>{if(owns())fs.unlinkSync(file);});}
+  };
+}
+
+/** A complete final row counts toward deduplication even if the writer missed its newline. */
+function finishLine(fd:number){
+  const size=fs.fstatSync(fd).size,last=Buffer.alloc(1);
+  if(size&&fs.readSync(fd,last,0,1,size-1)===1&&last[0]!==10)fs.writeSync(fd,'\n',size);
 }
 
 /** This machine's folder of the ledger, opened for one run under a lock. A key is written once, and a Codex
@@ -78,26 +140,34 @@ export class Ledger {
   readonly folder:string;readonly machine:{id:string;name:string};
   private keys=new Set<string>();private codex=new Map<string,UsageSource>();
   private indexed=new Set<string>();private newlyIndexed:string[]=[];
-  private pending:UsageRow[]=[];private release:()=>void;
+  private pending:UsageRow[]=[];private lock:ReturnType<typeof lock>;
   added=0;skipped=0;
   constructor(directory:string){
     this.machine=machineIdentity(directory);
     this.folder=path.join(directory,this.machine.id);
     fs.mkdirSync(this.folder,{recursive:true,mode:0o700});
-    this.release=lock(path.join(this.folder,'.lock'));
+    this.lock=lock(path.join(this.folder,'.lock'));
     try{
       for(const name of fs.readdirSync(this.folder).filter(n=>/^\d{4}-\d{2}\.jsonl$/.test(n)).sort()){
-        const fd=fs.openSync(path.join(this.folder,name),'r');
-        try{for(const line of lines(fd)){let row:UsageRow;try{row=JSON.parse(line);}catch{continue;}this.remember(row);}}finally{fs.closeSync(fd);}
+        const fd=fs.openSync(path.join(this.folder,name),'r+');
+        try{
+          finishLine(fd);
+          for(const line of lines(fd)){this.lock.refresh();let row:UsageRow;try{row=JSON.parse(line);}catch{continue;}this.remember(row);}
+        }finally{fs.closeSync(fd);}
       }
       const markers=path.join(this.folder,'indexed-sessions');
-      if(fs.existsSync(markers))for(const id of fs.readFileSync(markers,'utf8').split('\n'))if(id)this.indexed.add(id);
-    }catch(e){this.release();throw e;}
+      if(fs.existsSync(markers)){
+        const fd=fs.openSync(markers,'r+');
+        try{finishLine(fd);for(const id of lines(fd))this.indexed.add(id);}finally{fs.closeSync(fd);}
+      }
+    }catch(e){this.lock.release();throw e;}
   }
   private remember(row:UsageRow){this.keys.add(row.key);if(row.harness==='codex'&&row.session&&!this.codex.has(row.session))this.codex.set(row.session,row.source);}
-  isIndexed(session:string){return this.indexed.has(session);}
+  refresh(){this.lock.refresh();}
+  isIndexed(session:string){this.refresh();return this.indexed.has(session);}
   markIndexed(session:string){if(!this.indexed.has(session)){this.indexed.add(session);this.newlyIndexed.push(session);}}
   add(source:UsageSource,fields:Omit<UsageRow,'v'|'machine'|'machine_name'|'source'>){
+    this.refresh();
     const other=fields.harness==='codex'&&fields.session?this.codex.get(fields.session):undefined;
     if(this.keys.has(fields.key)||(other&&other!==source)){this.skipped++;return;}
     // Fixed key order keeps every row to the allow-list, whatever the caller passed.
@@ -106,20 +176,21 @@ export class Ledger {
     if(this.pending.length>=5000)this.flush();
   }
   flush(){
+    if(!this.pending.length&&!this.newlyIndexed.length)return;
+    this.lock.check();
     const months=new Map<string,string[]>();
     for(const row of this.pending){const month=row.ts.slice(0,7);months.set(month,[...(months.get(month)??[]),JSON.stringify(row)]);}
     for(const [month,rows] of months)fs.appendFileSync(path.join(this.folder,month+'.jsonl'),rows.join('\n')+'\n',{mode:0o600});
     this.pending=[];
     // Markers follow their rows, so an interrupted run re-reads those sessions and the keys skip what was written.
     if(this.newlyIndexed.length){fs.appendFileSync(path.join(this.folder,'indexed-sessions'),this.newlyIndexed.join('\n')+'\n',{mode:0o600});this.newlyIndexed=[];}
-    try{const now=new Date();fs.utimesSync(path.join(this.folder,'.lock'),now,now);}catch{}
   }
-  close(){try{this.flush();}finally{this.release();}}
+  close(){try{this.flush();}finally{this.lock.release();}}
 }
 
-function eachLine(file:string,visit:(line:string)=>void){
+function eachLine(file:string,ledger:Ledger,visit:(line:string)=>void){
   const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW??0));
-  try{if(fs.fstatSync(fd).isFile())for(const line of lines(fd))visit(line);}finally{fs.closeSync(fd);}
+  try{if(fs.fstatSync(fd).isFile())for(const line of lines(fd)){ledger.refresh();visit(line);}}finally{fs.closeSync(fd);}
 }
 function attrs(values:unknown):Data {
   const result:Data=Object.create(null);
@@ -157,7 +228,7 @@ export function indexStore(store:string,ledger:Ledger){
     if(harness!=='claude'&&harness!=='codex'){result.unreadable++;continue;}
     const labels={harness,profile:label(s['agent_farm.profile']),launch:label(s['agent_farm.launch.id']),project:typeof s['agent_farm.project.directory']==='string'&&/(^|[\\/])[^\\/]*\.git$/.test(s['agent_farm.project.directory'])?repositoryName(s['agent_farm.project.directory']):null} as const;
     const logs=path.join(directory,'logs.jsonl');
-    if(fs.existsSync(logs))try{eachLine(logs,line=>{
+    if(fs.existsSync(logs))try{eachLine(logs,ledger,line=>{
       if(!line.includes('"api_request"')&&!line.includes('"response.completed"'))return;
       let payload:Data;try{payload=JSON.parse(line);}catch{return;}
       for(const resource of Array.isArray(payload.resourceLogs)?payload.resourceLogs:[])for(const scope of Array.isArray(resource?.scopeLogs)?resource.scopeLogs:[])for(const record of Array.isArray(scope?.logRecords)?scope.logRecords:[]){
@@ -196,7 +267,7 @@ export function importClaude(projects:string,ledger:Ledger){
   const result={directory:projects,files:0,requests:0};
   for(const file of walk(projects,name=>name.endsWith('.jsonl'))){
     const requests=new Map<string,Parameters<Ledger['add']>[1]>();
-    try{eachLine(file,line=>{
+    try{eachLine(file,ledger,line=>{
       if(!line.includes('"requestId"')||!line.includes('"usage"'))return;
       let o:Data;try{o=JSON.parse(line);}catch{return;}
       const m=o.message,id=label(o.requestId),ts=isoTime(o.timestamp);
@@ -219,7 +290,7 @@ export function importCodex(sessions:string,ledger:Ledger){
     let meta:Data={},model:string|null=null,plan='unknown',previous:unknown;
     type Row=Omit<Parameters<Ledger['add']>[1],'plan'>;
     const records:Row[]=[],fallback:Row[]=[];
-    try{eachLine(file,line=>{
+    try{eachLine(file,ledger,line=>{
       if(!['"session_meta"','"turn_context"','"token_count"','"token_usage_record"'].some(type=>line.includes(type)))return;
       let o:Data;try{o=JSON.parse(line);}catch{return;}
       const p=o.payload,ts=isoTime(o.timestamp);

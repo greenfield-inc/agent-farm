@@ -1,3 +1,4 @@
+import {withLock,writeWhole} from './state.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,9 +22,7 @@ function read(file:string):string|undefined {
 }
 function write(file:string,text:string) {
   fs.mkdirSync(path.dirname(file),{recursive:true});
-  const temp=file+'.agent-farm-'+process.pid;
-  try {fs.writeFileSync(temp,text,{mode:0o600,flag:'wx'});fs.renameSync(temp,file);}
-  finally {if(fs.existsSync(temp))fs.unlinkSync(temp);}
+  writeWhole(file,text);
 }
 function object(value:unknown):Record<string,unknown> {
   if(!value || typeof value!=='object' || Array.isArray(value))throw new Error('Expected native MCP configuration to be a mapping');
@@ -37,13 +36,11 @@ function native(text:string|undefined,harness:Harness) {
 function withRegistry<T>(options:WorkspaceOptions,action:(file:string,entries:LoadedWorkspace[])=>T):T {
   const dir=path.join(options.home ?? os.homedir(),'.local/state/agent-farm/user-workspaces');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  const lock=path.join(dir,'lock');
-  try {fs.mkdirSync(lock);}catch(e){if((e as NodeJS.ErrnoException).code==='EEXIST')throw new Error(`Another workspace operation is active (or left a stale lock): ${lock}`);throw e;}
-  try {
+  return withLock(path.join(dir,'lock'),()=>{
     const file=path.join(dir,'state.json'),raw=read(file),state=raw ? JSON.parse(raw) : {version:1,workspaces:[]};
     if(state.version!==1 || !Array.isArray(state.workspaces))throw new Error('Invalid workspace ownership registry');
     return action(file,state.workspaces);
-  } finally {fs.rmdirSync(lock);}
+  });
 }
 function transaction(changes:{file:string;before:string|undefined;after:string}[]) {
   const written:typeof changes=[];

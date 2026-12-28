@@ -38,7 +38,12 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
   const turns:ConversationTurn[]=[],requests=new Map<string,ConversationTurn>(),spanIndex=new Map<string,ConversationTurn>(),bodies=new Map<string,RecordData>();
   const scope=(row:RecordData)=>String(row.attributes?.['session.id']??row.attributes?.['conversation.id']??'');
   const key=(row:RecordData,id:string)=>scope(row)+'|'+id;
-  const spanKey=(row:RecordData)=>String(row.trace_id??'')+'|'+String(row.span_id??'');
+  const traceId=(row:RecordData)=>text(row.trace_id??row.traceId);
+  const spanId=(row:RecordData)=>text(row.span_id??row.spanId);
+  const spanKey=(row:RecordData)=>(traceId(row)??'')+'|'+spanId(row);
+  function indexSpan(row:RecordData,turn:ConversationTurn){
+    spanIndex.set(spanKey(row),turn);turn.span_id=spanId(row);turn.trace_id=traceId(row);
+  }
   const requestId=(a:RecordData)=>text(a.request_id??a['gen_ai.response.id']);
   function create(row:RecordData,kind:ConversationTurn['kind']='request'){
     const a=row.attributes??{},id=requestId(a);
@@ -47,11 +52,28 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
   }
   function find(row:RecordData):ConversationTurn|undefined {
     const id=requestId(row.attributes??{});
-    return (id?requests.get(key(row,id)):undefined)??(row.span_id?spanIndex.get(spanKey(row)):undefined);
+    const request=id?requests.get(key(row,id)):undefined;
+    if(request)return request;
+    const span=spanId(row)?spanIndex.get(spanKey(row)):undefined;
+    if(id&&span?.request_id&&span.request_id!==id)return;
+    if(id&&span){span.request_id=id;requests.set(key(row,id),span);}
+    return span;
   }
+  const splitCache=new Set<ConversationTurn>();
   function usage(turn:ConversationTurn,a:RecordData){
     for(const [field,keys] of Object.entries({input:['gen_ai.usage.input_tokens','input_tokens'],output:['gen_ai.usage.output_tokens','output_tokens'],cache_read:['cache_read_tokens','cache_read_input_tokens','gen_ai.usage.cache_read.input_tokens'],cache_write:['cache_creation_tokens','cache_creation_input_tokens','gen_ai.usage.cache_creation.input_tokens']})){
+      if(field==='cache_write'&&splitCache.has(turn))continue;
       const value=keys.map(k=>number(a[k])).find(v=>v!==undefined);if(value!==undefined)(turn.usage as RecordData)[field]=value;
+    }
+    if(a.cache_creation_5m_tokens!==undefined||a.cache_creation_1h_tokens!==undefined){
+      splitCache.add(turn);
+      turn.usage.cache_write=(number(a.cache_creation_5m_tokens)??0)+(number(a.cache_creation_1h_tokens)??0);
+    }
+    if(a['event.kind']==='response.completed'){
+      const read=number(a.cached_token_count)??0,write=number(a.cache_write_token_count)??0,input=number(a.input_token_count);
+      if(input!==undefined)turn.usage.input=Math.max(0,input-read-write);
+      turn.usage.output=number(a.output_token_count)??turn.usage.output;
+      turn.usage.cache_read=read;turn.usage.cache_write=write;
     }
     turn.cost_usd=number(a.cost_usd)??turn.cost_usd;
     turn.model=text(a['gen_ai.request.model']??a.model)??turn.model;
@@ -102,7 +124,8 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
     const a=row.attributes??{},name=String(row.name??'');
     if(!(a['span.type']==='llm_request'||name==='claude_code.llm_request'||a['gen_ai.operation.name']==='chat'||a['gen_ai.operation.name']==='generate_content'))continue;
     let turn=find(row);if(!turn)turn=create(row);
-    if(row.span_id){spanIndex.set(spanKey(row),turn);turn.span_id=text(row.span_id);turn.trace_id=text(row.trace_id);}turn.finish_reason=text(a.stop_reason);usage(turn,a);turn.sources.push('span');
+    if(spanId(row))indexSpan(row,turn);
+    turn.finish_reason=text(a.stop_reason);usage(turn,a);turn.sources.push('span');
     for(const field of ['system_prompt','user_system_prompt','gen_ai.system_instructions'])if(visible(a[field]))section(turn,'instructions','system',field==='user_system_prompt'?'User instructions':'System instructions',parse(a[field]));
     const messages=parse(a['gen_ai.input.messages']);if(Array.isArray(messages))input(turn,{messages});
     section(turn,'input','context','New context',parse(a.new_context));
@@ -112,8 +135,10 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
   const eventName=(row:RecordData)=>String(row.attributes?.['event.name']??row.body?.stringValue??'').replace(/^claude_code\./,'');
   for(const row of ordered){
     const a=row.attributes??{},name=eventName(row);
-    if(name==='api_request'||name==='codex.api_request'){
-      const turn=find(row)??create(row);usage(turn,a);turn.sources.push('request event');
+    if(name==='api_request'||name==='codex.api_request'||(name==='codex.sse_event'&&a['event.kind']==='response.completed')){
+      const turn=find(row)??create(row);
+      if(name.startsWith('codex.')&&traceId(row)&&spanId(row))indexSpan(row,turn);
+      usage(turn,a);turn.sources.push('request event');
     }
     if(name==='api_request_body'&&typeof a.request_body_id==='string')bodies.set(key(row,a.request_body_id),row);
   }

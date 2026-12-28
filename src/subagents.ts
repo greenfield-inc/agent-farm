@@ -8,7 +8,8 @@ import {resolveProfile} from './compiler.js';
 import {loadHostSettings} from './config.js';
 import {checkParent} from './links.js';
 import {insidePane,parentToken,parseParentToken,parentVariable,readLaunchRecord,subagentLines,type Harness} from './runtime.js';
-import {openSnapshot,takeLock} from './snapshot.js';
+import {takeLock} from './state.js';
+import {openSnapshot} from './snapshot.js';
 import {serveMcp} from './telemetry-mcp.js';
 import {resolveWorkspace} from './workspaces.js';
 

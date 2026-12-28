@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {spawnSync} from 'node:child_process';
+import {execFile,spawnSync} from 'node:child_process';
+import {promisify} from 'node:util';
+import {Ledger} from '../dist/usage-ledger.js';
 import {fileURLToPath} from 'node:url';
 
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
@@ -141,6 +143,49 @@ test('usage index retires finished agy and opencode lifecycle sessions without u
   assert.equal(first.added,0);assert.equal(first.telemetry.unreadable,0);assert.equal(first.telemetry.sessions,3);assert.equal(first.telemetry.unfinished,1);
   const second=f.run('index','--directory',f.store);
   assert.equal(second.telemetry.already_indexed,2);assert.equal(second.telemetry.unreadable,0);assert.equal(second.telemetry.sessions,1);assert.equal(second.telemetry.unfinished,1);
+});
+
+test('simultaneous first runs use one persisted machine identity',async t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
+  const runs=await Promise.all(Array.from({length:4},()=>promisify(execFile)(process.execPath,[cli,'usage','index','--directory',f.store,'--config-root',f.root],{env:f.env})));
+  const saved=JSON.parse(fs.readFileSync(path.join(f.home,'.local/state/agent-farm/usage/machine.json')));
+  assert.match(saved.id,/^m_[0-9a-f]{12}$/);
+  for(const run of runs)assert.deepEqual(JSON.parse(run.stdout).machine,saved);
+});
+
+test('closing a ledger preserves a successor lock even under the same PID',t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
+  const ledger=new Ledger(f.home),lock=path.join(ledger.folder,'.lock');
+  assert.equal(Number(fs.readFileSync(lock,'utf8')),process.pid,'older CLIs must see a live PID');
+  fs.renameSync(lock,lock+'.previous');
+  fs.writeFileSync(lock,String(process.pid));
+  ledger.close();
+  assert.equal(fs.readFileSync(lock,'utf8'),String(process.pid));
+});
+
+test('retrying a complete row without its final newline counts the request once',t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
+  f.session('11111111-1111-4111-8111-111111111111','claude',[
+    {'event.name':'api_request','event.timestamp':'2026-11-30T23:59:59Z',request_id:'complete'}
+  ],'running');
+  const {ledger}=f.run('index','--directory',f.store),month=path.join(ledger,'2026-11.jsonl');
+  fs.truncateSync(month,fs.statSync(month).size-1);
+  assert.equal(f.run('index','--directory',f.store).added,0);
+  assert.deepEqual(f.ledger().map(row=>row.key),['complete']);
+  assert.ok(fs.readFileSync(month,'utf8').endsWith('\n'));
+});
+
+test('an interrupted row and marker leave the next request readable and indexed',t=>{
+  const f=fixture();t.after(()=>fs.rmSync(f.home,{recursive:true,force:true}));
+  const {ledger}=f.run('index','--directory',f.store),month=path.join(ledger,'2026-11.jsonl');
+  fs.writeFileSync(month,'{"v":');
+  fs.writeFileSync(path.join(ledger,'indexed-sessions'),'incomplete');
+  f.session('11111111-1111-4111-8111-111111111111','claude',[
+    {'event.name':'api_request','event.timestamp':'2026-11-30T23:59:59Z',request_id:'next'}
+  ]);
+  assert.equal(f.run('index','--directory',f.store).added,1);
+  assert.equal(JSON.parse(fs.readFileSync(month,'utf8').split('\n')[1]).key,'next');
+  assert.equal(f.run('index','--directory',f.store).telemetry.already_indexed,1);
 });
 
 test('a lock left by a killed run does not block the next one',()=>{

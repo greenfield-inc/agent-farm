@@ -21,7 +21,7 @@ function fixture(t) {
  put('profiles/reviewer.yaml','agent: reviewer-claude\n');
  put('profiles/auditor.yaml','agent: reviewer-codex\n');
  // Fake harnesses record the argv they were started with.
- for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').writeFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},argv:process.argv.slice(2)}));\n`);
+ for(const harness of ['claude','codex'])writeHarness(bin,harness,`require('fs').writeFileSync(${JSON.stringify(record)},JSON.stringify({harness:${JSON.stringify(harness)},argv:process.argv.slice(2),parent:process.env.AGENT_FARM_PARENT}));\n`);
  const env={...process.env,HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_REPORT_SESSION_ID:'1'};
  delete env.CODEX_HOME;delete env.PANE_PANEL_ID;delete env.AGENT_FARM_NATIVE_CODEX_HOME;delete env.CLAUDE_CONFIG_DIR;
  const invoke=(profile,args=[],extraEnv={})=>{
@@ -102,6 +102,16 @@ test('resume refuses headless launches, native resume arguments and a different 
   const r=f.invoke('planner',args);assert.equal(r.status,1);assert.match(r.stderr,pattern);
  }
  const r=f.invoke('planner:codex',['--resume',id]);assert.equal(r.status,1);assert.match(r.stderr,/was launched as planner:claude on claude/);
+});
+
+test('headless native resume passes children a recorded launch without changing the native session',t=>{
+ const f=fixture(t),r=f.invoke('planner:claude',['--exec','--','--continue']);
+ assert.equal(r.status,0,r.stderr);
+ const [record]=f.launches();
+ assert.equal(record.headless,true);
+ assert.equal(r.launched.parent,'planner:claude@'+record.id);
+ assert.ok(r.launched.argv.includes('--continue'));
+ assert.equal(r.launched.argv.includes('--session-id'),false);
 });
 
 test('native resume arguments skip Agent Farm session IDs',t=>{

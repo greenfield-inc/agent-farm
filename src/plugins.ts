@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {parseDocument,stringify} from 'yaml';
+import {writeWhole} from './state.js';
 import {configurationName,pluginIdentity} from './config.js';
 import {resolveProfile,variantSetFile} from './compiler.js';
 import {files,hash} from './runtime.js';
@@ -23,7 +24,10 @@ function manifest(root:string):Plugin{
  configurationName(value?.name,'plugin name');if(!/^\d+\.\d+\.\d+$/.test(value?.version??'')||value?.cli_major!==0)throw new Error(`Expected a valid plugin name, semantic version, and cli_major: 0 in ${file}`);return value;
 }
 function inventory(root:string){const entries:Record<string,string>={};for(const section of pluginSections){const folder=path.join(root,section);if(!fs.existsSync(folder))continue;for(const file of files(folder))entries[path.relative(root,file).split(path.sep).join('/')]=hash(fs.readFileSync(file));}return entries;}
-function validRelative(relative:string){const parts=relative.split(/[\\/]/);if((!pluginSections.includes(parts[0]!)&&relative!=='plugin.yaml')||parts.includes('..')||path.isAbsolute(relative))throw new Error(`Invalid plugin receipt path: ${relative}`);}
+function validRelative(relative:string){
+ const parts=relative.split('/');
+ if((!pluginSections.includes(parts[0]!)&&relative!=='plugin.yaml')||/[\\:\0]/.test(relative)||parts.some(part=>!part||part==='.'||part==='..'))throw new Error('Invalid plugin receipt path: '+JSON.stringify(relative));
+}
 export function assertSafeTarget(root:string,relative:string){let cursor=root;for(const part of relative.split(/[\\/]/)){cursor=path.join(cursor,part);try{if(fs.lstatSync(cursor).isSymbolicLink())throw new Error(`Symlink destination: ${cursor}`);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}}
 
 export function validatePlugin(root:string,hostRoot?:string){
@@ -48,7 +52,16 @@ export function packPlugin(source:string,destination:string){
  fs.mkdirSync(destination,{recursive:true});for(const relative of Object.keys(checksums)){const target=path.join(destination,relative);fs.mkdirSync(path.dirname(target),{recursive:true});fs.copyFileSync(path.join(source,relative),target);}fs.writeFileSync(path.join(destination,'plugin.yaml'),stringify({...info,source:{repository,commit},checksums}));return validatePlugin(destination);
 }
 
-export function readReceipt(file:string):Receipt|undefined{return fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):undefined;}
+export function readReceipt(file:string):Receipt|undefined{
+ if(!fs.existsSync(file))return;
+ const receipt:Receipt=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+ if(receipt.layout===2){
+  configurationName(receipt.name,'plugin name');
+  if(!receipt.checksums||typeof receipt.checksums!=='object'||Array.isArray(receipt.checksums))throw new Error('Invalid plugin receipt checksums');
+  for(const relative of Object.keys(receipt.checksums))validRelative(relative);
+ }
+ return receipt;
+}
 function sourceDescription(source:string,info:Plugin){return info.source??{path:fs.realpathSync(source)};}
 
 const sleep=(milliseconds:number)=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,milliseconds);
@@ -81,7 +94,6 @@ const changing='.changing-';
 export function settleChanges(root:string){
  const folder=path.join(root,'.plugins');if(fs.existsSync(folder)&&fs.readdirSync(folder).some(name=>name.startsWith(changing)))withInstallLock(root,()=>{},5000);
 }
-export function writeWhole(file:string,text:string){fs.writeFileSync(file+'.tmp',text,{mode:0o600});fs.renameSync(file+'.tmp',file);}
 /** A profile that was switched off keeps its receipt under this name, which nothing resolves from. */
 export const offReceipt=(root:string,name:string)=>path.join(root,'.plugins',name+'.off');
 export const receiptPath=(root:string,name:string)=>path.join(root,'.plugins',name+'.json');
@@ -126,7 +138,7 @@ export function installPlugin(source:string,root:string){
   const priorReceipt=fs.existsSync(receiptFile)?fs.readFileSync(receiptFile):undefined;
   try{
    for(const relative of changes.keys()){const target=path.join(pluginRoot,relative);fs.mkdirSync(path.dirname(target),{recursive:true});if(desired[relative])fs.copyFileSync(path.join(source,relative),target);else fs.unlinkSync(target);}
-   const receipt:Receipt={name:info.name,version:info.version,layout:2,source:sourceDescription(source,info),checksums:desired};fs.writeFileSync(receiptFile+'.tmp',JSON.stringify(receipt,null,2),{mode:0o600});fs.renameSync(receiptFile+'.tmp',receiptFile);
+   const receipt:Receipt={name:info.name,version:info.version,layout:2,source:sourceDescription(source,info),checksums:desired};writeWhole(receiptFile,JSON.stringify(receipt,null,2));
   }catch(error){for(const [relative,old] of [...changes].reverse()){const target=path.join(pluginRoot,relative);if(old)fs.writeFileSync(target,old);else if(fs.existsSync(target))fs.unlinkSync(target);}if(priorReceipt)fs.writeFileSync(receiptFile,priorReceipt);else if(fs.existsSync(receiptFile))fs.unlinkSync(receiptFile);throw error;}
   return {name:info.name,version:info.version,changed:changes.size};
  });

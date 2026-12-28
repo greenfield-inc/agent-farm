@@ -19,6 +19,21 @@ function fixture(t){
  const options={home,env:{}};
  return {root,home,put,options,skill:n=>path.join(home,'.codex/skills',n)};
 }
+test('a recent empty registry lock protects an older CLI until it goes stale',t=>{
+ const f=fixture(t),lock=path.join(f.home,'.local/state/agent-farm/user-skills/lock');
+ fs.mkdirSync(lock,{recursive:true});
+ assert.throws(()=>loadedProfiles(f.options),/operation holds/);
+ fs.utimesSync(lock,0,0);
+ assert.deepEqual(loadedProfiles(f.options),[]);
+});
+
+test('a skill update recovers a dead owner and preserves the previous registrations',t=>{
+ const f=fixture(t),dead=spawnSync(process.execPath,['-e','']).pid;
+ loadProfile(f.root,'first',f.options);
+ fs.mkdirSync(path.join(f.home,'.local/state/agent-farm/user-skills/lock',dead+'-abcdef'),{recursive:true});
+ loadProfile(f.root,'second',f.options);
+ assert.deepEqual(loadedProfiles(f.options).map(p=>p.profile),['first','second']);
+});
 test('load links complete skills; repeated loads are idempotent and shared skills survive unload',t=>{
  const f=fixture(t);loadProfile(f.root,'first',f.options);loadProfile(f.root,'first',f.options);loadProfile(f.root,'second',f.options);
  assert.equal(loadedProfiles(f.options).length,2);

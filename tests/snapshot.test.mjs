@@ -11,6 +11,27 @@ import {createSnapshot,openSnapshot} from '../dist/snapshot.js';
 import {writeHarness} from './harness.mjs';
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
 
+test('snapshot rejects unsafe receipt names and paths even for missing files',t=>{
+ const {root,target}=fixture(t),file=path.join(root,'.plugins/team.json'),receipt=JSON.parse(fs.readFileSync(file));
+ for(const key of ['','.','..','/agents/a','C:/agents/a','agents/..','agents/./a','agents//a','agents/../../other','agents/a\\b','agents/a\0b']){
+  fs.writeFileSync(file,JSON.stringify({...receipt,checksums:{[key]:'unused'}}));
+  assert.throws(()=>createSnapshot(root,target),/Invalid plugin receipt path/,key);
+ }
+ fs.writeFileSync(file,JSON.stringify({...receipt,name:'../other'}));
+ assert.throws(()=>createSnapshot(root,target),/plugin name/);
+});
+
+test('a launch reads UTF-8 BOMs on settings, receipts and Markdown frontmatter',t=>{
+ const f=fixture(t);
+ fs.writeFileSync(path.join(f.root,'settings.json'),'\uFEFF{"default_plugin":"team"}');
+ for(const file of ['.plugins/team.json','plugins/team/agents/lead.md']){
+  const source=path.join(f.root,file);
+  fs.writeFileSync(source,'\uFEFF'+fs.readFileSync(source,'utf8'));
+ }
+ const launch=f.explain(['lead']);
+ assert.equal(f.bundleOf(launch).nodes.main.instructions,'Lead v1.');
+});
+
 /** Plugin team 1.0.0: a lead linking an implementer set (launch) and a helper (process); the implementer links a
  *  reviewer back. `install(2)` is the update: new instructions, the implementer's codex variant and the lead profile
  *  gone, and a new auditor the lead links. Fake harnesses record their argv and the snapshot and parent they saw. */

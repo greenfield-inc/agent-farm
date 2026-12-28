@@ -41,7 +41,7 @@ export function namespaces(root:string,additionalRoot?:string):Namespace[] {
   if(!fs.existsSync(receipts))return result;
   for(const file of fs.readdirSync(receipts).filter(file=>file.endsWith('.json')).sort()) {
     let receipt:Receipt;
-    try{receipt=JSON.parse(fs.readFileSync(path.join(receipts,file),'utf8'));}catch(error){throw new Error(`Invalid plugin receipt ${path.join(receipts,file)}: ${error instanceof Error?error.message:error}`);}
+    try{receipt=JSON.parse(fs.readFileSync(path.join(receipts,file),'utf8').replace(/^\uFEFF/,''));}catch(error){throw new Error(`Invalid plugin receipt ${path.join(receipts,file)}: ${error instanceof Error?error.message:error}`);}
     if(receipt.layout!==2)continue;
     const plugin=configurationName(receipt.name,'plugin name');
     if(file!==plugin+'.json')throw new Error(`Plugin receipt filename does not match plugin ${plugin}: ${file}`);
@@ -62,7 +62,7 @@ export function loadHostSettings(root:string):HostSettings {
   const file=path.join(root,'settings.json');
   if(!fs.existsSync(file))return {};
   let value:unknown;
-  try{value=JSON.parse(fs.readFileSync(file,'utf8'));}catch{throw new Error('Host settings must be valid JSON');}
+  try{value=JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));}catch{throw new Error('Host settings must be valid JSON');}
   if(!value||typeof value!=='object'||Array.isArray(value))throw new Error('Host settings must be a JSON object');
   const settings=value as Record<string,unknown>,extra=Object.keys(settings).filter(k=>!['provider','default_plugin','telemetry','usage','mcp','registry','subagent_limit'].includes(k));
   if(extra.length)throw new Error(`Host settings support only provider, default_plugin, telemetry, usage, mcp, registry, and subagent_limit (unsupported: ${extra.join(', ')})`);

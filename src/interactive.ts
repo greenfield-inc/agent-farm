@@ -2,7 +2,8 @@ import {resolveInteractiveWorkspace} from './workspaces.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {execSync} from 'node:child_process';
+import {stripVTControlCharacters} from 'node:util';
+import {spawnSync} from 'node:child_process';
 import * as p from '@clack/prompts';
 import {listProfiles, inspectProfile} from './inspect.js';
 import {build,modelSummary,orderedVariants,resolveProfile,splitVariant} from './compiler.js';
@@ -12,6 +13,9 @@ import {signInGaps} from './mcp-auth.js';
 import {installPlugin} from './plugins.js';
 import {fileURLToPath} from 'node:url';
 import {stringify} from 'yaml';
+
+// Keep terminal formatting under the menu's control.
+const plain = (s: string) => stripVTControlCharacters(s).replace(/[\x00-\x1f\x7f-\x9f]/g, ' ');
 
 // ANSI helpers
 const bold = (s: string) => `\x1b[1m${s}\x1b[22m`;
@@ -50,10 +54,17 @@ function listSkills(configRoot: string): string[] {
   }).sort();
 }
 
-function openInEditor(file: string) {
+export function openInEditor(file: string) {
   const editor = process.env.EDITOR ?? process.env.VISUAL ?? (process.platform==='win32' ? 'notepad' : 'nano');
-  try { execSync(`${editor} "${file}"`, {stdio: 'inherit'}); }
-  catch { p.log.warn(`Could not open ${editor}. Edit manually: ${file}`); }
+  try {
+    // Quotes group words in EDITOR. The file is always one separate argument.
+    const words = editor.match(/(?:[^\s'"]+|"[^"]*"|'[^']*')+/g)?.map(word => word.replace(/"([^"]*)"|'([^']*)'/g, '$1$2'));
+    if (words?.length) {
+      const [command, ...args] = nativeCommand(words, process.env);
+      if (spawnSync(command!, [...args, file], {stdio: 'inherit'}).status === 0) return;
+    }
+  } catch { /* Fall through to the manual edit instructions. */ }
+  p.log.warn('Could not open ' + plain(editor) + '. Edit manually: ' + plain(file));
 }
 
 async function pickDirectory(defaultDir: string): Promise<string> {
@@ -83,13 +94,13 @@ export async function chooseVariant(configRoot: string, requested: string, works
   const resolved = resolveProfile(configRoot, requested, workspace);
   if (!resolved.variants || resolved.variants.length < 2) return requested;
   const choice = await p.select({
-    message: `Which ${bold(requested)} variant?`,
+    message: `Which ${bold(plain(requested))} variant?`,
     options: orderedVariants(resolved.variants, resolved.default_variant).map(variant => {
       // A broken variant shows its error instead of blocking the ones that work.
       let hint: string;
       try { const agent = resolveProfile(configRoot, `${requested}:${variant}`, workspace).nodes.main!; hint = `${agent.harness} · ${modelSummary({name: agent.model, reasoning: agent.reasoning_effort, speed: agent.speed})}`; }
       catch (error) { hint = `cannot launch: ${error instanceof Error ? error.message : error}`; }
-      return {value: variant, label: variant, hint: `${hint}${variant === resolved.default_variant ? ' · default' : ''}`};
+      return {value: variant, label: plain(variant), hint: plain(hint) + (variant === resolved.default_variant ? ' · default' : '')};
     }),
   });
   if (isCancel(choice)) bail();
@@ -105,10 +116,10 @@ async function launchProfile(configRoot: string, profile: string, targetDir: str
   s.stop(`${green('✓')} Bundle ready`);
 
   const cmd = rawCommand(profile, targetDir);
-  p.log.message(`  ${dim('$')} ${bold(cmd)}`);
+  p.log.message(`  ${dim('$')} ${bold(plain(cmd))}`);
 
   await sleep(300);
-  p.outro(`Launching ${bold(profile)}`);
+  p.outro(`Launching ${bold(plain(profile))}`);
   const child = run(bundle, 'main', [], undefined, configRoot);
   // POSIX replaced this process with the harness; Windows only spawned it, so hold the console until it exits.
   if (child) await new Promise(resolve => child.on('close', resolve).on('error', resolve));
@@ -143,7 +154,7 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
   });
   if (isCancel(harness)) return undefined;
 
-  // 3. Model — preset picker instead of text field
+  // 3. Model - preset picker instead of text field
   const modelOptions: Record<string, {value: string; label: string; hint: string}[]> = {
     codex: [
       {value: 'gpt-6.2-sol', label: 'gpt-6.2-sol', hint: 'Greenfield default'},
@@ -189,7 +200,7 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
   });
   if (isCancel(reasoning)) return undefined;
 
-  // 5. Skills — gate behind a yes/no so multiselect doesn't auto-skip
+  // 5. Skills - gate behind a yes/no so multiselect doesn't auto-skip
   const skills = listSkills(configRoot);
   let selectedSkills: string[] = [];
   if (skills.length) {
@@ -202,7 +213,7 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
       p.log.message(dim(`  ${bold('space')} toggle · ${bold('a')} toggle all · ${bold('enter')} confirm`));
       const skillChoice = await p.multiselect({
         message: 'Skills',
-        options: skills.map(s => ({value: s, label: s})),
+        options: skills.map(s => ({value: s, label: plain(s)})),
         required: true,
       });
       if (isCancel(skillChoice)) return undefined;
@@ -210,7 +221,7 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
     }
   }
 
-  // 6. Instructions — gate behind yes/no
+  // 6. Instructions - gate behind yes/no
   const wantInstructions = await p.confirm({
     message: 'Add custom instructions?',
     initialValue: false,
@@ -231,10 +242,10 @@ async function createProfileFlow(configRoot: string): Promise<string | undefined
   const hBadge = harnessBadge(harness as string);
   console.log('');
   const summaryLines = [
-    `  ${bold(profileName)}  ${hBadge}  ${dim(modelName)}${reasoning !== '__none__' ? '  ' + dim(reasoning as string) : ''}`,
-    `  ${dim('Skills')}  ${selectedSkills.length ? selectedSkills.map(s => cyan(s)).join(dim(' · ')) : dim('none')}`,
+    `  ${bold(profileName)}  ${hBadge}  ${dim(plain(modelName))}${reasoning !== '__none__' ? '  ' + dim(reasoning as string) : ''}`,
+    `  ${dim('Skills')}  ${selectedSkills.length ? selectedSkills.map(s => cyan(plain(s))).join(dim(' · ')) : dim('none')}`,
   ];
-  if (instructionText) summaryLines.push(`  ${dim('Instructions')}  ${italic(instructionText.length > 50 ? instructionText.slice(0, 50) + '…' : instructionText)}`);
+  if (instructionText) summaryLines.push(`  ${dim('Instructions')}  ${italic(plain(instructionText.length > 50 ? instructionText.slice(0, 50) + '…' : instructionText))}`);
   for (const line of summaryLines) console.log(line);
   console.log('');
 
@@ -282,12 +293,12 @@ export async function bareCommand(configRoot: string, directory: string) {
   let showDescriptions = false;
   const options: Choice[] = [
     ...profiles.map(prof => {
-      const name = prof.qualified + (prof.variants ? dim(` (${prof.variants.length})`) : '');
+      const name = plain(prof.qualified) + (prof.variants ? dim(` (${prof.variants.length})`) : '');
       const summary = prof.description ?? (prof.variants ? `default ${prof.default_variant}` : `${prof.harness} · ${modelSummary({name: prof.model.name, reasoning: prof.model.reasoning === 'default' ? undefined : prof.model.reasoning, speed: prof.model.speed})}`);
       return {
         value: 'launch:' + prof.qualified,
-        get label() { return showDescriptions && prof.description ? `${name}\n${indentWrap(prof.description, '    ').map(dim).join('\n')}` : name; },
-        get hint() { return showDescriptions && prof.description ? undefined : summary; },
+        get label() { return showDescriptions && prof.description ? `${name}\n${indentWrap(plain(prof.description), '    ').map(dim).join('\n')}` : name; },
+        get hint() { return showDescriptions && prof.description ? undefined : plain(summary); },
       };
     }),
     separator,
@@ -323,15 +334,15 @@ export async function bareCommand(configRoot: string, directory: string) {
       message: 'Which profile?',
       options: profiles.map(prof => ({
         value: prof.qualified,
-        label: prof.qualified,
-        hint: `${prof.harness} · ${prof.model.name}`,
+        label: plain(prof.qualified),
+        hint: `${prof.harness} · ${plain(prof.model.name)}`,
       })),
     });
     if (isCancel(editChoice)) bail();
     const info = inspectProfile(configRoot, editChoice as string);
     const agentFile = info.agents.main?.source_file;
     if (agentFile) {
-      p.log.info(`Opening ${dim(agentFile)}`);
+      p.log.info(`Opening ${dim(plain(agentFile))}`);
       openInEditor(agentFile);
     } else {
       p.log.warn('Agent file not found');
@@ -344,8 +355,8 @@ export async function bareCommand(configRoot: string, directory: string) {
       message: 'Which profile?',
       options: profiles.map(prof => ({
         value: prof.qualified,
-        label: prof.qualified,
-        hint: `${prof.harness} · ${prof.model.name}`,
+        label: plain(prof.qualified),
+        hint: `${prof.harness} · ${plain(prof.model.name)}`,
       })),
     });
     if (isCancel(inspectChoice)) bail();
@@ -353,17 +364,17 @@ export async function bareCommand(configRoot: string, directory: string) {
     const main = info.agents.main!;
     const hBadge = harnessBadge(main.harness);
     console.log('');
-    console.log(`  ${bold(inspectChoice as string)}  ${hBadge}`);
-    console.log(`  ${dim('Agent')}     ${main.agent}`);
-    console.log(`  ${dim('Model')}     ${main.model.name}  ${dim('reasoning:')} ${main.model.reasoning ?? 'default'}`);
-    console.log(`  ${dim('Skills')}    ${main.skills.length ? main.skills.map(s => cyan(s.name)).join(dim(' · ')) : dim('none')}`);
+    console.log(`  ${bold(plain(inspectChoice as string))}  ${hBadge}`);
+    console.log(`  ${dim('Agent')}     ${plain(main.agent)}`);
+    console.log(`  ${dim('Model')}     ${plain(main.model.name)}  ${dim('reasoning:')} ${plain(main.model.reasoning ?? 'default')}`);
+    console.log(`  ${dim('Skills')}    ${main.skills.length ? main.skills.map(s => cyan(plain(s.name))).join(dim(' · ')) : dim('none')}`);
     const subs = Object.entries(main.subagents);
-    if (subs.length) console.log(`  ${dim('Children')}  ${subs.map(([alias]) => yellow(alias)).join(dim(' · '))}`);
+    if (subs.length) console.log(`  ${dim('Children')}  ${subs.map(([alias]) => yellow(plain(alias))).join(dim(' · '))}`);
     const conns = Object.keys(main.connections);
-    if (conns.length) console.log(`  ${dim('MCPs')}      ${conns.map(c => green(c)).join(dim(' · '))}`);
-    console.log(`  ${dim('Source')}    ${dim(main.source_file ?? '')}`);
+    if (conns.length) console.log(`  ${dim('MCPs')}      ${conns.map(c => green(plain(c))).join(dim(' · '))}`);
+    console.log(`  ${dim('Source')}    ${dim(plain(main.source_file ?? ''))}`);
     console.log('');
-    console.log(`  ${dim('$')} ${bold('agent-farm run ' + (inspectChoice as string))} --directory <repo>`);
+    console.log(`  ${dim('$')} ${bold('agent-farm run ' + plain(inspectChoice as string))} --directory <repo>`);
     console.log('');
     return;
   }
@@ -417,7 +428,7 @@ export async function initCommand(configRoot: string, directory: string, full = 
 
   p.intro(bold('First-time setup'));
 
-  // Prerequisites — show as a batch with a spinner
+  // Prerequisites - show as a batch with a spinner
   const s1 = p.spinner();
   s1.start('Checking prerequisites');
   await sleep(full ? 0 : 400);
@@ -482,13 +493,13 @@ export async function initCommand(configRoot: string, directory: string, full = 
   for (const prof of allProfiles) {
     const info = inspectProfile(configRoot, prof.qualified);
     const agent = info.agents.main!;
-    const desc = agent.description ?? '';
-    const skillNames = agent.skills.map(s => s.name);
+    const desc = plain(agent.description ?? '');
+    const skillNames = agent.skills.map(s => plain(s.name));
     const hBadge = harnessBadge(prof.harness);
     const skillPills = skillNames.slice(0, 4).map(s => cyan(s)).join(dim(' · '));
     const extra = skillNames.length > 4 ? dim(` +${skillNames.length - 4}`) : '';
     p.log.message([
-      `  ${bold(prof.qualified)}  ${hBadge}  ${dim(prof.model.name)}`,
+      `  ${bold(plain(prof.qualified))}  ${hBadge}  ${dim(plain(prof.model.name))}`,
       desc ? `  ${dim(desc)}` : '',
       `  ${skillPills}${extra}`,
     ].filter(Boolean).join('\n'));
@@ -563,15 +574,15 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
   // Profiles
   try {
     const profiles = listProfiles(configRoot);
-    console.log(`    ${green('✓')} ${profiles.length} profile(s): ${profiles.map(p => p.qualified).join(', ') || dim('none')}`);
+    console.log(`    ${green('✓')} ${profiles.length} profile(s): ${profiles.map(p => plain(p.qualified)).join(', ') || dim('none')}`);
     let broken = 0;
     for (const prof of profiles) {
       try { inspectProfile(configRoot, prof.qualified); }
-      catch (e) { broken++; console.log(`    ${yellow('✗')} ${prof.qualified}: ${e instanceof Error ? e.message : e}`); }
+      catch (e) { broken++; console.log(`    ${yellow('✗')} ${plain(prof.qualified)}: ${plain(e instanceof Error ? e.message : String(e))}`); }
     }
     if (!broken && profiles.length) console.log(`    ${green('✓')} All profiles resolve`);
   } catch (e) {
-    console.log(`    ${yellow('✗')} Profile scan failed: ${e instanceof Error ? e.message : e}`);
+    console.log(`    ${yellow('✗')} Profile scan failed: ${plain(e instanceof Error ? e.message : String(e))}`);
   }
 
   // Skills
@@ -596,7 +607,7 @@ export function doctorCommand(configRoot: string, directory = process.cwd(), che
       if (!gaps.missing.length) console.log(`    ${green('✓')} No missing sign-ins`);
     }
   } catch (e) {
-    console.log(`    ${yellow('✗')} ${e instanceof Error ? e.message : e}`);
+    console.log(`    ${yellow('✗')} ${plain(e instanceof Error ? e.message : String(e))}`);
   }
   console.log('');
 }
@@ -634,7 +645,7 @@ export function helpCommand(query?: string) {
   }
 
   console.log('');
-  console.log(`  ${bold('agent-farm')} — Load the right skills for each job.`);
+  console.log(`  ${bold('agent-farm')} - Load the right skills for each job.`);
 
   for (const group of groupOrder) {
     const cmds = commandDefs.filter(c => c.group === group);

@@ -47,7 +47,7 @@ if (rawArgs.length === 0 || (isInit && rawArgs.filter(a => a !== '--full').lengt
 const helpArgs=rawArgs.slice(0,rawArgs.indexOf('--')<0 ? rawArgs.length : rawArgs.indexOf('--'));
 if (isHelp || helpArgs.includes('--help') || helpArgs.includes('-h')) {
   const {helpCommand} = await import('./interactive.js');
-  helpCommand(isHelp ? rawArgs[1] : undefined);
+  helpCommand(isHelp ? rawArgs.slice(1).join(' ') : undefined);
   process.exit(0);
 }
 if (rawArgs[0] === 'doctor' && rawArgs.length === 1) {
@@ -142,7 +142,7 @@ try {
   if ((values.title!==undefined || values.description!==undefined || values.photo!==undefined) && !(positionals[0]==='profiles' && positionals[1]==='set')) throw new Error('--title, --description and --photo are only supported by profiles set');
   const globalCommand=['set','unset','status'].includes(positionals[0] ?? '') && positionals[1]==='global';
   if(values.yes && !(positionals[0]==='workspace'&&positionals[1]==='trust'))throw new Error('--yes is only supported by workspace trust');
-  if(values['no-workspace'] && !runCommand && positionals[0]!=='inspect' && !(positionals[0]==='mcp'&&positionals[1]==='login') && !(positionals[0]==='workspace'&&positionals[1]==='show'))throw new Error('--no-workspace is supported by run, inspect, mcp login, and workspace show');
+  if(values['no-workspace'] && !runCommand && positionals[0]!=='inspect' && !(positionals[0]==='workspace'&&positionals[1]==='show'))throw new Error('--no-workspace is supported by run, inspect, and workspace show');
   if (values.save!==undefined && !globalCommand) throw new Error('--save is only supported by unset global');
   if (values.model!==undefined && !globalCommand && !runCommand) throw new Error('--model is only supported by run and unset global');
   if ((values.reasoning!==undefined || values.speed!==undefined || values.arg!==undefined) && !runCommand) throw new Error('--reasoning, --speed, and --arg are only supported by run');
@@ -224,7 +224,7 @@ try {
       if (!process.env[apiKeyEnv]) console.log(`\nWarning: ${apiKeyEnv} is not set in your environment. Export it before launching a profile.`);
     } else if (operation==='show') {
       if (fs.existsSync(settingsPath)) {
-        const settings=JSON.parse(fs.readFileSync(settingsPath,'utf8'));
+        const settings=JSON.parse(fs.readFileSync(settingsPath,'utf8').replace(/^\uFEFF/,''));
         if (settings.provider) {
           console.log(`Provider: ${settings.provider.name}`);
           console.log(`  base_url: ${settings.provider.base_url}`);
@@ -240,15 +240,15 @@ try {
       } else console.log('No provider to clear.');
     } else throw new Error('Use: agent-farm provider set|show|clear');
   } else if (positionals[0]==='mcp') {
-    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode|agy]');
+    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode]');
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('MCP login does not accept launch options');
-    const root=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),connection=positionals[2]!,options={noWorkspace:values['no-workspace']};
+    const root=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),connection=positionals[2]!;
     if (values.harness) {
-      const launch=loginCommand(root,directory,connection,values.harness as Harness,options);
+      const launch=loginCommand(root,directory,connection,values.harness as Harness);
       execute(launch.argv,launch.cwd,launch.env);
     } else {
       // Sign in once per service: every installed harness that holds no sign-in for it yet.
-      const plan=loginPlan(root,directory,connection,options);
+      const plan=loginPlan(root,directory,connection);
       if (!plan.length) throw new Error('No OAuth-capable harness (claude, codex, or opencode) is installed; install one, or pass --harness');
       for (const {harness,state,login} of plan) {
         if (!login) { console.log(`${harness}: already signed in to ${connection}`); continue; }
