@@ -245,3 +245,47 @@ test('a lead launched with --no-workspace starts agents in an untrusted checkout
  assert.equal((await tool('list')).error,undefined);assert.equal((await tool('start',{agent:'builder',message:'hi',directory:f.target})).error,undefined);
  assert.equal((await tool('wait')).results[0].reply,'Heard: hi');
 });
+
+test('a finished stop does not start waiting work once the lead has closed',async t=>{
+ const f=fixture(t),top=connect(f,f.launched().at(-1));await top.ready;
+ await top.tool('start',{agent:'builder',message:'stubborn sleep 60000'});await until(()=>f.work().length,'the harness');await sleep(300);
+ top.tool('stop',{agent:'builder-1'});await until(()=>f.state().agents[0].status==='stopping','the stop to begin');
+ await top.tool('send',{agent:'builder-1',message:'after'});
+ top.child.stdin.end();await until(()=>!f.state().open[f.lead].length,'the lead to close');
+ assert.equal(f.state().agents[0].status,'stopping');
+ await until(()=>f.state().agents[0].status!=='stopping','the stop to finish');await sleep(1500);
+ assert.equal(f.state().agents[0].status,'queued');assert.equal(f.work().some(w=>w.message==='after'),false);
+ const again=connect(f,f.launched()[0]);await again.ready;
+ assert.match((await again.tool('wait')).results[0].reply,/\| after$/);
+});
+
+/** Starts agents that ignore SIGTERM, with a `ps` the test can make fail. Only macOS uses ps: Linux reads /proc. */
+async function withPs(t,count){
+ const f=fixture(t),down=path.join(f.base,'ps-down');
+ fs.writeFileSync(path.join(f.base,'bin/ps'),`#!/bin/sh\n[ -e '${down}' ] && exit 1\nexec /bin/ps "$@"\n`,{mode:0o755});
+ const {ready,tool}=connect(f,f.launched().at(-1));await ready;
+ for(let i=0;i<count;i++)await tool('start',{agent:'builder',message:'stubborn sleep 60000'});
+ const tracked=agent=>{try{return JSON.parse(fs.readFileSync(path.join(path.dirname(file(f)),agent.id+'-1.jsonl.pids'),'utf8')).map(p=>p.pid);}catch{return [];}};
+ const harness=agent=>f.launched().find(l=>l.message.startsWith('stubborn')&&tracked(agent).includes(l.pid))?.pid;
+ await until(()=>f.work().length===count&&f.state().agents.every(harness),'the harnesses to be tracked');await sleep(300);
+ const pids=f.state().agents.map(harness);t.after(()=>{for(const pid of pids)if(running(pid))process.kill(pid,'SIGKILL');});
+ return {f,tool,pids,down};
+}
+const macOnly={skip:process.platform==='darwin'?false:'only macOS looks processes up with ps'};
+
+test('a stop gets through a moment when processes cannot be looked up',macOnly,async t=>{
+ const {f,tool,pids,down}=await withPs(t,2);
+ fs.writeFileSync(down,'');const stops=['builder-1','builder-2'].map(agent=>tool('stop',{agent}));await until(()=>f.state().agents.every(a=>a.status==='stopping'),'the stops to begin');
+ process.kill(f.state().agents[1].turn.pid,'SIGKILL');
+ await sleep(1500);fs.rmSync(down);
+ for(const stopped of await Promise.all(stops)){assert.equal(stopped.status,'stopped');assert.equal(stopped.last_result.error,undefined);}
+ assert.deepEqual(pids.map(running),[false,false]);
+});
+
+test('a stop that cannot check what is left says so',macOnly,async t=>{
+ const {f,tool,pids,down}=await withPs(t,2);
+ fs.writeFileSync(down,'');const stops=['builder-1','builder-2'].map(agent=>tool('stop',{agent}));await until(()=>f.state().agents.every(a=>a.status==='stopping'),'the stops to begin');
+ process.kill(f.state().agents[0].turn.pid,'SIGKILL');
+ for(const stopped of await Promise.all(stops)){assert.equal(stopped.status,'stopped');assert.match(stopped.last_result.error,/may still be running/);}
+ assert.equal(running(pids[0]),true,'nothing unverified was signalled');
+});

@@ -37,7 +37,9 @@ interface Result {turn:number;status:'done'|'question'|'failed'|'stopped';reply?
 interface Process {pid:number;born?:number}
 interface Turn extends Message,Partial<Process> {started:number;
   /** Set to ask the turn's own process to end it, with the messages that were waiting then. */
-  stop?:{not_sent:string[]}}
+  stop?:{not_sent:string[]};
+  /** Since when its own process is gone and nothing could be looked up to end what that left. */
+  unchecked?:number}
 interface Subagent {id:string;name:string;agent:string;lead:string;parent:string;harness:Harness;directory:string;snapshot:string;flags:string[];
   status:'queued'|'working'|'stopping'|Result['status'];queue:Message[];turns:number;turn?:Turn;
   /** The process behind its latest turn. */
@@ -69,8 +71,9 @@ function processes():Processes{
     return found;
   }
   const [file,...args]=windows?['powershell.exe','-NoProfile','-NonInteractive','-Command','Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) 0 R $($_.CreationDate.Ticks)" }']:['ps','-A','-o','pid=,ppid=,pgid=,stat=,lstart='];
-  const listed=spawnSync(file!,args,{encoding:'utf8',windowsHide:true,env:{...process.env,LC_ALL:'C',TZ:'UTC'},maxBuffer:16*1024*1024}).stdout ?? '';
-  for(const line of listed.split('\n')){
+  const {status,stdout}=spawnSync(file!,args,{encoding:'utf8',windowsHide:true,env:{...process.env,LC_ALL:'C',TZ:'UTC'},maxBuffer:16*1024*1024});
+  if(status!==0)return found;
+  for(const line of stdout.split('\n')){
     const [pid,parent,group,state,...born]=line.trim().split(/\s+/);
     if(state)add(Number(pid),Number(parent),Number(group),state,windows?Number(born[0]):Date.parse(born.join(' ')+' UTC'));
   }
@@ -159,14 +162,17 @@ function readOutput(harness:Harness,file:string){
   }
   return found;
 }
+const uncheckedText='Agent Farm could not check that everything this turn started has ended, so some of it may still be running.';
+/** How long to keep looking for what a turn left running before saying it could not be checked. */
+const checkSeconds=15;
 /** Closes the record of an agent's turn: notes what came of it, and drops messages that were waiting behind a failure or a stop. */
-function finish(root:string,tree:Tree,agent:Subagent,end:{status?:'failed';code?:number|null;error?:string}){
+function finish(root:string,tree:Tree,agent:Subagent,end:{code?:number|null;error?:string;unchecked?:boolean}){
   const file=outputFile(root,agent,agent.turns),output=readOutput(agent.harness,file);
   if(output.native)agent.native=output.native;
-  const stop=agent.turn!.stop,status=stop?'stopped':end.status??(end.code!==0||!output.ok?'failed':agent.question?'question':'done'),ended=status==='failed'||status==='stopped';
+  const stop=agent.turn!.stop,status=stop?'stopped':(end.code!==0||!output.ok?'failed':agent.question?'question':'done'),ended=status==='failed'||status==='stopped';
   const not_sent=stop?.not_sent??(ended?agent.queue.splice(0).map(message=>message.text):[]);
   const result:Result={turn:agent.turns,status,...(agent.question?{question:agent.question}:{}),
-    ...(status==='failed'?{error:end.error??output.error??[(end.code===null?'The harness was killed.':`The harness exited with status ${end.code}.`),readText(file+'.err').replace('Reading additional input from stdin...','').trim().slice(-2000)].filter(Boolean).join('\n')}:{}),
+    ...(status==='failed'||end.unchecked?{error:[status==='failed'?end.error??output.error??[(end.code===null?'The harness was killed.':`The harness exited with status ${end.code}.`),readText(file+'.err').replace('Reading additional input from stdin...','').trim().slice(-2000)].filter(Boolean).join('\n'):'',end.unchecked?uncheckedText:''].filter(Boolean).join(' ')}:{}),
     ...(output.text?(ended?{last_output:output.text}:{reply:output.text}):{}),
     message:output.received?'delivered':'unclear',...(not_sent.length?{not_sent}:{}),output:file};
   agent.status=stop&&agent.queue.length?'queued':status;agent.last=result;delete agent.turn;delete agent.question;
@@ -183,13 +189,15 @@ function reap(root:string,tree:Tree){
     if(!busy(agent))continue;
     const {pid,born,started}=agent.turn!;
     if(pid&&started>booted&&alive({pid,born}))continue;
-    let sure=started<=booted;
-    if(!sure){
-      let noted:Process[]=[];try{noted=JSON.parse(readText(processFile(root,agent)));sure=true;}catch{/* It ended before noting any. */}
-      const table=processes();sure&&=table.size>0;
+    let unchecked=false;
+    if(started>booted){
+      const table=processes();
+      if(!table.size&&Date.now()-(agent.turn!.unchecked??=Date.now())<checkSeconds*1000)continue;
+      let noted:Process[]=[];try{noted=JSON.parse(readText(processFile(root,agent)));}catch{unchecked=true;/* It ended before noting any. */}
+      unchecked||=!table.size;
       signal(family(table,noted,tree.agents.flatMap(other=>other!==agent&&other.runner?[other.runner]:[])),'SIGKILL');
     }
-    finish(root,tree,agent,{status:'failed',error:'The agent’s background process ended without finishing its turn.'+(sure?'':' Agent Farm could not tell which processes were its own, so some may still be running.')});
+    finish(root,tree,agent,{error:'The agent’s background process ended without finishing its turn.',unchecked});
   }
 }
 const active=(list:Process[]|undefined)=>!!list?.some(alive);
@@ -232,14 +240,16 @@ async function runTurn(root:string,id:string){
   const child=spawn(process.execPath,[process.argv[1]!,'run',agent.agent,'--exec','--subagent='+id,'--parent='+agent.parent,'--snapshot='+agent.snapshot,'--config-root='+config,'--directory='+agent.directory,...(agent.native?['--resume='+agent.native]:[]),...agent.flags],{stdio:[fs.openSync(file+'.in','r'),...streams],windowsHide:true});
   let code:number|null|undefined;
   const exited=new Promise<void>(resolve=>{child.once('error',()=>{code=null;resolve();});child.once('exit',status=>{code=status;resolve();});});
-  let own:Process[]=[],noted='',looked=0;
+  let own:Process[]=[],noted='',looked=0,checked=false;
   /** Looks again at the turn's processes, and returns whether the turn was asked to stop. */
   const look=(fresh=false):boolean=>{
     // Windows takes about a second to list processes, so look there less often.
     const table=fresh||!windows||Date.now()-looked>5000?processes():undefined;
     // Read after the processes: a runner in that list is by then in the records, so it is known as another agent's.
     const {stop,runners}=locked(root,tree=>({stop:!!find(tree)?.turn!.stop,runners:tree.agents.flatMap(other=>other.id!==id&&other.runner?[other.runner]:[])}));
-    if(!table)return stop;
+    // A failed lookup says nothing about the processes, so what was last seen stands.
+    checked=!!table?.size;
+    if(!table?.size)return stop;
     looked=Date.now();
     // This process leads its group, so while it runs the group is the turn's. Its own `ps` is not.
     const direct=[...table].filter(([pid,item])=>pid===child.pid&&code===undefined||!windows&&item.group===process.pid&&pid!==process.pid&&item.parent!==process.pid).map(([pid,{born}])=>({pid,born}));
@@ -248,20 +258,30 @@ async function runTurn(root:string,id:string){
     if(text!==noted){noted=text;const target=processFile(root,agent);fs.writeFileSync(target+'.tmp',text,{mode:0o600});fs.renameSync(target+'.tmp',target);}
     return stop;
   };
-  const end=async()=>{
-    look(true);signal(own,'SIGTERM');
-    for(const deadline=Date.now()+2000;own.length&&Date.now()<deadline;look(true))await new Promise(resolve=>setTimeout(resolve,100));
-    signal(own,'SIGKILL');
+  /** Ends the turn's processes, signalling only those a lookup has just confirmed, and returns whether all are gone.
+   *  If it can't tell in time, it ends only the child it holds. */
+  const end=async():Promise<boolean>=>{
+    let asked=0;
+    for(const deadline=Date.now()+checkSeconds*1000;Date.now()<deadline;await new Promise(resolve=>setTimeout(resolve,100))){
+      look(true);
+      if(!checked)continue;
+      if(!own.length)return true;
+      if(!asked){asked=Date.now();signal(own,'SIGTERM');}
+      else if(Date.now()-asked>=2000)signal(own,'SIGKILL');
+    }
+    child.kill('SIGKILL');
+    return false;
   };
+  let ended=true;
   while(code===undefined){
-    if(look()){await end();await exited;break;}
+    if(look()){ended=await end();await exited;break;}
     // Unref'd, so this process doesn't outlive its turn and hold the agent's folder open on Windows.
     await Promise.race([exited,new Promise(resolve=>{setTimeout(resolve,500).unref();})]);
   }
-  if(look()||code!==0||!readOutput(agent.harness,file).ok)await end();
+  if(ended&&(look()||code!==0||!readOutput(agent.harness,file).ok))ended=await end();
   locked(root,tree=>{
     const current=find(tree);
-    if(current)finish(root,tree,current,{code});
+    if(current)finish(root,tree,current,{code,unchecked:!ended});
     reap(root,tree);pump(root,tree);
   });
 }
@@ -407,7 +427,7 @@ export class Subagents{
         reap(this.root,tree);
         const left=turns.filter(({id,turn})=>tree.agents.some(agent=>agent.id===id&&busy(agent)&&agent.turns===turn));
         if(left.length&&Date.now()<deadline)return undefined;
-        pump(this.root,tree,this.me);
+        pump(this.root,tree);
         const agent=tree.agents.find(other=>other.id===id)!;
         return {...view(agent),...(agent.last?{last_result:agent.last}:{}),stopped,
           ...(left.length?{note:'Still stopping: its background process has not answered. Nothing else was ended, because Agent Farm only ends processes it knows are the agent’s.'}:{})};

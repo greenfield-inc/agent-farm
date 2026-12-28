@@ -683,6 +683,7 @@ only for that agent and refuses another `--lead`.
 - **How many at once.** Four across a lead and everything started under it; the
   rest wait. Set `"subagent_limit": 6` in `settings.json` to change it. An agent
   blocked in its own `wait` doesn't count, and gets a place back before `wait` returns.
+  Known limit: cancelling a nested lead's `wait` can briefly let one more agent run.
 - **Failures.** After a crash, a usage limit or a stop, the result has the error
   and the last output, and lists messages that were waiting as `not_sent`. Nothing
   restarts by itself. A later `send` continues the conversation. Agent Farm ends
