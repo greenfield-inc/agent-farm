@@ -13,6 +13,17 @@ test('conversation joins request bodies and outputs by exact IDs, deduplicating 
  assert.equal(result.turns.length,1);assert.equal(result.summary.requests,1);assert.equal(result.summary.input_tokens,12);assert.equal(result.summary.cost_usd,.01);assert.equal(result.summary.cost_complete,true);
  const turn=result.turns[0];assert.equal(turn.instructions[0].text,request.system);assert.equal(turn.input[0].role,'context');assert.equal(turn.input[1].text,'Hello');assert.equal(turn.output.length,1);assert.equal(turn.output[0].text,'Hello world!');assert.equal(turn.tools[0].name,'read_file');
 });
+test('completed Codex responses count only new input and Claude cache durations replace the aggregate',()=>{
+ const {turns,summary}=normalizeConversation([],[
+  event('codex.sse_event',{'event.kind':'response.output_text.delta'}),
+  event('codex.sse_event',{'event.kind':'response.completed',input_token_count:'120',cached_token_count:80,cache_write_token_count:10,output_token_count:'22'}),
+  event('api_request',{cache_creation_tokens:99,cache_creation_5m_tokens:'5',cache_creation_1h_tokens:'6'})
+ ]);
+ assert.equal(summary.requests,2);
+ assert.deepEqual(turns[0].usage,{input:30,output:22,cache_read:80,cache_write:10});
+ assert.equal(summary.cache_write_tokens,21);
+});
+
 test('missing content and prices remain unavailable; unrelated request bodies are never guessed',()=>{
  const result=normalizeConversation([span()],[event('api_request_body',{request_body_id:'unmatched',body:JSON.stringify({system:'Unmatched instructions',messages:[]})}),event('assistant_response',{request_id:'request-1',response:'<REDACTED>'})]);
  assert.equal(result.turns.length,2);assert.equal(result.turns[0].instructions.length,0);assert.equal(result.turns[0].output.length,0);assert.equal(result.summary.cost_usd,null);assert.equal(result.summary.cost_complete,false);assert.equal(result.turns[1].kind,'unlinked');assert.equal(result.summary.requests,1);

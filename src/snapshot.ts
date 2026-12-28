@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {canonical,hash} from './runtime.js';
+import {takeLock} from './state.js';
+import {assertSafeTarget,readReceipt} from './plugins.js';
 import {loadHostSettings,namespaces} from './config.js';
 import {generatedHint} from './workspaces.js';
 
@@ -79,28 +81,6 @@ function unlisted(pluginRoot:string,listed:Record<string,string>):Map<string,str
 /** A receipt's checksums plus those of the files it doesn't list, as a snapshot's own receipt records them. */
 const withUnlisted=(listed:Record<string,string>,added:Map<string,string>)=>({...listed,...Object.fromEntries([...added].map(([relative,file])=>[relative,hash(fs.readFileSync(file))]))});
 
-/** Publish a nonempty lock directory atomically. A waiter removes only a dead owner's
- * unique marker. A late rmdir cannot remove the next owner's nonempty lock. */
-export function takeLock(candidate:string,lock:string):boolean{
-  try{fs.renameSync(candidate,lock);return true;}catch(error){
-    if(!['ENOTEMPTY','EEXIST','EPERM','EACCES'].includes((error as NodeJS.ErrnoException).code!))throw error;
-  }
-  try{
-    if(!fs.lstatSync(lock).isDirectory())return false;
-    const [marker]=fs.readdirSync(lock);
-    if(marker){
-      const pid=/^([0-9]+)-[a-f0-9-]+$/.exec(marker)?.[1];
-      if(!pid)return false;
-      try{process.kill(Number(pid),0);return false;}catch(error){
-        if((error as NodeJS.ErrnoException).code!=='ESRCH')return false;
-      }
-      fs.rmdirSync(path.join(lock,marker));
-    }
-    fs.rmdirSync(lock);
-  }catch{/* The owner or another waiter released it. */}
-  return false;
-}
-
 /** Copies what a config root can resolve (each installed plugin's receipt files and the files added to its sections
  *  since, which a new snapshot names on stderr; a receipt without its source path; the root's own agents, profiles,
  *  skills, instructions and references; and default_plugin) into `<directory>/.agent-farm/snapshots/<digest>/`, a folder that reads as a config root and never changes once written.
@@ -119,10 +99,13 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
   for(const item of installed){
     if(!item.plugin)continue;
     plugins[item.plugin]=item.version!;
-    const receipt=JSON.parse(fs.readFileSync(path.join(root,'.plugins',item.plugin+'.json'),'utf8')) as {checksums?:Record<string,string>;gallery?:object},listed=receipt.checksums??{};
+    const receipt=readReceipt(path.join(root,'.plugins',item.plugin+'.json'));
+    if(receipt?.layout!==2||receipt.name!==item.plugin)throw new Error('Invalid plugin receipt for '+item.plugin);
+    const listed=receipt.checksums;
     // OS metadata a receipt recorded is left out, as walk() leaves it out; a listed file deleted from the folder is
     // skipped rather than failing every launch (a name that needs it still fails to resolve, naming it).
     for(const relative of Object.keys(listed).sort()){
+      assertSafeTarget(item.root,relative);
       const file=path.join(item.root,...relative.split('/'));
       if(osMetadata.has(path.posix.basename(relative))||!fs.statSync(file,{throwIfNoEntry:false})?.isFile())continue;
       sources.set(`plugins/${item.plugin}/${relative}`,file);
@@ -162,7 +145,8 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
     fs.writeFileSync(path.join(staging,'checksums.json'),JSON.stringify(contents(staging),null,2));
     const lock=path.join(parent,'.repairing-'+digest),candidate=fs.mkdtempSync(path.join(parent,'.claim-'));
     try{
-      fs.mkdirSync(path.join(candidate,process.pid+'-'+randomUUID()));
+      const marker=process.pid+'-'+randomUUID();
+      fs.mkdirSync(path.join(candidate,marker));
       const pause=new Int32Array(new SharedArrayBuffer(4));
       for(const deadline=Date.now()+30_000;Date.now()<deadline;Atomics.wait(pause,0,0,25)){
         if(!takeLock(candidate,lock)){
@@ -178,15 +162,23 @@ export function createSnapshot(configRoot:string,directory:string):Snapshot{
           for(const warning of warnings)console.error(warning);
           return {path:target,digest,plugins};
         }catch(error){
-          if(!['EPERM','EACCES','ENOTEMPTY','EEXIST'].includes((error as NodeJS.ErrnoException).code!))throw error;
+          if(!['EPERM','EACCES','ENOTEMPTY','EEXIST','EBUSY'].includes((error as NodeJS.ErrnoException).code!))throw error;
         }finally{
-          fs.renameSync(lock,candidate);
-          fs.rmSync(aside,{recursive:true,force:true,maxRetries:3});
+          try{fs.renameSync(lock,candidate);}catch{
+            // A busy directory can still allow the owner to drop its marker.
+            discard(path.join(lock,marker));
+          }
+          discard(aside);
         }
+        if(!fs.existsSync(candidate))break;
       }
-    }finally{fs.rmSync(candidate,{recursive:true,force:true});}
-  }finally{fs.rmSync(staging,{recursive:true,force:true});}
+    }finally{discard(candidate);}
+  }finally{discard(staging);}
   return refuse(target,'does not hold the files its name was computed from, and could not be replaced');
+}
+
+function discard(folder:string){
+  try{fs.rmSync(folder,{recursive:true,force:true,maxRetries:3});}catch{/* Cleanup must preserve the publication result. */}
 }
 
 /** Opens the snapshot a launch was given. A relative path resolves against the launch directory. It is refused,
@@ -210,8 +202,13 @@ export function openSnapshot(reference:string,directory:string):Snapshot{
 function receipts(root:string):Record<string,string>{
   const folder=path.join(root,'.plugins'),result:Record<string,string>={};
   for(const file of fs.existsSync(folder)?fs.readdirSync(folder).filter(name=>name.endsWith('.json')).sort():[]){
-    try{const receipt=JSON.parse(fs.readFileSync(path.join(folder,file),'utf8')) as {name?:unknown;layout?:unknown;checksums?:Record<string,string>};
-      if(receipt.layout===2&&typeof receipt.name==='string'){const listed=receipt.checksums??{};result[receipt.name]=canonical(withUnlisted(listed,unlisted(path.join(root,'plugins',receipt.name),listed)));}}catch{/* An unreadable receipt differs from anything. */result[file]='unreadable';}
+    try{
+      const receipt=readReceipt(path.join(folder,file));
+      if(receipt?.layout!==2)continue;
+      if(file!==receipt.name+'.json')throw new Error('Mismatched plugin receipt');
+      const added=unlisted(path.join(root,'plugins',receipt.name),receipt.checksums);
+      result[receipt.name]=canonical(withUnlisted(receipt.checksums,added));
+    }catch{/* An unreadable receipt differs from anything. */result[file]='unreadable';}
   }
   return result;
 }

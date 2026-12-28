@@ -4,6 +4,8 @@ import path from 'node:path';
 import {parseArgs,stripVTControlCharacters} from 'node:util';
 import {confirm,isCancel} from '@clack/prompts';
 import {parseDocument} from 'yaml';
+import {writeWhole} from './state.js';
+import {registryJson} from './profile-pulled.js';
 import {configurationName} from './config.js';
 import {openInBrowser} from './open.js';
 import {hash} from './runtime.js';
@@ -32,16 +34,38 @@ export function registryAddress(value:string):string{
  return url.origin;
 }
 
+export const textLimit=5*1024*1024;
+/** A registry's answer, no larger than limit however it was compressed. */
+export async function registryRequest(url:string,route:string,limit:number,signal:AbortSignal,options:RequestInit={}){
+ const chunks:Buffer[]=[];let size=0,ok:boolean,status:number;
+ try{
+  const response=await fetch(`${url}/v1/${route}`,{...options,redirect:'error',signal});({ok,status}=response);
+  for await(const chunk of response.body??[]){if((size+=chunk.length)>limit)break;chunks.push(Buffer.from(chunk));}
+ }catch(error){throw new Error(signal.aborted?`The registry at ${url} took too long to answer`:`Can't reach the registry at ${url}: ${((error as Error).cause as Error|undefined)?.message??(error as Error).message}`);}
+ if(size>limit)throw new Error(`The registry sent more than ${limit} bytes for ${route}`);
+ return {body:Buffer.concat(chunks),ok,status};
+}
+
 interface SignIn{registry:string;token:string;expires_at:string}
 class Registry{
  private signIn:SignIn|undefined;
  constructor(private readonly url:string,private readonly file:string){
-  if(fs.existsSync(file)){const saved=JSON.parse(fs.readFileSync(file,'utf8')) as SignIn;if(saved.registry===url&&Date.parse(saved.expires_at)>Date.now()+60_000)this.signIn=saved;}
+  if(!fs.existsSync(file))return;
+  const text=fs.readFileSync(file,'utf8');
+  try{
+   const saved=JSON.parse(text.replace(/^\uFEFF/,''));
+   if(typeof saved.registry!=='string'||typeof saved.token!=='string'||!saved.token||!Number.isFinite(Date.parse(saved.expires_at)))throw new Error();
+   if(saved.registry===url&&Date.parse(saved.expires_at)>Date.now()+60_000)this.signIn=saved;
+  }catch{console.error('The saved registry sign-in is invalid. Sign in again to continue.');}
  }
  private async request(method:string,route:string,body?:unknown){
-  const response=await fetch(this.url+'/v1/'+route,{method,redirect:'error',headers:{...(this.signIn?{authorization:'Bearer '+this.signIn.token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})}).catch(error=>{throw new Error(`Can't reach the registry at ${this.url}: ${(error.cause??error).message}`);});
-  const value=await response.json().catch(()=>({})) as Record<string,any>;
-  return {status:response.status,value};
+  const {body:bytes,status,ok}=await registryRequest(this.url,route,textLimit,AbortSignal.timeout(60_000),{
+   method,headers:{...(this.signIn?{authorization:'Bearer '+this.signIn.token}:{}),...(body===undefined?{}:{'content-type':'application/json'})},
+   ...(body===undefined?{}:{body:JSON.stringify(body)})
+  });
+  let value:unknown;
+  try{value=registryJson(bytes.toString(),route);}catch(error){if(ok)throw error;}
+  return {status,value:(value&&typeof value==='object'?value:{}) as Record<string,any>};
  }
  /** A call as the signed-in person. A sign-in that ended early is renewed once. missing is the answer for a 404. */
  async call(method:string,route:string,body?:unknown,missing?:Record<string,any>):Promise<Record<string,any>>{
@@ -62,7 +86,8 @@ class Registry{
    if(status===202){interval=value.interval;continue;}
    if(status!==200)throw new Error(plain(value.error??`Sign-in failed (${status})`));
    this.signIn={registry:this.url,token:value.token,expires_at:value.expires_at};
-   fs.mkdirSync(path.dirname(this.file),{recursive:true});fs.rmSync(this.file,{force:true});fs.writeFileSync(this.file,JSON.stringify(this.signIn),{mode:0o600,flag:'wx'});
+   fs.mkdirSync(path.dirname(this.file),{recursive:true,mode:0o700});
+   writeWhole(this.file,JSON.stringify(this.signIn));
    console.error(`Signed in as ${plain(value.login)}.`);return;
   }
   throw new Error('The sign-in code expired. Run the command again.');

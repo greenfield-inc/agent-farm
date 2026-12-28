@@ -64,6 +64,13 @@ test('agy compilation bundles prompt and skills; interactive and headless comman
   assert.equal(headless.argv[headless.argv.indexOf('--output-format')+1],'json');assert.equal(headless.argv.some(arg=>arg.startsWith('--prompt-interactive')),false);
   assert.ok(print.includes('USER REQUEST\n'+message));assert.match(print,/LAUNCH CONTEXT\nheadless: true/);assert.equal(headless.argv.includes('--'),false);
   const passthrough=command(bundle,'main',{...f.options,headless:true,message,nativeArgs:['--sandbox','--print']});
+  for(const [flag,text] of [['--print','My request'],['--prompt','- summarize this']]){
+   const {argv}=command(bundle,'main',{...f.options,headless:true,nativeArgs:[flag,text,'--sandbox']});
+   assert.equal(argv.includes(text),false);
+   assert.ok(argv.at(-2).startsWith(flag+'='+text+'\n\n'));
+   assert.match(argv.at(-2),/Profile instructions/);
+   assert.equal(argv.at(-1),'--sandbox');
+  }
   assert.ok(passthrough.argv.includes('--sandbox'));const attached=passthrough.argv.find(arg=>arg.startsWith('--print='));assert.ok(attached);assert.ok(passthrough.argv.indexOf('--sandbox')<passthrough.argv.indexOf(attached));assert.equal(passthrough.argv.includes('--'),false);
 });
 

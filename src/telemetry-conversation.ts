@@ -53,6 +53,14 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
     for(const [field,keys] of Object.entries({input:['gen_ai.usage.input_tokens','input_tokens'],output:['gen_ai.usage.output_tokens','output_tokens'],cache_read:['cache_read_tokens','cache_read_input_tokens','gen_ai.usage.cache_read.input_tokens'],cache_write:['cache_creation_tokens','cache_creation_input_tokens','gen_ai.usage.cache_creation.input_tokens']})){
       const value=keys.map(k=>number(a[k])).find(v=>v!==undefined);if(value!==undefined)(turn.usage as RecordData)[field]=value;
     }
+    if(a.cache_creation_5m_tokens!==undefined||a.cache_creation_1h_tokens!==undefined)
+      turn.usage.cache_write=(number(a.cache_creation_5m_tokens)??0)+(number(a.cache_creation_1h_tokens)??0);
+    if(a['event.kind']==='response.completed'){
+      const read=number(a.cached_token_count)??0,write=number(a.cache_write_token_count)??0,input=number(a.input_token_count);
+      if(input!==undefined)turn.usage.input=Math.max(0,input-read-write);
+      turn.usage.output=number(a.output_token_count)??turn.usage.output;
+      turn.usage.cache_read=read;turn.usage.cache_write=write;
+    }
     turn.cost_usd=number(a.cost_usd)??turn.cost_usd;
     turn.model=text(a['gen_ai.request.model']??a.model)??turn.model;
     turn.prompt_id=text(a['prompt.id']??a['turn.id'])??turn.prompt_id;
@@ -112,7 +120,7 @@ export function normalizeConversation(spans:RecordData[],events:RecordData[]){
   const eventName=(row:RecordData)=>String(row.attributes?.['event.name']??row.body?.stringValue??'').replace(/^claude_code\./,'');
   for(const row of ordered){
     const a=row.attributes??{},name=eventName(row);
-    if(name==='api_request'||name==='codex.api_request'){
+    if(name==='api_request'||name==='codex.api_request'||(name==='codex.sse_event'&&a['event.kind']==='response.completed')){
       const turn=find(row)??create(row);usage(turn,a);turn.sources.push('request event');
     }
     if(name==='api_request_body'&&typeof a.request_body_id==='string')bodies.set(key(row,a.request_body_id),row);

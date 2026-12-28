@@ -6,6 +6,13 @@ import {parse} from 'smol-toml';
 import {loadWorkspace,unloadWorkspace,loadedWorkspaces} from '../dist/user-workspaces.js';
 import {writeLink} from './harness.mjs';
 const cli=fileURLToPath(new URL('../dist/cli.js',import.meta.url));
+test('unload recovers the workspace registry after the owner exits',t=>{
+ const f=fixture(t,'claude'),dead=spawnSync(process.execPath,['-e','']).pid;
+ loadWorkspace(f.root,f.root,f.options);
+ fs.mkdirSync(path.join(f.home,'.local/state/agent-farm/user-workspaces/lock',dead+'-abcdef'),{recursive:true});
+ unloadWorkspace(f.root,f.options);
+ assert.deepEqual(JSON.parse(fs.readFileSync(f.config)),JSON.parse(f.original));
+});
 function fixture(t,harness){
  const home=fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-global-'));t.after(()=>fs.rmSync(home,{recursive:true,force:true}));
  const root=path.join(home,'source');fs.mkdirSync(root,{recursive:true});

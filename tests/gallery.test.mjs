@@ -9,6 +9,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {comparePowers} from '../dist/gallery.js';
+import {readList} from '../dist/profile-pulled.js';
 import {offReceipt,readReceipt,receiptPath} from '../dist/plugins.js';
 import {encodePackage,fingerprint} from '../dist/profile-package.js';
 import {writeLink} from './harness.mjs';
@@ -53,6 +54,29 @@ async function setup(t){
 }
 
 describe('profiles from a registry',{concurrency:4},()=>{
+ test('signed lists accept a BOM and require a safe sequence and complete pulled entries',async t=>{
+  const {root,signed}=await setup(t),key=JSON.parse(fs.readFileSync(path.join(root,'settings.json'))).registry.public_key;
+  const payload=JSON.parse(signed()).payload;
+  assert.equal(readList('\uFEFF'+signed('\uFEFF'+payload),key).sequence,1);
+  for(const sequence of [-1,1.5,'2',null,2**53])assert.throws(()=>readList(signed({sequence}),key),/not a list/);
+  for(const pulled of [{},[null],[{profile:id}],[{profile:id,version:'1.0.0',fingerprint:'x',reason:1,pulled_at:''}]])
+   assert.throws(()=>readList(signed({pulled}),key),/not a list/);
+ });
+
+ test('publish renews a corrupt sign-in and bounds the registry reply',async t=>{
+  const {root,state,run}=await setup(t),file=path.join(root,'registry-sign-in.json');
+  const {url}=JSON.parse(fs.readFileSync(path.join(root,'settings.json'))).registry;
+  fs.writeFileSync(file,'{');
+  state.answers['sign-in']=[200,JSON.stringify({expires_in:60,interval:0,device_code:'test',verification_uri:url,user_code:'test'})];
+  state.answers['sign-in/token']=[200,JSON.stringify({token:'fixture',login:'test',expires_at:'2099-01-01T00:00:00Z'})];
+  state.answers['profiles/'+id+'/versions/1.0.0/pull']=[200,' '.repeat(5*1024*1024)+'{}'];
+  const result=await run('publish','--pull',id+'@1.0.0','--reason','test','--registry',url);
+  assert.match(result.error,/Sign in again/);
+  assert.match(result.error,/more than 5242880 bytes/);
+  assert.equal(JSON.parse(fs.readFileSync(file)).registry,url);
+  if(process.platform!=='win32')assert.equal(fs.statSync(file).mode&0o777,0o600);
+ });
+
  test('without a registry set, it says so plainly',async t=>{
   const {root,run,nothing}=await setup(t);fs.writeFileSync(path.join(root,'settings.json'),'{}');
   const result=await run('install',id);assert.equal(result.status,1);assert.match(result.error,/No registry is set, and there is no public one yet/);nothing();

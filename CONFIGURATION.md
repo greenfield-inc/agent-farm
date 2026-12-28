@@ -504,8 +504,11 @@ directory at the same time. Plugin validation resolves every variant, not only
 the default, for profiles and [agent variant sets](#agent-variant-sets) alike. The profile editor in `agent-farm ui` edits single-agent profiles;
 edit variants in the YAML source.
 
-`agent-farm run NAME` launches the complete identity. `agent-farm set global NAME` loads
-only its selected top-level skills into the native user skill directory.
+`agent-farm run NAME` and its alias `agent-farm agent NAME` launch the complete identity.
+`agent-farm load NAME` (also `agent-farm set global NAME`) links the profile's
+top-level skills into the native user skill directory. Use `agent-farm loaded` to
+list loaded profiles and `agent-farm unload NAME` to remove a profile's links.
+Skills shared with other loaded profiles stay linked.
 
 ## Agents
 
@@ -1012,7 +1015,8 @@ session closed before anything was saved, Agent Farm starts a new conversation
 under the same ID. An ID Agent Farm did not record is passed to the harness as
 a native session ID. `--resume` works only for interactive launches, and it
 cannot be combined with native resume arguments such as `-- --continue`; those
-leave session identity to the harness.
+leave session identity to the harness. With `--exec`, a native resume also gets
+a fresh Agent Farm launch ID so child launches can identify their parent.
 
 A launch started through a [launch link](#launch-links) resumes as the agent it
 recorded (see that section). A resume resolves from the snapshot in its record,
@@ -2159,12 +2163,13 @@ workspace source is not needed for unload.
 
 Writes use atomic file replacement, concurrent-change checks, an Agent Farm
 operation lock, and rollback on write errors. Avoid editing native configuration
-while loading or unloading. An interrupted process can leave a lock directory;
-remove it only after confirming no workspace operation is still running.
+while loading or unloading. Skill and workspace operations wait up to five seconds
+for a busy registry and recover the lock if its owner has exited.
 
 Authentication remains native. Environment-variable references remain references;
 Agent Farm does not resolve secret values into configuration. Remote login still
-uses `agent-farm mcp login CONNECTION --directory /path/to/repo [--harness HARNESS]`.
+uses `agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode]`.
+Add `--no-workspace` to this command or `agent-farm workspace show` to skip the workspace.
 Unload removes configuration, not credentials. Start fresh native sessions to
 observe changes. Project-level native settings can override global configuration.
 Claude Agent Farm `run` uses `--strict-mcp-config` by default; scoped launches use their

@@ -507,7 +507,7 @@ export function hardLinked(source: string, current: fs.Stats): boolean {
 /** Waits for a sibling launch to finish publishing a link, then reports whether another look is worth taking.
  *  Windows creates a junction in two steps, so a sibling can see a bare directory where a link is appearing. */
 function settling(attempt: number): boolean {
-  if (attempt>=3) return false;
+  if (attempt>=6) return false;
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,5<<attempt);
   return true;
 }
@@ -560,7 +560,7 @@ export function loadProvider(root: string): Provider | undefined {
   let text:string;
   try{text=fs.readFileSync(file,'utf8');}catch(e){if((e as NodeJS.ErrnoException).code==='ENOENT')return;throw e;}
   let settings:Record<string,unknown>;
-  try{settings=JSON.parse(text);}catch{throw new Error('Host settings must be valid JSON');}
+  try{settings=JSON.parse(text.replace(/^\uFEFF/,''));}catch{throw new Error('Host settings must be valid JSON');}
   const mapping=(v: unknown): v is Record<string,unknown>=>!!v && typeof v==='object' && !Array.isArray(v);
   if(!mapping(settings)||Object.keys(settings).some(k=>!['provider','default_plugin','telemetry','usage','mcp','registry','subagent_limit'].includes(k)))throw new Error('Host settings support only provider, default_plugin, telemetry, usage, mcp, registry, and subagent_limit');
   if (settings.provider===undefined) return;
@@ -642,7 +642,7 @@ function configuredMcp(root:string, env:NodeJS.ProcessEnv=process.env, flag?:Mcp
     return env.AGENT_FARM_MCP;
   }
   let value:unknown;
-  try { value=JSON.parse(fs.readFileSync(path.join(root,'settings.json'),'utf8')).mcp; } catch (e) { if (!missing(e)) throw new Error('Host settings must be valid JSON'); }
+  try { value=JSON.parse(fs.readFileSync(path.join(root,'settings.json'),'utf8').replace(/^\uFEFF/,'')).mcp; } catch (e) { if (!missing(e)) throw new Error('Host settings must be valid JSON'); }
   if (value!==undefined && value!=='inherit' && value!=='strict') throw new Error('Host settings mcp must be "inherit" or "strict"');
   return value;
 }
@@ -1057,7 +1057,7 @@ export function telemetryAccess(settings:TelemetrySettings,profile:string):boole
 export function resolveTelemetry(root:string, workspace?:TelemetrySettings, env:NodeJS.ProcessEnv=process.env, home=os.homedir()):TelemetrySettings & {enabled:boolean;directory:string} {
   const file=path.join(root,'settings.json');
   let host:unknown;
-  try {host=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')).telemetry:undefined;}catch{throw new Error('Host settings must be valid JSON');}
+  try {host=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,'')).telemetry:undefined;}catch{throw new Error('Host settings must be valid JSON');}
   // Workspace values are the resolved repository + personal overlay snapshot.
   const value=mergeTelemetry(validateTelemetry(host,true),validateTelemetry(workspace))??{};
   if (env.AGENT_FARM_TELEMETRY!==undefined && !['on','off'].includes(env.AGENT_FARM_TELEMETRY)) throw new Error('AGENT_FARM_TELEMETRY must be on or off');
@@ -1414,7 +1414,11 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     const promptAt=extra.findIndex(arg=>promptFlags.some(flag=>arg===flag||arg.startsWith(flag+'=')));
     if(promptAt>=0){
       const arg=extra[promptAt]!,flag=promptFlags.find(flag=>arg===flag||arg.startsWith(flag+'='))!;
-      extra[promptAt]=arg===flag ? flag+'='+prompt : arg+'\n\n'+prompt;
+      const next=extra[promptAt+1];
+      // A bare flag may be followed by another option. A bullet list is still prompt text.
+      const split=arg===flag&&next!==undefined&&next!=='--'&&!/^--?[a-zA-Z]\S*$/.test(next);
+      const supplied=split ? flag+'='+next : arg;
+      extra.splice(promptAt,split?2:1,supplied===flag ? flag+'='+prompt : supplied+'\n\n'+prompt);
     } else if(defaultHeadless) {
       argv.push('--output-format','json');
       extra.push('--print='+prompt);
@@ -1668,9 +1672,9 @@ export function launchSession(manifest: Manifest, harness: Harness, resume: stri
     return {launch:id,...(native ? {resume:native} : harness==='claude' ? {sessionId:id} : {}),record:readLaunchRecord(id,home) ?? {...record(id),headless:true}};
   }
   if (resume===undefined) {
+    if (context.headless) { const id=randomUUID(); return {launch:id,record:{...record(id),headless:true}}; }
     if (nativeResume(context.nativeArgs,harness)) return {};
     if (context.interactive) return fresh();
-    if (context.headless) { const id=randomUUID(); return {launch:id,record:{...record(id),headless:true}}; }
     return {};
   }
   if(harness!=='claude'&&harness!=='codex')throw new Error(`--resume is not supported for ${harness}; resume natively with ${harness==='agy'?'--conversation':'--session'} SESSION after -- instead`);

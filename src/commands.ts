@@ -143,6 +143,10 @@ export const commands: Command[] = [
       'agent-farm inspect greenfield/planner --directory ~/repos/my-project',
     ],
   },
+  {name:'agent',usage:'agent-farm agent [PLUGIN/]NAME[:VARIANT] [options] [-- native arguments...]',group:'launch',description:'Alias for run. See agent-farm help run for launch options.'},
+  {name:'load',usage:'agent-farm load [PLUGIN/]NAME[:VARIANT] [--harness claude|codex|opencode] [--config-root DIR]',group:'configure',description:"Link a profile's skills into the native user skill directory. Defaults to the profile's harness."},
+  {name:'unload',usage:'agent-farm unload [PLUGIN/]NAME[:VARIANT] [--harness claude|codex|opencode]',group:'configure',description:'Remove the skill links owned by this profile. Skills shared with other loaded profiles stay linked.'},
+  {name:'loaded',usage:'agent-farm loaded',group:'inspect',description:'List profiles loaded into user skills across all harnesses.'},
   {
     name: 'status global',
     usage: 'agent-farm status global [--harness HARNESS]',
@@ -190,7 +194,7 @@ export const commands: Command[] = [
   },
   {
     name: 'mcp login',
-    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness HARNESS]',
+    usage: 'agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode] [--no-workspace]',
     group: 'configure',
     description: "Sign in to a remote MCP connection using the native harness's OAuth flow, for each installed harness that is not signed in yet (or only --harness). Run once per connection. Launch inside the repository to use its approved workspace.",
     examples: [
@@ -207,7 +211,7 @@ export const commands: Command[] = [
   },
   ...['trust','untrust','show','load','unload','loaded'].map(operation=>({
     name: 'workspace '+operation,
-    usage: 'agent-farm workspace '+operation+(operation==='loaded'?'':' [--directory PATH]')+(operation==='trust'?' [--yes]':['load','unload'].includes(operation)?' --harness claude|codex':''),
+    usage: 'agent-farm workspace '+operation+(operation==='loaded'?'':' [--directory PATH]')+(operation==='show'?' [--no-workspace]':operation==='trust'?' [--yes]':['load','unload'].includes(operation)?' --harness claude|codex':''),
     group: 'configure' as const,
     description: ({trust:'Review and approve the repository workspace; approval is shared by linked worktrees.',untrust:'Revoke all workspace approvals for this repository.',show:'Show workspace connections, instructions, telemetry settings, field provenance, and trust state.',load:'Mount workspace connections and instructions in a native harness configuration; telemetry applies only to Agent Farm launches.',unload:'Remove only the owned workspace connections and instructions.',loaded:'List mounted workspaces.'} as Record<string,string>)[operation]!,
   })),

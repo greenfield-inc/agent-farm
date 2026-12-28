@@ -19,7 +19,7 @@ function yamlMapping(text:string,file:string){const doc=parseDocument(text,{uniq
 function read(file:string){return yamlMapping(fs.readFileSync(file,'utf8'),file);}
 /** An agent file's settings and Markdown body, or undefined for Markdown without a header. A launch and the powers
  *  list of a published profile both read agents through this, so what is listed is what runs. */
-export function agentSettings(text:string,file:string):{data:Record<string,unknown>;body?:string}|undefined{if(!/\.md$/i.test(file))return {data:yamlMapping(text,file)};const match=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text);return match?{data:yamlMapping(match[1]!,file),body:match[2]!.trim()}:undefined;}
+export function agentSettings(text:string,file:string):{data:Record<string,unknown>;body?:string}|undefined{if(!/\.md$/i.test(file))return {data:yamlMapping(text,file)};const match=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text.replace(/^\uFEFF/,''));return match?{data:yamlMapping(match[1]!,file),body:match[2]!.trim()}:undefined;}
 function agentFile(root:string,agent:string):string{const candidates=[path.join(root,'agents',agent+'.md'),path.join(root,'agents',agent,'agent.yaml'),path.join(root,'agents',agent+'.yaml')],existing=candidates.filter(file=>fs.existsSync(file));if(existing.length>1)throw new Error(`Ambiguous agent definition ${agent}: ${existing.join(', ')}`);return existing[0]??candidates[0]!;}
 function hasAgent(context:Namespace,agent:string){return fs.existsSync(agentFile(context.root,agent));}
 function profileFile(context:Namespace,profile:string){return path.join(context.root,'profiles',profile+'.yaml');}

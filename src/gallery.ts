@@ -4,13 +4,14 @@ import path from 'node:path';
 import {parseArgs} from 'node:util';
 import {fileURLToPath} from 'node:url';
 import {confirm} from '@clack/prompts';
+import {writeWhole} from './state.js';
 import {loadHostSettings} from './config.js';
-import {assertSafeTarget,offReceipt,publishedCopy,readReceipt,receiptPath,replacePlugin,uninstallPlugin,validatePlugin,withInstallLock,writeWhole,type Gallery,type Receipt,type Waiting} from './plugins.js';
+import {assertSafeTarget,offReceipt,publishedCopy,readReceipt,receiptPath,replacePlugin,uninstallPlugin,validatePlugin,withInstallLock,type Gallery,type Receipt,type Waiting} from './plugins.js';
 import {compareVersions,decodePackage,fingerprint,versionPattern,writePackage,type PackageFile} from './profile-package.js';
 import {describePowers,readPowers,visible,type Flag,type Power,type Words} from './profile-powers.js';
 import {readList,registryJson,type PulledList} from './profile-pulled.js';
 import {checkUpload} from './profile-upload.js';
-import {flagLines,plain,powerLine,registryAddress} from './publish.js';
+import {flagLines,plain,powerLine,registryAddress,registryRequest,textLimit} from './publish.js';
 import {hash,type Manifest} from './runtime.js';
 import {createSnapshot,type Snapshot} from './snapshot.js';
 import {loadedProfiles,unloadProfile} from './user-skills.js';
@@ -20,7 +21,7 @@ import {loadedProfiles,unloadProfile} from './user-skills.js';
 
 const minute=60_000,day=24*60*minute;
 const listEvery=5*minute,updatesEvery=day,liveFor=day,listGoodFor=3*day,listLimit=1500,updateLimit=3000;
-const textLimit=5*1024*1024,packageLimit=15*1024*1024;
+const packageLimit=15*1024*1024;
 
 interface Registry{url:string;public_key:string}
 function registryOf(root:string):Registry{
@@ -30,15 +31,8 @@ function registryOf(root:string):Registry{
  return {url:registryAddress(value.url),public_key:value.public_key};
 }
 
-/** A registry's answer, no larger than limit however it was compressed. */
 async function get(registry:Registry,route:string,limit:number,signal:AbortSignal):Promise<Buffer>{
- const chunks:Buffer[]=[];let size=0,ok:boolean,status:number;
- try{
-  const response=await fetch(`${registry.url}/v1/${route}`,{redirect:'error',signal});({ok,status}=response);
-  for await(const chunk of response.body??[]){if((size+=chunk.length)>limit)break;chunks.push(Buffer.from(chunk));}
- }catch(error){throw new Error(signal.aborted?`The registry at ${registry.url} took too long to answer`:`Can't reach the registry at ${registry.url}: ${((error as Error).cause as Error|undefined)?.message??(error as Error).message}`);}
- if(size>limit)throw new Error(`The registry sent more than ${limit} bytes for ${route}`);
- const body=Buffer.concat(chunks);if(ok)return body;
+ const {body,ok,status}=await registryRequest(registry.url,route,limit,signal);if(ok)return body;
  let message:unknown;try{message=(JSON.parse(body.toString()) as {error?:unknown}).error;}catch{/* Not the registry's own answer. */}
  throw new Error(typeof message==='string'?visible(plain(message)):`The registry answered ${status}`);
 }

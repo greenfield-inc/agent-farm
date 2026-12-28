@@ -47,7 +47,7 @@ if (rawArgs.length === 0 || (isInit && rawArgs.filter(a => a !== '--full').lengt
 const helpArgs=rawArgs.slice(0,rawArgs.indexOf('--')<0 ? rawArgs.length : rawArgs.indexOf('--'));
 if (isHelp || helpArgs.includes('--help') || helpArgs.includes('-h')) {
   const {helpCommand} = await import('./interactive.js');
-  helpCommand(isHelp ? rawArgs[1] : undefined);
+  helpCommand(isHelp ? rawArgs.slice(1).join(' ') : undefined);
   process.exit(0);
 }
 if (rawArgs[0] === 'doctor' && rawArgs.length === 1) {
@@ -240,7 +240,7 @@ try {
       } else console.log('No provider to clear.');
     } else throw new Error('Use: agent-farm provider set|show|clear');
   } else if (positionals[0]==='mcp') {
-    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode|agy]');
+    if (positionals.length!==3 || positionals[1]!=='login' || (values.harness!==undefined && !harnessNames.includes(values.harness as Harness))) throw new Error('Use: agent-farm mcp login CONNECTION [--directory PATH] [--harness claude|codex|opencode] [--no-workspace]');
     if (values.message!==undefined || values.build || values.exec || values.explain) throw new Error('MCP login does not accept launch options');
     const root=path.resolve(values['config-root']!),directory=path.resolve(values.directory!),connection=positionals[2]!,options={noWorkspace:values['no-workspace']};
     if (values.harness) {

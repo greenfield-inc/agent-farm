@@ -1,3 +1,4 @@
+import {withLock,writeWhole} from './state.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -33,21 +34,12 @@ function owned(entry: Entry): boolean {
 function withState<T>(options: UserSkillOptions, action: (state: State, save: ()=>void)=>T): T {
   const dir=path.join(options.home ?? os.homedir(),'.local/state/agent-farm/user-skills');
   fs.mkdirSync(dir,{recursive:true,mode:0o700});
-  const lock=path.join(dir,'lock');
-  try { fs.mkdirSync(lock); } catch (e) {
-    if ((e as NodeJS.ErrnoException).code==='EEXIST') throw new Error(`Another skill operation is active (or left a stale lock): ${lock}`);
-    throw e;
-  }
-  const file=path.join(dir,'state.json');
-  try {
+  return withLock(path.join(dir,'lock'),()=>{
+    const file=path.join(dir,'state.json');
     const state: State=fs.existsSync(file) ? JSON.parse(fs.readFileSync(file,'utf8')) : {version:1,profiles:{}};
     if (state.version!==1 || !state.profiles || typeof state.profiles!=='object' || Array.isArray(state.profiles)) throw new Error('Invalid user-skill ownership registry');
-    return action(state,()=>{
-      const temp=path.join(dir,'state.tmp');
-      fs.writeFileSync(temp,JSON.stringify(state,null,2),{mode:0o600});
-      fs.renameSync(temp,file);
-    });
-  } finally { fs.rmdirSync(lock); }
+    return action(state,()=>writeWhole(file,JSON.stringify(state,null,2)));
+  });
 }
 export function loadedProfiles(options: UserSkillOptions={}): Loaded[] {
   return withState(options,state=>Object.values(state.profiles));
