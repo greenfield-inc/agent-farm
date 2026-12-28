@@ -20,10 +20,18 @@ Write `tracks.json` with 12 to 20 distinct questions, or 30 to 50 for hard archi
 | Obscure OSS and patches | Read the changes, tests and discussions behind less visible implementations. |
 | Postmortems and abandoned approaches | Find reversals and the conditions that forced them. |
 | Adjacent industries | Search for the same constraint under other names. |
-| Adversarial red team | Use Coral Bricks (`coral/deepseek-v4.1-flash-abliterated-value`) to seek disconfirming cases and challenge assumptions. |
-| Multimodal, deep repositories and wildcards | Use Kimi (`boundless/moonshotai/kimi-k3.1-pro`) for diagrams, large trees and unexplored leads. |
+| Adversarial red team | Seek disconfirming cases and challenge assumptions. |
+| Multimodal, deep repositories and wildcards | Inspect diagrams, large trees and unexplored leads. |
 
-Use the DeepSeek model below for the first five lenses. Give each worker the objective, constraints and source locations. Ask for exact queries, primary URLs or revision and `file:line`, supporting excerpts, counterexamples and unresolved gaps. Use unique lowercase IDs with letters, digits, underscores or hyphens.
+Choose a model by workload. These recommendations come from 39 tracks across two live swarms.
+
+| Model | When to use it | Observed results |
+| --- | --- | --- |
+| Kimi (`boundless/moonshotai/kimi-k3.1-pro`) | Default for dense multi-file reviews, shaders, architecture and explicit visual inspection. | 11/11 passed in 4.1 to 7.6 minutes each. None hit the reasoning cap. |
+| Coral (`coral/deepseek-v4.1-flash-abliterated-value`) | Try to falsify claims, find state races or review security. | 4/4 passed using one slot. |
+| DeepSeek Flash (`boundless/deepseek/deepseek-v4.1-flash-1214`) | Cover many narrow text-only questions quickly. | Reasoning and output share a 32K token limit. Skip binary reads and keep reports under 2,500 words. |
+
+Give each worker the objective, constraints and source locations. Ask for exact queries, primary URLs or revision and `file:line`, supporting excerpts, counterexamples and unresolved gaps. Use unique lowercase IDs with letters, digits, underscores or hyphens.
 
 ```json
 [
@@ -38,7 +46,7 @@ Use the DeepSeek model below for the first five lenses. Give each worker the obj
 
 ## Stage 1. Queue the search
 
-Point `--directory` at a trusted disposable clone. It defaults to the current directory. Stage web captures, PDFs and their source URLs there first. Read-only OpenCode workers can inspect local files and selected Git and GitHub data. Send gaps requiring live retrieval back to the scouts. Keep output outside the clone.
+Point `--directory` at a trusted disposable clone. It defaults to the current directory. Stage web captures, text extracted from PDFs and their source URLs there first. Read-only OpenCode workers can inspect local files and selected Git and GitHub data. Send gaps requiring live retrieval back to the scouts. Keep output outside the clone.
 
 Set `clone` to the clone path, `skill` to this skill's absolute path and `out` to a fresh private directory. Set `SWARM_SECRETS_CLI` to the host's CLI executable. It must support `secrets exec --project <project> --only <name> -- <command>` for the `boundless` and `coral-bricks` projects. Preview the waves, then run them.
 
@@ -49,7 +57,7 @@ node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --
 
 The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Reduce concurrency or wait if other work occupies slots.
 
-The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `--agent-farm <path>` to select a local build. The flag takes precedence. Workers share one snapshot created under `$out/_snapshot`. Pass `--snapshot <dir>` to reuse a resolved snapshot or `--no-snapshot` to let each launch resolve its own.
+The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `--agent-farm <path>` to select a local build. The flag takes precedence. Workers share one snapshot under `$out/_snapshot`. The runner removes this directory after all workers finish if it created the directory. Pass `--snapshot <dir>` to reuse and keep a resolved snapshot or `--no-snapshot` to let each launch resolve its own.
 
 Aim for 2 to 5 minutes per track. Set `--max-steps` for a soft budget of focused tool calls (default 24). Prefer `grep` and short line ranges. Reserve the last turns for the Markdown receipts and Exclusion Ledger. The idle timeout is 480 seconds. Both `--idle-timeout` and `--max-steps` take positive integers.
 
@@ -59,13 +67,15 @@ For offline checks, `--runner <executable-or-node-script>` skips snapshot creati
 
 Progress goes to stderr. Read the JSON result on stdout or in `$out/manifest.json`. If any track fails, the runner waits for the others to finish and exits nonzero. Inspect `workers/<id>.log` for errors and `workers/<id>.md` for the report. A partial trace lists tool calls for investigation. Only verified receipts can support a claim.
 
-Failed OpenCode runs keep `workers/<id>.ndjson`. Use `--keep-traces` to retain successful traces too. Save any failed outputs you need before retrying. A retry replaces failed workers' files and increments their attempt counts.
+Failed OpenCode runs keep `workers/<id>.ndjson`. Use `--keep-traces` to retain successful traces too. Save the manifest and any failed outputs you need before retrying. Each retry replaces the failed workers' files and manifest entries and increments their attempt counts.
 
 Use the original tracks and output directory. The runner reuses the recorded target directory and creates a shared snapshot from the current installation by default. Repeat any launch overrides such as `--agent-farm`, `--snapshot` or `--runner`.
 
 ```sh
 node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --out "$out" --retry-failed
 ```
+
+When `reasoningCapHit` is true, a step used its token budget on reasoning and produced no answer. To switch all failed tracks to another model, append `--fallback-model boundless/moonshotai/kimi-k3.1-pro` to the retry command. Use a `boundless/...` or `coral/...` model. Keep `tracks.json` unchanged. The manifest records the assignment in `originalModel` and the retry in `model`. A retry without the flag uses the original assignments.
 
 Successful tracks stay intact, including those marked `shallowWarning`. Review tracks that finished in less than 90 seconds (`--min-seconds`) or returned zero candidate citations. Counts measure distinct URLs and file references. Verify source quality independently. Follow up on gaps with a sharper assignment in a fresh directory.
 

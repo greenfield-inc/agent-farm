@@ -6,6 +6,8 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 
+export const readJson=file=>JSON.parse(fs.readFileSync(file,'utf8').replace(/^\uFEFF/,''));
+
 export function classifyTrack({model}){
   if(typeof model==='string' && /^(boundless|coral)(\/[\w][\w.-]*)+$/.test(model)){
     return model.startsWith('boundless/')
@@ -83,9 +85,7 @@ function childEnv(){
     !/^(BOUNDLESS_API_KEY|CORAL_BRICKS_API_KEY|AGENT_FARM_SNAPSHOT|AGENT_FARM_PARENT)$/i.test(name)));
 }
 
-function createSnapshot(agentFarm,out){
-  const directory=path.resolve(out,'_snapshot');
-  fs.mkdirSync(directory,{recursive:true,mode:0o700});
+function createSnapshot(agentFarm,directory){
   const [file,...args]=command(agentFarm);
   const snapshot=execFileSync(file,[...args,'snapshot','create','--directory',directory],{
     env:childEnv(),windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','inherit']
@@ -110,7 +110,9 @@ async function launch(track,stdout,stderr,{runner,agentFarm,targetDir,snapshot,i
   ];
   const [file,...args]=argv;
   const message='Read-only harvest. Aim for 2 to 5 minutes and at most '+maxSteps+' focused tool calls. '+
-    'Prefer grep and targeted line ranges over whole files. Reserve your final turns for a complete Markdown report on stdout. '+
+    'Prefer grep and targeted line ranges over whole files. Skip binary files, including images, audio, video, models and PDFs '+
+    '(.png, .jpg, .jpeg, .webp, .gif, .mp4, .wav, .glb, .bin, .pdf). Read them only if the track explicitly requires visual inspection and your model supports vision. '+
+    'Reserve your final turns for a complete Markdown report of at most 2,500 words on stdout. '+
     'Include the snapshot, queries, source locations, verified receipts, coverage and a separate Exclusion Ledger.\n'+track.prompt;
   const env=childEnv();
   if(process.platform==='win32' && !runner)env.ELECTRON_RUN_AS_NODE='1';
@@ -136,7 +138,7 @@ async function launch(track,stdout,stderr,{runner,agentFarm,targetDir,snapshot,i
 
 function workerText(stream,log){
   const chunks=[],tools=new Set();
-  let failed=false;
+  let failed=false,reasoningCapHit=false;
   for(const line of stream.split('\n')){
     if(!line.trim())continue;
     let event;
@@ -151,6 +153,10 @@ function workerText(stream,log){
       failed=true;
       fs.appendFileSync(log,line+'\n');
     }
+    if(event?.type==='step_finish'){
+      const {reason,tokens}=event.part??{};
+      if(reason==='length' && (tokens?.output??0)===0 && (tokens?.reasoning??0)>0)reasoningCapHit=true;
+    }
     if(event?.type==='text' && typeof event.part?.text==='string')chunks.push(event.part.text);
     if(event?.type==='tool_use'){
       const {tool,state}=event.part??{};
@@ -159,7 +165,7 @@ function workerText(stream,log){
       tools.add('- '+(tool??'tool')+(typeof detail==='string'?' '+detail.replace(/\s+/g,' ').slice(0,500):''));
     }
   }
-  return {text:chunks.join(''),failed,tools:[...tools]};
+  return {text:chunks.join(''),failed,reasoningCapHit,tools:[...tools]};
 }
 
 async function runTrack(track,workers,attempts,options){
@@ -169,7 +175,7 @@ async function runTrack(track,workers,attempts,options){
   const base=path.join(workers,id),report=base+'.md',log=base+'.log',trace=base+'.ndjson';
   console.error('[swarm] start '+id+' ('+model+')');
   const start=performance.now();
-  let exitCode=null,text='',failed=false,tools=[];
+  let exitCode=null,text='',failed=false,reasoningCapHit=false,tools=[];
   const stderr=fs.openSync(log,'w',0o600);
   try{
     const stdout=fs.openSync(runner?report:trace,'w',0o600);
@@ -186,14 +192,16 @@ async function runTrack(track,workers,attempts,options){
   }finally{fs.closeSync(stderr);}
 
   if(runner)text=fs.readFileSync(report,'utf8');
-  else ({text,failed,tools}=workerText(fs.readFileSync(trace,'utf8'),log));
-  const status=exitCode===0 && !failed && text.trim()?'ok':'failed';
+  else ({text,failed,reasoningCapHit,tools}=workerText(fs.readFileSync(trace,'utf8'),log));
+  const status=exitCode===0 && !failed && !reasoningCapHit && text.trim()?'ok':'failed';
   const durationSec=(performance.now()-start)/1000;
   const record={id,lens,model,provider,attempts,exitCode,durationSec,status,...detectShallowOutput(text,durationSec,minSeconds)};
   if(!runner){
-    if(!text.trim() && fs.statSync(trace).size){
+    if(reasoningCapHit)record.reasoningCapHit=true;
+    if(reasoningCapHit || (!text.trim() && fs.statSync(trace).size)){
       record.partialTrace=true;
-      text='# Partial trace (status: failed, exitCode: '+exitCode+')\n\n'+
+      text='# Partial trace (status: failed, exitCode: '+exitCode+(reasoningCapHit?', reasoning cap hit':'')+')\n\n'+
+        (text.trim()?text+'\n\n':'')+
         (tools.length?'Recorded tool calls\n\n'+tools.join('\n'):'No tool calls recovered. See the raw trace.')+'\n';
     }
     fs.writeFileSync(report,text,{mode:0o600});
@@ -206,8 +214,12 @@ async function runTrack(track,workers,attempts,options){
 
 export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=90,dryRun=false,runner,
   directory,agentFarm=process.env.SWARM_AGENT_FARM_CLI||'agent-farm',idleTimeout=480,maxSteps=24,
-  snapshot,noSnapshot=false,keepTraces=false,retryFailed=false}){
+  snapshot,noSnapshot=false,keepTraces=false,retryFailed=false,fallbackModel}){
   validateManifest(tracks);
+  if(fallbackModel!==undefined){
+    if(!retryFailed)throw new Error('--fallback-model requires --retry-failed');
+    classifyTrack({model:fallbackModel});
+  }
   if(!out || maxBoundless>4 || maxCoral>1 || !Number.isFinite(minSeconds) || minSeconds<0)
     throw new Error('Supply an output directory, up to 4 Boundless and 1 Coral slots and a nonnegative threshold');
   for(const [flag,value] of [['--idle-timeout',idleTimeout],['--max-steps',maxSteps]]){
@@ -216,7 +228,7 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
   if(snapshot!==undefined && (!snapshot || noSnapshot))throw new Error('Supply --snapshot <dir> or --no-snapshot');
   const pools={boundless:createPool(maxBoundless),coral:createPool(maxCoral)};
   const file=path.join(out,'manifest.json');
-  const prior=retryFailed?JSON.parse(fs.readFileSync(file,'utf8')):undefined;
+  const prior=retryFailed?readJson(file):undefined;
   const targetDir=path.resolve(directory??prior?.targetDir??process.cwd());
   const ordered=tracks.toSorted((a,b)=>a.id<b.id?-1:1);
   // Detect changed assignments without copying private prompts into the manifest.
@@ -230,7 +242,8 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
        previous.size!==tracks.length || tracks.some(t=>!previous.has(t.id)))
       throw new Error('Retry requires the original tracks, runner mode and target directory');
   }
-  const pending=ordered.filter(t=>previous.get(t.id)?.status!=='ok');
+  const pending=ordered.filter(t=>previous.get(t.id)?.status!=='ok')
+    .map(t=>fallbackModel?{...t,originalModel:t.model,model:fallbackModel}:t);
   if(dryRun){
     const next={boundless:0,coral:0};
     const waves=[];
@@ -247,24 +260,34 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
   if(!retryFailed && fs.existsSync(file))throw new Error('Manifest exists. Use --retry-failed or a fresh --out directory');
   fs.mkdirSync(out,{recursive:true,mode:0o700});
   const workers=path.join(out,'workers');
-  if(snapshot)snapshot=path.resolve(snapshot);
-  else if(!runner && !noSnapshot)snapshot=createSnapshot(agentFarm,out);
-  if(!retryFailed)fs.mkdirSync(workers,{mode:0o700});
-  const options={runner,agentFarm,targetDir,snapshot,idleTimeout,maxSteps,keepTraces,minSeconds};
-  const results=await Promise.allSettled(pending.map(track=>{
-    const {provider}=classifyTrack(track);
-    const old=previous.get(track.id);
-    return pools[provider](()=>runTrack(track,workers,old?(old.attempts??1)+1:1,options));
-  }));
-  for(const result of results){
-    if(result.status==='rejected')throw result.reason; // Storage failure after the queue drained.
-    previous.set(result.value.id,result.value);
+  const snapshotDir=path.resolve(out,'_snapshot');
+  let createdSnapshot=false;
+  try{
+    if(snapshot)snapshot=path.resolve(snapshot);
+    else if(!runner && !noSnapshot){
+      createdSnapshot=fs.mkdirSync(snapshotDir,{recursive:true,mode:0o700})!==undefined;
+      snapshot=createSnapshot(agentFarm,snapshotDir);
+    }
+    if(!retryFailed)fs.mkdirSync(workers,{mode:0o700});
+    const options={runner,agentFarm,targetDir,snapshot,idleTimeout,maxSteps,keepTraces,minSeconds};
+    const results=await Promise.allSettled(pending.map(track=>{
+      const {provider}=classifyTrack(track);
+      const old=previous.get(track.id);
+      return pools[provider](()=>runTrack(track,workers,old?(old.attempts??1)+1:1,options));
+    }));
+    for(const [index,result] of results.entries()){
+      if(result.status==='rejected')throw result.reason; // Storage failure after the queue drained.
+      if(fallbackModel)result.value.originalModel=pending[index].originalModel;
+      previous.set(result.value.id,result.value);
+    }
+    const manifest={targetDir,batchHash,tracks:ordered.map(t=>previous.get(t.id))};
+    const temp=file+'.'+process.pid+'.tmp';
+    fs.writeFileSync(temp,JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
+    fs.renameSync(temp,file);
+    return manifest;
+  }finally{
+    if(createdSnapshot)fs.rmSync(snapshotDir,{recursive:true,force:true,maxRetries:3});
   }
-  const manifest={targetDir,batchHash,tracks:ordered.map(t=>previous.get(t.id))};
-  const temp=file+'.'+process.pid+'.tmp';
-  fs.writeFileSync(temp,JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
-  fs.renameSync(temp,file);
-  return manifest;
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href){
@@ -272,13 +295,13 @@ if(process.argv[1] && import.meta.url===pathToFileURL(fs.realpathSync(process.ar
   const flag={type:'boolean'};
   const {values}=parseArgs({options:{tracks:string,out:string,'max-boundless':string,'max-coral':string,
     'min-seconds':string,'dry-run':flag,runner:string,directory:string,'agent-farm':string,snapshot:string,
-    'idle-timeout':string,'max-steps':string,'no-snapshot':flag,'keep-traces':flag,'retry-failed':flag}});
-  if(!values.tracks || !values.out)throw new Error('Usage: run-swarm.mjs --tracks tracks.json --out <directory> [--retry-failed]');
-  const result=await runSwarm({tracks:JSON.parse(fs.readFileSync(values.tracks,'utf8')),out:values.out,
+    'idle-timeout':string,'max-steps':string,'no-snapshot':flag,'keep-traces':flag,'retry-failed':flag,'fallback-model':string}});
+  if(!values.tracks || !values.out)throw new Error('Usage: run-swarm.mjs --tracks tracks.json --out <directory> [--retry-failed [--fallback-model <model>]]');
+  const result=await runSwarm({tracks:readJson(values.tracks),out:values.out,
     maxBoundless:Number(values['max-boundless']??4),maxCoral:Number(values['max-coral']??1),
     directory:values.directory,agentFarm:values['agent-farm'],snapshot:values.snapshot,noSnapshot:values['no-snapshot'],
     idleTimeout:Number(values['idle-timeout']??480),maxSteps:Number(values['max-steps']??24),
-    keepTraces:values['keep-traces'],retryFailed:values['retry-failed'],
+    keepTraces:values['keep-traces'],retryFailed:values['retry-failed'],fallbackModel:values['fallback-model'],
     minSeconds:Number(values['min-seconds']??90),dryRun:values['dry-run'],runner:values.runner});
   console.log(JSON.stringify(result,null,2));
   if(result.tracks?.some(track=>track.status==='failed'))process.exitCode=1;
