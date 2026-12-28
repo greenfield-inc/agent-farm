@@ -38,20 +38,36 @@ Use the DeepSeek model below for the first five lenses. Give each worker the obj
 
 ## Stage 1. Queue the search
 
-Run from a trusted disposable clone. Stage web captures, PDFs and their source URLs there first. Read-only OpenCode workers can inspect local files and selected Git and GitHub data. Send gaps requiring live retrieval back to the scouts. Keep output outside the clone.
+Point `--directory` at a trusted disposable clone. It defaults to the current directory. Stage web captures, PDFs and their source URLs there first. Read-only OpenCode workers can inspect local files and selected Git and GitHub data. Send gaps requiring live retrieval back to the scouts. Keep output outside the clone.
 
-Set `skill` to this skill's absolute path and `out` to a fresh private directory. Set `SWARM_SECRETS_CLI` to the host's CLI executable. It must support `secrets exec --project <project> --only <name> -- <command>` for the `boundless` and `coral-bricks` projects. Preview the waves, then run them.
+Set `clone` to the clone path, `skill` to this skill's absolute path and `out` to a fresh private directory. Set `SWARM_SECRETS_CLI` to the host's CLI executable. It must support `secrets exec --project <project> --only <name> -- <command>` for the `boundless` and `coral-bricks` projects. Preview the waves, then run them.
 
 ```sh
-node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --out "$out" --dry-run
-node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --out "$out"
+node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --out "$out" --dry-run
+node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --out "$out"
 ```
 
 The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Reduce concurrency or wait if other work occupies slots.
 
-For offline checks, `--runner <executable-or-node-script>` replaces the entire credentialed launch, accepts Agent Farm arguments and writes plain Markdown to stdout.
+The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `--agent-farm <path>` to select a local build. The flag takes precedence. Workers share one snapshot created under `$out/_snapshot`. Pass `--snapshot <dir>` to reuse a resolved snapshot or `--no-snapshot` to let each launch resolve its own.
 
-Read `manifest.json` first. A failed worker leaves the others running and the CLI exits nonzero after the batch. Check `workers/<id>.log` for errors. Inspect broad tracks marked `shallowWarning` because they finished in less than 90 seconds (`--min-seconds`) or returned zero candidate citations. Counts measure distinct URLs and file references. Verify source quality independently. Retry gaps with a sharper assignment in a fresh directory and keep both reports.
+Aim for 2 to 5 minutes per track. Set `--max-steps` for a soft budget of focused tool calls (default 24). Prefer `grep` and short line ranges. Reserve the last turns for the Markdown receipts and Exclusion Ledger. The idle timeout is 480 seconds. Both `--idle-timeout` and `--max-steps` take positive integers.
+
+For offline checks, `--runner <executable-or-node-script>` skips snapshot creation, accepts Agent Farm arguments and writes plain Markdown to stdout.
+
+### Review and retry
+
+Progress goes to stderr. Read the JSON result on stdout or in `$out/manifest.json`. If any track fails, the runner waits for the others to finish and exits nonzero. Inspect `workers/<id>.log` for errors and `workers/<id>.md` for the report. A partial trace lists tool calls for investigation. Only verified receipts can support a claim.
+
+Failed OpenCode runs keep `workers/<id>.ndjson`. Use `--keep-traces` to retain successful traces too. Save any failed outputs you need before retrying. A retry replaces failed workers' files and increments their attempt counts.
+
+Use the original tracks and output directory. The runner reuses the recorded target directory and creates a shared snapshot from the current installation by default. Repeat any launch overrides such as `--agent-farm`, `--snapshot` or `--runner`.
+
+```sh
+node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --out "$out" --retry-failed
+```
+
+Successful tracks stay intact, including those marked `shallowWarning`. Review tracks that finished in less than 90 seconds (`--min-seconds`) or returned zero candidate citations. Counts measure distinct URLs and file references. Verify source quality independently. Follow up on gaps with a sharper assignment in a fresh directory.
 
 ## Stage 2. Check claims and synthesize once
 

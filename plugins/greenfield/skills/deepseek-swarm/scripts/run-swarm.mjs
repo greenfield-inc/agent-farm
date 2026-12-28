@@ -1,5 +1,7 @@
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
+import {hash} from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
@@ -76,56 +78,163 @@ function command(name){
   return [entry[1],entry[2]];
 }
 
-async function launch(track,runner,report,log){
+function childEnv(){
+  return Object.fromEntries(Object.entries(process.env).filter(([name])=>
+    !/^(BOUNDLESS_API_KEY|CORAL_BRICKS_API_KEY|AGENT_FARM_SNAPSHOT|AGENT_FARM_PARENT)$/i.test(name)));
+}
+
+function createSnapshot(agentFarm,out){
+  const directory=path.resolve(out,'_snapshot');
+  fs.mkdirSync(directory,{recursive:true,mode:0o700});
+  const [file,...args]=command(agentFarm);
+  const snapshot=execFileSync(file,[...args,'snapshot','create','--directory',directory],{
+    env:childEnv(),windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','inherit']
+  }).trim();
+  if(!path.isAbsolute(snapshot))throw new Error('Expected an absolute path from agent-farm snapshot create');
+  return snapshot;
+}
+
+// The secrets CLI needs its own home. Only Agent Farm gets a private skill registry.
+const isolatedLaunch=`
+  const [home,file,...args]=process.argv.slice(1);
+  const env={...process.env,HOME:home,USERPROFILE:home};
+  const child=require('node:child_process').spawnSync(file,args,{env,windowsHide:true,stdio:'inherit'});
+  if(child.error)throw child.error;
+  process.exitCode=child.status??1;
+`;
+
+async function launch(track,stdout,stderr,{runner,agentFarm,targetDir,snapshot,idleTimeout,maxSteps}){
   const {project,secret}=classifyTrack(track);
   const argv=runner?command(runner):[
-    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--',...command('agent-farm')
+    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--'
   ];
   const [file,...args]=argv;
-  const message='Read-only harvest. Return the snapshot, verified receipts, coverage and separate exclusion ledger as Markdown on stdout for the lead to save. Include queries and source locations.\n'+track.prompt;
-  args.push('run','greenfield/prior-art-harvester','--exec','--isolated-db','--read-only-permissions',
-    '--idle-timeout','360','--no-workspace','--directory',process.cwd(),'--model',track.model,'--message='+message);
-  const env=Object.fromEntries(Object.entries(process.env).filter(([name])=>!/^(BOUNDLESS|CORAL_BRICKS)_API_KEY$/i.test(name)));
+  const message='Read-only harvest. Aim for 2 to 5 minutes and at most '+maxSteps+' focused tool calls. '+
+    'Prefer grep and targeted line ranges over whole files. Reserve your final turns for a complete Markdown report on stdout. '+
+    'Include the snapshot, queries, source locations, verified receipts, coverage and a separate Exclusion Ledger.\n'+track.prompt;
+  const env=childEnv();
   if(process.platform==='win32' && !runner)env.ELECTRON_RUN_AS_NODE='1';
-  const stdout=fs.openSync(report,'w');
+  // Even with --snapshot, Agent Farm locks the skill registry under the launcher's home.
+  const home=!runner && snapshot && fs.mkdtempSync(path.join(os.tmpdir(),'swarm-'));
   try{
-    const stderr=fs.openSync(log,'w');
-    try{
-      return await new Promise((resolve,reject)=>{
-        spawn(file,args,{env,windowsHide:true,stdio:['ignore',stdout,stderr]})
-          .once('error',reject).once('close',resolve);
-      });
-    }finally{fs.closeSync(stderr);}
-  }finally{fs.closeSync(stdout);}
+    if(home){
+      const original=os.homedir();
+      env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME??=path.join(env.XDG_CONFIG_HOME||path.join(original,'.config'),'opencode');
+      args.push(process.execPath,'-e',isolatedLaunch,home);
+    }
+    if(!runner)args.push(...command(agentFarm));
+    args.push('run','greenfield/prior-art-harvester','--exec','--isolated-db','--read-only-permissions',
+      '--idle-timeout',String(idleTimeout),'--no-workspace','--directory',targetDir,'--model',track.model,'--message='+message);
+    if(snapshot)args.push('--snapshot',snapshot);
+    if(home)args.push('--config-root',path.join(os.homedir(),'.config/agent-farm'));
+    return await new Promise((resolve,reject)=>{
+      spawn(file,args,{env,windowsHide:true,stdio:['ignore',stdout,stderr]})
+        .once('error',reject).once('close',resolve);
+    });
+  }finally{if(home)fs.rmSync(home,{recursive:true,force:true,maxRetries:3});}
 }
 
 function workerText(stream,log){
-  const chunks=[];
+  const chunks=[],tools=new Set();
   let failed=false;
   for(const line of stream.split('\n')){
     if(!line.trim())continue;
     let event;
     try{event=JSON.parse(line);}
-    catch{failed=true;fs.appendFileSync(log,line+'\n');continue;}
+    catch{
+      // A banner can precede the events. A truncated event can hide a worker error.
+      if(line.trimStart().startsWith('{'))failed=true;
+      fs.appendFileSync(log,line+'\n');
+      continue;
+    }
     if(event?.type==='error'){
       failed=true;
       fs.appendFileSync(log,line+'\n');
     }
     if(event?.type==='text' && typeof event.part?.text==='string')chunks.push(event.part.text);
+    if(event?.type==='tool_use'){
+      const {tool,state}=event.part??{};
+      const input=state?.input;
+      const detail=input?.command??input?.filePath??input?.path??input?.pattern??state?.title;
+      tools.add('- '+(tool??'tool')+(typeof detail==='string'?' '+detail.replace(/\s+/g,' ').slice(0,500):''));
+    }
   }
-  return {text:chunks.join(''),failed};
+  return {text:chunks.join(''),failed,tools:[...tools]};
 }
 
-export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=90,dryRun=false,runner}){
+async function runTrack(track,workers,attempts,options){
+  const {id,lens,model}=track;
+  const {provider}=classifyTrack(track);
+  const {runner,keepTraces,minSeconds}=options;
+  const base=path.join(workers,id),report=base+'.md',log=base+'.log',trace=base+'.ndjson';
+  console.error('[swarm] start '+id+' ('+model+')');
+  const start=performance.now();
+  let exitCode=null,text='',failed=false,tools=[];
+  const stderr=fs.openSync(log,'w',0o600);
+  try{
+    const stdout=fs.openSync(runner?report:trace,'w',0o600);
+    try{
+      if(typeof runner==='function'){
+        const result=await runner(track);
+        fs.writeFileSync(stdout,result.stdout);
+        fs.writeFileSync(stderr,result.stderr??'');
+        exitCode=result.exitCode??0;
+      }else exitCode=await launch(track,stdout,stderr,options);
+    }catch(error){
+      fs.writeSync(stderr,error.message+'\n');
+    }finally{fs.closeSync(stdout);}
+  }finally{fs.closeSync(stderr);}
+
+  if(runner)text=fs.readFileSync(report,'utf8');
+  else ({text,failed,tools}=workerText(fs.readFileSync(trace,'utf8'),log));
+  const status=exitCode===0 && !failed && text.trim()?'ok':'failed';
+  const durationSec=(performance.now()-start)/1000;
+  const record={id,lens,model,provider,attempts,exitCode,durationSec,status,...detectShallowOutput(text,durationSec,minSeconds)};
+  if(!runner){
+    if(!text.trim() && fs.statSync(trace).size){
+      record.partialTrace=true;
+      text='# Partial trace (status: failed, exitCode: '+exitCode+')\n\n'+
+        (tools.length?'Recorded tool calls\n\n'+tools.join('\n'):'No tool calls recovered. See the raw trace.')+'\n';
+    }
+    fs.writeFileSync(report,text,{mode:0o600});
+    if(status==='failed' || keepTraces)record.rawTrace='workers/'+id+'.ndjson';
+    else fs.unlinkSync(trace);
+  }
+  console.error('[swarm] done '+id+' status='+status+' '+durationSec.toFixed(1)+'s citations='+record.citationCount+' shallow='+record.shallowWarning);
+  return record;
+}
+
+export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=90,dryRun=false,runner,
+  directory,agentFarm=process.env.SWARM_AGENT_FARM_CLI||'agent-farm',idleTimeout=480,maxSteps=24,
+  snapshot,noSnapshot=false,keepTraces=false,retryFailed=false}){
   validateManifest(tracks);
   if(!out || maxBoundless>4 || maxCoral>1 || !Number.isFinite(minSeconds) || minSeconds<0)
     throw new Error('Supply an output directory, up to 4 Boundless and 1 Coral slots and a nonnegative threshold');
+  for(const [flag,value] of [['--idle-timeout',idleTimeout],['--max-steps',maxSteps]]){
+    if(!Number.isSafeInteger(value) || value<1)throw new Error(flag+' requires a positive integer');
+  }
+  if(snapshot!==undefined && (!snapshot || noSnapshot))throw new Error('Supply --snapshot <dir> or --no-snapshot');
   const pools={boundless:createPool(maxBoundless),coral:createPool(maxCoral)};
+  const file=path.join(out,'manifest.json');
+  const prior=retryFailed?JSON.parse(fs.readFileSync(file,'utf8')):undefined;
+  const targetDir=path.resolve(directory??prior?.targetDir??process.cwd());
   const ordered=tracks.toSorted((a,b)=>a.id<b.id?-1:1);
+  // Detect changed assignments without copying private prompts into the manifest.
+  const assignments=ordered.map(({id,lens,model,prompt})=>[id,lens,model,prompt]);
+  const batchHash=hash('sha256',JSON.stringify([Boolean(runner),assignments]));
+  const previous=new Map();
+  if(retryFailed){
+    validateIds(prior.tracks);
+    for(const row of prior.tracks)previous.set(row.id,row);
+    if((prior.batchHash && prior.batchHash!==batchHash) || (prior.targetDir && prior.targetDir!==targetDir) ||
+       previous.size!==tracks.length || tracks.some(t=>!previous.has(t.id)))
+      throw new Error('Retry requires the original tracks, runner mode and target directory');
+  }
+  const pending=ordered.filter(t=>previous.get(t.id)?.status!=='ok');
   if(dryRun){
     const next={boundless:0,coral:0};
     const waves=[];
-    for(const {id,model} of ordered){
+    for(const {id,model} of pending){
       const {provider}=classifyTrack({model});
       const wave=Math.floor(next[provider]++/(provider==='boundless'?maxBoundless:maxCoral));
       (waves[wave]??=[]).push({id,provider,model});
@@ -133,54 +242,43 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
     return {waves};
   }
 
+  if(!pending.length)return prior;
   if(!runner && !process.env.SWARM_SECRETS_CLI)throw new Error('Set SWARM_SECRETS_CLI to the host secrets CLI or supply --runner');
+  if(!retryFailed && fs.existsSync(file))throw new Error('Manifest exists. Use --retry-failed or a fresh --out directory');
   fs.mkdirSync(out,{recursive:true,mode:0o700});
   const workers=path.join(out,'workers');
-  fs.mkdirSync(workers,{mode:0o700});
-  const results=await Promise.allSettled(ordered.map(track=>{
-    const {id,lens,model}=track;
+  if(snapshot)snapshot=path.resolve(snapshot);
+  else if(!runner && !noSnapshot)snapshot=createSnapshot(agentFarm,out);
+  if(!retryFailed)fs.mkdirSync(workers,{mode:0o700});
+  const options={runner,agentFarm,targetDir,snapshot,idleTimeout,maxSteps,keepTraces,minSeconds};
+  const results=await Promise.allSettled(pending.map(track=>{
     const {provider}=classifyTrack(track);
-    return pools[provider](async()=>{
-      const report=path.join(workers,id+'.md'),log=path.join(workers,id+'.log');
-      const start=performance.now();
-      let exitCode=null,text='',failed=false;
-      try{
-        if(typeof runner==='function'){
-          const result=await runner(track);
-          text=result.stdout;
-          fs.writeFileSync(log,result.stderr??'');
-          exitCode=result.exitCode??0;
-        }else{
-          exitCode=await launch(track,runner,report,log);
-          const raw=fs.readFileSync(report,'utf8');
-          if(runner)text=raw;
-          else ({text,failed}=workerText(raw,log));
-        }
-      }catch(error){
-        fs.appendFileSync(log,error.message+'\n');
-        exitCode=null;
-      }
-      fs.writeFileSync(report,text);
-      const durationSec=(performance.now()-start)/1000;
-      return {id,lens,model,provider,exitCode,durationSec,status:exitCode===0 && !failed && text.trim()?'ok':'failed',
-        ...detectShallowOutput(text,durationSec,minSeconds)};
-    });
+    const old=previous.get(track.id);
+    return pools[provider](()=>runTrack(track,workers,old?(old.attempts??1)+1:1,options));
   }));
-  const manifest={tracks:results.map(result=>{
+  for(const result of results){
     if(result.status==='rejected')throw result.reason; // Storage failure after the queue drained.
-    return result.value;
-  })};
-  fs.writeFileSync(path.join(out,'manifest.json'),JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
+    previous.set(result.value.id,result.value);
+  }
+  const manifest={targetDir,batchHash,tracks:ordered.map(t=>previous.get(t.id))};
+  const temp=file+'.'+process.pid+'.tmp';
+  fs.writeFileSync(temp,JSON.stringify(manifest,null,2)+'\n',{flag:'wx',mode:0o600});
+  fs.renameSync(temp,file);
   return manifest;
 }
 
 if(process.argv[1] && import.meta.url===pathToFileURL(fs.realpathSync(process.argv[1])).href){
   const string={type:'string'};
+  const flag={type:'boolean'};
   const {values}=parseArgs({options:{tracks:string,out:string,'max-boundless':string,'max-coral':string,
-    'min-seconds':string,'dry-run':{type:'boolean'},runner:string}});
-  if(!values.tracks || !values.out)throw new Error('Usage: run-swarm.mjs --tracks tracks.json --out <new directory>');
+    'min-seconds':string,'dry-run':flag,runner:string,directory:string,'agent-farm':string,snapshot:string,
+    'idle-timeout':string,'max-steps':string,'no-snapshot':flag,'keep-traces':flag,'retry-failed':flag}});
+  if(!values.tracks || !values.out)throw new Error('Usage: run-swarm.mjs --tracks tracks.json --out <directory> [--retry-failed]');
   const result=await runSwarm({tracks:JSON.parse(fs.readFileSync(values.tracks,'utf8')),out:values.out,
     maxBoundless:Number(values['max-boundless']??4),maxCoral:Number(values['max-coral']??1),
+    directory:values.directory,agentFarm:values['agent-farm'],snapshot:values.snapshot,noSnapshot:values['no-snapshot'],
+    idleTimeout:Number(values['idle-timeout']??480),maxSteps:Number(values['max-steps']??24),
+    keepTraces:values['keep-traces'],retryFailed:values['retry-failed'],
     minSeconds:Number(values['min-seconds']??90),dryRun:values['dry-run'],runner:values.runner});
   console.log(JSON.stringify(result,null,2));
   if(result.tracks?.some(track=>track.status==='failed'))process.exitCode=1;
