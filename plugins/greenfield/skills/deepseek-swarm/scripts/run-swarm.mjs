@@ -80,12 +80,12 @@ function command(name){
   return [entry[1],entry[2]];
 }
 
-function childEnv(){
+export function childEnv(){
   return Object.fromEntries(Object.entries(process.env).filter(([name])=>
     !/^(BOUNDLESS_API_KEY|CORAL_BRICKS_API_KEY|AGENT_FARM_SNAPSHOT|AGENT_FARM_PARENT)$/i.test(name)));
 }
 
-function createSnapshot(agentFarm,directory){
+export function createSnapshot(agentFarm,directory){
   const [file,...args]=command(agentFarm);
   const snapshot=execFileSync(file,[...args,'snapshot','create','--directory',directory],{
     env:childEnv(),windowsHide:true,encoding:'utf8',stdio:['ignore','pipe','inherit']
@@ -103,17 +103,23 @@ const isolatedLaunch=`
   process.exitCode=child.status??1;
 `;
 
-async function launch(track,stdout,stderr,{runner,agentFarm,targetDir,snapshot,idleTimeout,maxSteps}){
-  const {project,secret}=classifyTrack(track);
-  const argv=runner?command(runner):[
-    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--'
-  ];
-  const [file,...args]=argv;
+function launch(track,stdout,stderr,options){
+  const {maxSteps}=options;
   const message='Read-only harvest. Aim for 2 to 5 minutes and at most '+maxSteps+' focused tool calls. '+
     'Prefer grep and targeted line ranges over whole files. Skip binary files, including images, audio, video, models and PDFs '+
     '(.png, .jpg, .jpeg, .webp, .gif, .mp4, .wav, .glb, .bin, .pdf). Read them only if the track explicitly requires visual inspection and your model supports vision. '+
     'Reserve your final turns for a complete Markdown report of at most 2,500 words on stdout. '+
     'Include the snapshot, queries, source locations, verified receipts, coverage and a separate Exclusion Ledger.\n'+track.prompt;
+  return launchAgent({agent:'greenfield/prior-art-harvester',model:track.model,message,readOnly:true},stdout,stderr,options);
+}
+
+export async function launchAgent({agent,model,message,readOnly},stdout,stderr,
+  {runner,agentFarm,targetDir,snapshot,idleTimeout,cwd}){
+  const {project,secret}=classifyTrack({model});
+  const argv=runner?command(runner):[
+    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--'
+  ];
+  const [file,...args]=argv;
   const env=childEnv();
   if(process.platform==='win32' && !runner)env.ELECTRON_RUN_AS_NODE='1';
   // Even with --snapshot, Agent Farm locks the skill registry under the launcher's home.
@@ -125,18 +131,19 @@ async function launch(track,stdout,stderr,{runner,agentFarm,targetDir,snapshot,i
       args.push(process.execPath,'-e',isolatedLaunch,home);
     }
     if(!runner)args.push(...command(agentFarm));
-    args.push('run','greenfield/prior-art-harvester','--exec','--isolated-db','--read-only-permissions',
-      '--idle-timeout',String(idleTimeout),'--no-workspace','--directory',targetDir,'--model',track.model,'--message='+message);
+    args.push('run',agent,'--exec','--isolated-db');
+    if(readOnly)args.push('--read-only-permissions');
+    args.push('--idle-timeout',String(idleTimeout),'--no-workspace','--directory',targetDir,'--model',model,'--message='+message);
     if(snapshot)args.push('--snapshot',snapshot);
     if(home)args.push('--config-root',path.join(os.homedir(),'.config/agent-farm'));
     return await new Promise((resolve,reject)=>{
-      spawn(file,args,{env,windowsHide:true,stdio:['ignore',stdout,stderr]})
+      spawn(file,args,{cwd,env,windowsHide:true,stdio:['ignore',stdout,stderr]})
         .once('error',reject).once('close',resolve);
     });
   }finally{if(home)fs.rmSync(home,{recursive:true,force:true,maxRetries:3});}
 }
 
-function workerText(stream,log){
+export function workerText(stream,log){
   const chunks=[],tools=new Set();
   let failed=false,reasoningCapHit=false;
   for(const line of stream.split('\n')){

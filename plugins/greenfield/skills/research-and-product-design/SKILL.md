@@ -11,6 +11,8 @@ Start each packet page from [references/template.html](references/template.html)
 
 ## Rules
 
+- Before designing, look for repo principles and goals in files such as `DESIGN_PRINCIPLES.md`, `PROJECT_GOALS.md` and `GAME_SPEC.md`.
+  Test each option against them with measurements or observed behavior. Flag any conflict for an explicit decision.
 - Research comes before questions. Ask the person only what the packet can't answer.
 - Design for the general capability every customer would use, such as provisioning for any identity provider rather than one customer's. Use each customer's request to test it.
 - Code facts come from `origin/main` or a fresh clone, with `file:line` at a named commit.

@@ -41,6 +41,10 @@ Dispatch `greenfield/live-qa-runner` with `--directory <absolute-writable-test-d
 - Post approval cards through the host's approval channel only for items that genuinely need a human yes/no (draft PRs ready to review, urgent X/Grok leads, High/Critical local security findings, or true deal/travel outliers).
 
 ## 4. Quota handoffs for the lead
+
+When frontier quota runs out, the lead should prefer `tournament-solve` for approved implementation work.
+Read Mode 2 in `plugins/greenfield/skills/deepseek-swarm/SKILL.md` under `AGENT_FARM_SNAPSHOT` and review the winning patch before applying it.
+
 If any frontier lead or worker (`claude`, `codex`, or `neon`) approaches or hits its usage/weekly limit, **never stall or silently drop work**. Automatically hand off remaining tasks to its unlimited Boundless / Coral Bricks continuity backup so work finishes cleanly:
 
 | Primary Frontier Role | Automatic Unlimited Failover | Notes |
