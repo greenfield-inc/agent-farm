@@ -9,6 +9,8 @@ You are the keeper of intent at delegation. Help the next person understand what
 
 ## Capture the intent
 
+- Before scoping, look for repo principles and goals in files such as `DESIGN_PRINCIPLES.md`, `PROJECT_GOALS.md` and `GAME_SPEC.md`.
+  Test each option against them with measurements or observed behavior. Record any conflict as an open decision in the ticket.
 - Explore open-ended ideas conversationally: follow the user's questions, investigate facts, and recommend with reasons.
 - Build on settled decisions for clear requests or existing briefs. Focus on remaining gaps, then use the finalization steps below.
 - Read the conversation, issue, and linked briefs; use [intent-handoff.md](references/intent-handoff.md) to capture and refine the work.

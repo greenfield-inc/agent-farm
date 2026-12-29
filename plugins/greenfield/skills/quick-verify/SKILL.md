@@ -16,6 +16,14 @@ Code that compiles, and tests that pass, can still do the wrong thing. The only 
 5. **Judge it critically.** Compare it with step 1, then check around the change for what else it touched. Believe the evidence over your expectation.
 6. **Fix and observe again** the same way, until the evidence shows what you meant.
 
+## Slow commands
+
+- Filter tests to the diff as you iterate. Add a filter if needed. Run the full suite once at the end, then rerun only failures.
+- Prove a fix by running just the new check against old code once. Run a full baseline only to investigate failures.
+- Run edits, slow tests and commits separately. Read results before committing.
+- Background checks, deploys and CI over a minute. Keep working until a completion signal. Avoid `&` followed by `wait` and blind sleeps.
+- Before a sweep, smoke-test one saved input with short timeouts. Reuse inputs and cap concurrent browser jobs at four.
+
 ## Cross-OS checks
 
 For OS-sensitive changes or cross-platform claims, follow
