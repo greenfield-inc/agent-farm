@@ -49,5 +49,5 @@ Queued approval means blocked, not ready to release.
 
 ## Document handoff
 
-- Read and update all artifacts in the supplied folder at the document destination your workspace instructions name, or that destination's default folder; pass this storage rule to reviewers and sync their outputs.
-- Keep needed local files and privacy limits; without a destination, continue locally silently.
+- Read and update all artifacts in the supplied folder, or a local one; pass this storage rule to reviewers and sync their outputs. Publish to the document destination your workspace instructions name only when the person asks to keep or share the work.
+- Keep needed local files and privacy limits.

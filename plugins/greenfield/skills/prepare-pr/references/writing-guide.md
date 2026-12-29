@@ -67,7 +67,7 @@ The four regression cases and required CI passed on commit `b222222` in this fic
 
 ### Supporting evidence
 
-The supplied screenshot and recording exist locally, but the fixture provides no successful publication record. Report publication as unavailable until verified; do not turn local paths into upload claims. A usable release-asset path remains available when no document destination is named.
+The supplied screenshot and recording exist locally, but the fixture provides no successful publication record. Report publication as unavailable until verified; do not turn local paths into upload claims. A usable release-asset path remains available when the companion page is not published.
 
 ## When the why is missing
 
@@ -75,11 +75,11 @@ If the ticket says only “make refunds negative,” write: “The requested beh
 
 ## Companion page
 
-Link the PR description to its companion page and the page back to the PR; verify both links are clickable, including private or unshared pages, and preserve access settings.
+Link the companion page to the PR. When the page is published, also link the PR description to it; verify both links are clickable, including private or unshared pages, and preserve access settings.
 
 Every companion page, published or kept locally, starts from the [bundled walkthrough template](../assets/pr-walkthrough.html) and follows the `page` skill's house standard. Replace its slots with the **published final PR body**, converted to semantic HTML; preserve every explanatory section, example and limitation. Put the PR's visual overview in the drawing slot right under the summary; that image is the page's opening drawing for `page`'s Draw first rule. Render other diagrams as self-contained SVG or locally saved rendered images, keeping descriptive text or source as a fallback. Add named code and evidence links. Put QA visuals under Validation and limitations after a plain-language takeaway, and link detailed reports. Add `page`'s image viewer (`page/references/lightbox.html`), so that clicking a screenshot opens it full size and the arrow keys move between them. Preserve the PR's explanation even without a companion page.
 
-The template carries `page`'s colours, one-column layout and components: status chip, panels, before/after pairs, call-outs and `details`. Fill `TITLE`, `SUMMARY`, `STATUS_HTML`, `PR_URL`, `SOURCE_SHA`, `DIAGRAM_HTML`, `CONTENTS_HTML` (a list of links to each `h2`), `BODY_HTML` and `EVIDENCE_HTML`; escape text and attribute values, and insert only trusted generated HTML into the `_HTML` slots. Do not publish unfilled slots. Wrap each table in `<div class="table-wrap">` so a wide one scrolls on a phone. Keep an exact copy of the final Markdown as `pr-body.md` beside the page and verify it matches the persisted PR body. Check the page against `page`'s Before you share it list, and verify screenshots, links and diagrams in the saved page. A saved layout or sample screenshot does not prove the current app passed QA. When your workspace instructions name a document destination, publish there and follow its rules for publication and audience authorization; otherwise keep the page in the local companion folder. A companion folder holds `index.html`, `pr-body.md` and `evidence/`; it is the PR's artifact, not a `page` bundle, so it needs no `bundle.json`.
+The template carries `page`'s colours, one-column layout and components: status chip, panels, before/after pairs, call-outs and `details`. Fill `TITLE`, `SUMMARY`, `STATUS_HTML`, `PR_URL`, `SOURCE_SHA`, `DIAGRAM_HTML`, `CONTENTS_HTML` (a list of links to each `h2`), `BODY_HTML` and `EVIDENCE_HTML`; escape text and attribute values, and insert only trusted generated HTML into the `_HTML` slots. Do not publish unfilled slots. Wrap each table in `<div class="table-wrap">` so a wide one scrolls on a phone. Keep an exact copy of the final Markdown as `pr-body.md` beside the page and verify it matches the persisted PR body. Check the page against `page`'s Before you share it list, and verify screenshots, links and diagrams in the saved page. A saved layout or sample screenshot does not prove the current app passed QA. Keep the page in the local companion folder. Publish it only when the person asks to keep or share it, to the document destination your workspace instructions name, following its rules for publication and audience authorization. A companion folder holds `index.html`, `pr-body.md` and `evidence/`; it is the PR's artifact, not a `page` bundle, so it needs no `bundle.json`.
 
 ## Refreshing an older PR
 

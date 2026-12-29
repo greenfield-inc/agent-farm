@@ -13,7 +13,7 @@ This skill owns the content and the file shapes. `swarm` owns how the territory 
 
 ## The bundle
 
-One bundle per sweep, at the root `page` sets ([../page/references/bundle.md](../page/references/bundle.md)): the `docs` argument, then the workspace destination, then `tmp/greenfield/`.
+One bundle per sweep, at the root `page` sets ([../page/references/bundle.md](../page/references/bundle.md)): the Session folder or the path the `docs` argument gives, otherwise `tmp/greenfield/`.
 
 ```
 <root>/<slug>/
@@ -38,7 +38,7 @@ Settle these from the request and the launch context, then say them back in one 
 - **Ranking key:** the `rank_by` argument, such as revenue per account, patient volume, deadline, or deals blocked. It has no default: if it is missing, ask. Name where each number will come from.
 - **Ground truth,** in this order unless the person says otherwise: code on the fetched default branch; then the system of record for money or volume; then a verbatim source (a transcript, a message, an email); then a tracker or CRM field; then an AI summary, which is only a lead.
 - **Seeds:** items the person already named. They are where to start, not the whole answer.
-- **Bundle:** its path, and the destination it publishes to.
+- **Bundle:** its path, and the destination when the person asked to publish it.
 
 Write the frame into `research/reconciled.json` later; until then it lives in your reply and in each saved prompt.
 
@@ -89,13 +89,13 @@ On a rerun (a lane added late, or a second sweep into the same bundle), give it 
 - Score each open item by the ranking key. Deadlines, then items that block something, break ties. A missing value is `unknown`, never guessed; unknowns sort after known values and become questions.
 - Items the person already assigned to someone are `owned_by_person_decision`: list them, do not rank them as work to plan.
 - Render `index.html` with `page`, laid out as in [references/gap-page.md](references/gap-page.md). Every item row carries `id="<G-id>"` so `index.html#G-001` resolves.
-- Update `bundle.json` and publish to the destination as `page` describes.
+- Update `bundle.json`. Publish the bundle only when the person asks to keep or share it, as `page` describes.
 
 ## 6. Ask
 
 Run `interview` with **one question per round**, recommended answer first. Ask about priority conflicts, owners, items whose state is unknown, unknown ranking values, proposed record fixes, and scope cuts. Ask which record fixes the person approves; record each answer in `decisions.html`. Approved fixes are listed there, with their evidence, for the person to apply or hand to someone who can. The sweep never writes them. Record every round in `decisions.html` and revise the gap page in place.
 
-When the person chooses items to take forward, end with one command per chosen item: your `planner` link's command from your Launch links list, followed by:
+When the person chooses items to take forward, end with one command per chosen item: your Launch links' command, NAME changed to `greenfield/planner`, followed by:
 
 ```sh
 --arg source=<absolute bundle path>/index.html#<G-id>

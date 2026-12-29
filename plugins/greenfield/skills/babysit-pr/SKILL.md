@@ -7,7 +7,7 @@ description: Use after a pull request is open to watch its CI and review-bot com
 
 Most repositories run AI review bots and CI on every pull request. They are helpful, even when they are not right.
 
-An implementer runs this at the `full` validation level (the default for all work), and lists it as a deferred task only when the person asked for `deferred` (see the standing rules). Other agents run it when their own instructions say to.
+An implementer runs this at the `full` validation level (the default for all work), and lists it as a deferred task only when the person asked for `deferred` (see the worker rules). Other agents run it when their own instructions say to.
 
 ## Watch
 
@@ -39,7 +39,7 @@ gh api graphql -f query='mutation($id:ID!){resolveReviewThread(input:{threadId:$
 
 Every reply is posted under the person's account. Write it the way they would: short, specific, and without filler.
 
-Screenshots and videos help reviewers. Host them where the repository's workflow says (the document destination your workspace instructions name, or a release asset, for example) and link them. Never commit evidence files.
+Screenshots and videos help reviewers. Host them where the repository's workflow says (a release asset, for example) and link them. Never commit evidence files.
 
 Keep an eye on the base branch and rebase when needed, except when another PR is stacked on this branch (`gh pr list --base <branch> --state open` lists one): then never rebase, squash or force-push it, and merge its own base in instead, as `prepare-pr`'s Stacked PRs says. The same holds for a stacked PR GitHub has retargeted to the default branch after the PR below it merged: don't rebase or push it to catch up. If an overlapping PR makes this one obsolete, stop monitoring, tell the person, and ask before closing it unless closing was explicitly authorized.
 

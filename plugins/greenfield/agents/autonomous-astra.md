@@ -4,8 +4,9 @@ model:
   name: gpt-6.3-astra
   reasoning: medium
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/autonomous-rules.md
 skills:
   - orchestrate-sessions

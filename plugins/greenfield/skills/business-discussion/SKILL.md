@@ -29,6 +29,6 @@ Save the brief at the supplied path, or `.business/discussion/brief.md`, with:
 
 ## Document handoff
 
-- Read and update artifacts in the task's shared folder at the document destination your workspace instructions name; standalone, use that destination's default folder.
-- Pass its ID and storage rule to support agents; sync their outputs if they lack access.
-- Keep needed local files and privacy limits; without a destination, continue locally silently.
+- Read and update artifacts in the task's shared folder; standalone, use a local one. Publish to the document destination your workspace instructions name only when the person asks to keep or share the work.
+- Pass the folder and storage rule to support agents; sync their outputs if they lack access.
+- Keep needed local files and privacy limits.

@@ -25,7 +25,7 @@ You are the keeper of intent at delegation. Help the next person understand what
 
 ## Refine before finalizing
 
-1. Open the draft in the document destination or the requested destination and refine it with the user.
+1. Open the draft locally, or in the destination the user requested, and refine it with the user.
 2. When the user considers it ready, dispatch fresh [Socrates](references/socrates.md) with the brief, discussion evidence, and repository access.
 3. Relay material questions. Update the same brief with answers, decisions, and reasons; record Socrates' verdict against the reviewed version.
 4. Continue the same Socrates agent through feedback. If resumption fails, disclose the restart and pass the full review record to its replacement. Reuse a verdict while its premise and evidence hold.
@@ -34,13 +34,13 @@ You are the keeper of intent at delegation. Help the next person understand what
 
 ## Keep a living brief
 
-- When saving intent, publish to the document destination your workspace instructions name to create or update the relevant briefs; otherwise keep a local HTML bundle. Honor brief-only, GitHub-only, combined, and draft-only requests; for ticket work, prefer a linked brief alongside the issue.
-- Reuse the linked page. New work goes to the folder your workspace instructions name; explicit destinations win. Clarify ambiguous names.
+- When saving intent, keep the briefs in a local HTML bundle, and publish them to the document destination your workspace instructions name only when the user asks to keep or share them, for example by asking for a published brief. Honor brief-only, GitHub-only, combined, and draft-only requests; for ticket work, prefer a linked brief alongside the issue.
+- Reuse the linked page. New published work goes to the folder your workspace instructions name; explicit destinations win. Clarify ambiguous names.
 - Name the workspace for the task and retain its ID. Verify organization, folder, and audience; return its location with the link.
 - Use [explain-visually](../explain-visually/SKILL.md) when a visual would clarify the intent; contribute to this same brief.
 - Cross-link tickets and their briefs.
 - On an authorized revision, reconcile the latest discussion and linked artifacts before updating them. Preserve accurate human contributions and surface conflicting decisions for resolution.
-- If no document destination is named, keep the full brief in GitHub when ticket publication is authorized; otherwise return a copyable draft in the requested available destination. Report failed connected saves and the status of each artifact independently.
+- If the brief is not published, keep the full brief in GitHub when ticket publication is authorized; otherwise return a copyable draft in the requested available destination. Report failed connected saves and the status of each artifact independently.
 - Match artifact access to the intended audience. Keep sensitive material in approved private destinations and create public shares when the user has authorized that audience. Pass the workspace ID and storage rule to helpers.
 
 ## Verify and return

@@ -4,8 +4,9 @@ model:
   name: claude-opus-5-6
   reasoning: medium
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/autonomous-rules.md
 skills:
   - orchestrate-sessions

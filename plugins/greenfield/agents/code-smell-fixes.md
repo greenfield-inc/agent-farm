@@ -6,6 +6,7 @@ model:
 description: "Hunt the whole codebase for confusing code with two finder swarms, rank what they find, and open small fix PRs and issues."
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - code-smell-fixes
   - smell-finder

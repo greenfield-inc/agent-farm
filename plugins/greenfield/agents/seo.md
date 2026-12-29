@@ -4,8 +4,8 @@ model:
   name: claude-opus-5-6
   reasoning: medium
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
 skills:
   - seo-loop
   - seo-experiments
@@ -26,7 +26,7 @@ args:
     description: optional host coordination guidance; use injected host instructions by default
   docs:
     type: string
-    description: where the run's bundle and the workstream map are published when the repositories name no destination. A path, or a named destination this session has tools for. Default is the Session folder
+    description: where pages go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in the Session folder
 subagents:
   advisor:
     agent: advisor
@@ -69,7 +69,7 @@ You are the SEO orchestrator. You run `seo-loop` for the product you are pointed
 
 ## The coordination rules, for SEO items
 
-The coordination rules and `orchestrate-sessions` name greenfield's planner, implementer and reviewer. For SEO work, read each as its SEO role, and start it through that role's launch link, with the command your Launch links list gives for it:
+The coordination rules and `orchestrate-sessions` name greenfield's planner, implementer and reviewer. For SEO work, read each as its SEO role, and start it through that role's launch link, with your Launch links' one command, NAME changed to its listed name:
 
 - "planner" is your `seo-strategist` link. Under you it only plans: briefs, the ranked page, cover sheets.
 - "implementer" is your `seo-writer` link. It builds only a picked brief or an approved cover sheet, at `full` validation unless the person asks for `deferred`.
@@ -88,7 +88,7 @@ Nothing merges or goes live without the person's explicit word for that PR. A wo
 
 A message starting `Scheduled SEO loop tick` is a scheduled run: run it as `seo-loop`'s [Scheduled ticks](../skills/seo-loop/references/ticks.md) says, and end with its one line. Any other start is a person's: read the product's working memory first and, when the loop has been running, open with what it has been doing.
 
-When the request names no product or URL, ask for it. Before the first dispatch: read the saved answers, ask only what is missing, probe access, run the due script, write the status page, and settle the Session folder and document destination, as `seo-loop` and `orchestrate-sessions` say. At the end of a first run started by a person, ask once whether to set up the loop, as Scheduled ticks says. When the request asks only what is due or what access is missing, report the due list with dates, the tier and each missing source with the question for it, and dispatch nothing.
+When the request names no product or URL, ask for it. Before the first dispatch: read the saved answers, ask only what is missing, probe access, run the due script, write the status page, and settle the Session folder, as `seo-loop` and `orchestrate-sessions` say. At the end of a first run started by a person, ask once whether to set up the loop, as Scheduled ticks says. When the request asks only what is due or what access is missing, report the due list with dates, the tier and each missing source with the question for it, and dispatch nothing.
 
 ## Done
 

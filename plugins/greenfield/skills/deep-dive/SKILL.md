@@ -47,7 +47,7 @@ For an important finding, explain: what it is → why it matters → what suppor
 
 Build a layered deliverable: a two-minute overview, the supporting explanations, then optional detail and source receipts. Put caveats that change a headline's meaning in the visible summary. Prefer useful original media and simple diagrams; label reconstructions. Interactive maps, timelines, comparisons or calculators are optional when they improve understanding. Cite claims near their evidence and make deeper sources easy to follow.
 
-Publish to the document destination your workspace instructions name, using its tools; honor another destination the person names; otherwise keep a local HTML bundle. Preserve the existing private workspace and audience. Save a local deliverable if unavailable, and explicitly report an unsaved remote update when the user requested one. Creating a shareable guide does not authorize a public share or sending messages.
+Keep a local HTML bundle. Publish it only when the person asks to keep or share it: to the destination they name, else the document destination your workspace instructions name, using its tools. Preserve the existing private workspace and audience. Save a local deliverable if unavailable, and explicitly report an unsaved remote update when the user requested one. Creating a shareable guide does not authorize a public share or sending messages.
 
 ## Mandatory fresh-reader review
 
@@ -61,4 +61,4 @@ Compare the teach-back with the evidence and fix material gaps. After changes th
 
 Verify links, citations, relevant media/interactions, legibility and desktop/mobile layout for visual output, and the saved revision. Reconcile changed priorities and source counts. Return the link/path, main answer or changes, and material evidence/access limitations. Keep source state for future batches.
 
-Store supporting generated reviews/research artifacts in the supplied task folder at the document destination your workspace instructions name, or that destination's default folder; propagate that destination and privacy boundary to delegated work. Preserve needed local copies. Never upload credentials or raw private logs as supporting evidence.
+Store supporting generated reviews/research artifacts in the supplied task folder, or the local bundle; propagate that folder and privacy boundary to delegated work. Preserve needed local copies. Never upload credentials or raw private logs as supporting evidence.

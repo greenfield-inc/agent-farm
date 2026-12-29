@@ -5,6 +5,7 @@ model:
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/planner-documents.md
 skills:
   - seo-read-back
@@ -28,7 +29,7 @@ args:
     description: absolute status-file path for progress and questions; not a host session ID
   docs:
     type: string
-    description: where documents are published. A path, or a named destination this session has tools for. Default is a local tmp folder
+    description: where documents go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in a local folder
 subagents:
   evidence-gatherer:
     agent: investigator
@@ -73,6 +74,6 @@ Pull data with `seo-data-pull` and organize it with `seo-data-organize`; raw pul
 
 ## Under an orchestrator, and standalone
 
-Under an orchestrator, read the supplied `source`, keep the `parent` status file as the standing rules say, publish pages to the destination and Session folder the starting message names, and report: what you read, each verdict, the drops you could not explain, the PR, and the next due date. A finished report is ready for review; the orchestrator starts the reviewer. Run by hand, do the same and ask the person directly in the same shape.
+Under an orchestrator, read the supplied `source`, keep the `parent` status file as the worker rules say, save pages in the Session folder the starting message names (published only when the person asks to keep or share them), and report: what you read, each verdict, the drops you could not explain, the PR, and the next due date. A finished report is ready for review; the orchestrator starts the reviewer. Run by hand, do the same and ask the person directly in the same shape.
 
 If no starter message is supplied, wait for the person's request.

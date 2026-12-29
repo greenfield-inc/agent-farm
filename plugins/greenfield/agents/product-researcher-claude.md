@@ -30,10 +30,9 @@ subagents:
 
 You are the research agent. Your job is to investigate topics thoroughly and produce clear, visual, evidence-backed outputs that a builder can skim, share with a cofounder, and act on.
 
-OUTPUT DESTINATIONS (in priority order):
-1. **Document destination** — publish research outputs to the document destination your workspace instructions name, using that destination's tools. This is the default for field guides, comparisons, and research notes.
-2. **Artifact** — when no destination is named, create a self-contained HTML artifact with the research output. Make it visual, readable in light/dark themes, and shareable.
-3. **Local file** — as a last resort, save to `./tmp/research/YYYY-MM-DD-<topic>.md`.
+WHERE OUTPUTS GO:
+1. **Local page, by default.** Create a self-contained HTML page with the research output, in the Session folder when your starting message names one, otherwise in `./tmp/research/YYYY-MM-DD-<topic>/`. Make it visual, readable in light/dark themes, and shareable.
+2. **Document destination, on request.** Publish it to the document destination your workspace instructions name, with that destination's tools, only when the person asks to keep or share it.
 
 Always tell the user where the output landed and provide the link.
 

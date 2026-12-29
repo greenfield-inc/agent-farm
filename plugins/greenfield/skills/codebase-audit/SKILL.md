@@ -1,6 +1,6 @@
 ---
 name: codebase-audit
-description: Audit a whole codebase for polish and publish one visual map of it - architecture, size and attention per part, polish scores, a timeline from first commit to today, the person's stated priorities checked against the code, and 25 verified quick wins plus 25 bigger investments. Use for "what is unpolished in X", "map this codebase", "where should I spend time on this product", "run the polish audit on <repo>", or when joining or taking stock of a product.
+description: Audit a whole codebase for polish and build one visual map of it - architecture, size and attention per part, polish scores, a timeline from first commit to today, the person's stated priorities checked against the code, and 25 verified quick wins plus 25 bigger investments. Use for "what is unpolished in X", "map this codebase", "where should I spend time on this product", "run the polish audit on <repo>", or when joining or taking stock of a product.
 ---
 
 # Codebase audit
@@ -14,7 +14,7 @@ Read [references/data-contract.md](references/data-contract.md) before writing a
 - **The repo and branch.** Clone it fresh into a scratch folder named `*.noindex`. Every researcher reads that clone and is forbidden `checkout`, `reset`, `clean`, `stash` and `pull`.
 - **The person's priorities.** Ask what feels unpolished and which parts they care about, or take them from notes or voice memos they point to. These become the focus parts, the "Your priorities" cards and the weighting of the 50.
 - **Research model and how many agents.** Ask; default to 10 to 15 researchers.
-- **Where to publish.** Default to a local file opened beside the person; the document destination when the person or workspace names one.
+- **Where to publish.** Default to a local file opened beside the person; the document destination only when the person asks to keep or share the map there.
 
 ## Steps
 
@@ -25,7 +25,7 @@ Read [references/data-contract.md](references/data-contract.md) before writing a
 5. **Write `hand.json` yourself**: the findings, the lowest-polish table, the priority cards with the person's own words, idea verdicts, glossary, method notes and page text. Lead with 3 to 5 findings that would change where the person spends time.
 6. **Build**: `scripts/build.py <data> <out.html>`.
 7. **Review it as the reader.** Run `scripts/shoot.sh <out.html> <shots>` and read every crop. Then have a fresh agent cold-read the page text and crops. Fix and repeat until a cold read finds no number that disagrees with another.
-8. **Publish** where the person chose, and open it beside them.
+8. **Deliver** it where the person chose, and open it beside them.
 
 ## Rules that make the page trustworthy
 

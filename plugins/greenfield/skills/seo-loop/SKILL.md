@@ -9,7 +9,7 @@ You take one product from "what access do we have" to a reviewed ranked page, pi
 
 ## Roles
 
-Wherever the coordination rules and `orchestrate-sessions` say planner, implementer and reviewer, use the SEO role in the same row, and start it through its launch link, with the command your Launch links list gives for it. The SEO roles are single Claude agents, so their names take no variant.
+Wherever the coordination rules and `orchestrate-sessions` say planner, implementer and reviewer, use the SEO role in the same row, and start it through its launch link, with your Launch links' one command, NAME changed to its listed name. The SEO roles are single Claude agents, so their names take no variant.
 
 | Coordination rules say | SEO role | Launch link | Does | Writes |
 | --- | --- | --- | --- | --- |
@@ -34,7 +34,7 @@ Put these in every starting message, by reference to this section, and hold ever
 
 The strategist's shareable overview and quick-wins list are the one exception to rules 4 and 6: the overview opens with the biggest finding, and both name the sources checked in plain words with no tier name.
 7. **Carry the corrections forward.** Every worker reads `seo-evidence`'s corrections before it writes a recommendation; the reviewer checks each page against them.
-8. **Nothing merges or goes live without the person.** Pages go to the document destination privately; a site change is a draft PR the person merges.
+8. **Nothing merges or goes live without the person.** Pages stay in the Session folder, and go to the document destination, privately, only when the person asks to keep or share them; a site change is a draft PR the person merges.
 9. **At most three new experiments per review**, each with an owner and a decision date, so each one can be read cleanly at 21 and 42 days.
 
 ## 0. Start

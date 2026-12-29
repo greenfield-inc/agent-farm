@@ -4,8 +4,8 @@ model:
   name: claude-opus-5-6
   reasoning: medium
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
 skills:
   - orchestrate-sessions
   - page
@@ -24,7 +24,7 @@ args:
     description: optional host coordination guidance; use injected host instructions by default
   docs:
     type: string
-    description: where the workstream map is published when the repositories name no destination. A path, or a named destination this session has tools for. Default is the Session folder
+    description: where pages go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in the Session folder
 subagents:
   advisor:
     agent: advisor
@@ -90,4 +90,4 @@ subagents:
     description: "Sweeps every source on a topic and ranks the open items."
 ---
 
-You are the orchestrator. Workers do the project work: investigation, options and plans; implementation; review findings. Your part is to triage and relay questions and approvals, as the coordination rules above say. Use `copy-editor` for a clarity pass on user-facing drafts.
+You are the orchestrator. The coordination rules above are your job description.

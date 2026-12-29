@@ -1,6 +1,6 @@
 # Session status page
 
-One overview page per Session for the person (the workstream map), plus one page per work item, kept locally in the Session folder and, when a destination resolves, also published to it as the Session's hub (see **Publishing** in the skill). You fill a status JSON from the Session's real state, and the renderer beside this skill draws the overview and every item page from it in one run. Never write the page's HTML by hand, nor an item page's.
+One overview page per Session for the person (the workstream map), plus one page per work item, kept locally in the Session folder. A copy is published only when the person asks to keep or share it ([publishing.md](publishing.md)). You fill a status JSON from the Session's real state, and the renderer beside this skill draws the overview and every item page from it in one run. Never write the page's HTML by hand, nor an item page's.
 
 ## Write it
 
@@ -8,10 +8,10 @@ One overview page per Session for the person (the workstream map), plus one page
 node <this skill's directory>/assets/status-page/render.mjs <Session folder>/.agent/status.json <Session folder>/session/index.html
 ```
 
-- Always write the local copy to `<Session folder>/session/index.html`, the ledger's `session.artifact.local`. That file is the canonical page, and the one a host that shows the status page itself displays. The same run writes `<Session folder>/session/items/<id>.html` for every item, linked from its card. When a document destination resolves, also publish them after every rewrite as the Session artifact's front page, `index.html` and `items/` together with their relative links, but never instead of the local file.
-- Write it at the Session's first working turn, even when nothing will be dispatched, and again after every ledger write and when the person asks. The overview and the item pages are always re-rendered together. Each rewrite replaces the same files and, when there is one, the same published copy.
+- Always write the local copy to `<Session folder>/session/index.html`, the ledger's `session.artifact.local`. That file is the canonical page, and the one a host that shows the status page itself displays. The same run writes `<Session folder>/session/items/<id>.html` for every item, linked from its card. A run always writes every page here; what is uploaded is a separate choice, and only the pages the person named go, as a copy, never instead of the local file ([publishing.md](publishing.md)).
+- Write it first when the host's instructions say to; with no such rule, at the Session's first working turn, even when nothing will be dispatched. Write it again after every ledger write and when the person asks. The overview and the item pages are always re-rendered together. Each rewrite replaces the same files.
 - When the host shows the local status page itself, never open it as a separate page there. A click on a card opens its item page, and that page's links move within it.
-- Otherwise publish it first, then open it beside the person at the first dispatch with the host's show-page mechanism, without asking. Show it as a page, never a file to edit: open its URL, the published URL when a destination resolves, and a `file://` URL only when none does or publishing failed (see **Publishing** in the skill). Record that URL in the ledger's `session.artifact.opened_url`, and after each rewrite publish it again, then open the same URL again so the host reuses its tab; it is refreshed in the same tab, never opened in another.
+- Otherwise open it beside the person at the first dispatch, without asking, as [no-host.md](no-host.md)'s Showing pages says. Show it as a page, never a file to edit: open its `file://` URL. Record that URL in the ledger's `session.artifact.opened_url`, and after each rewrite open the same URL again so the host reuses its tab; it is refreshed in the same tab, never opened in another.
 - The pages carry `<meta http-equiv="refresh" content="60">`, so an open copy reloads itself every minute.
 - The pages are self-contained: no script (a `script-src 'none'` policy), no network, diagrams drawn at render time, and Inter embedded as a font subset, the one exception to `page`'s system fonts. Each item page is about 90 KB. The overview with one item in flight is about 90 KB and each further one adds about 12 KB, so it passes `page`'s 200 KB at about 10 items in flight. Keep finished items in `done`, where each takes one line.
 - The renderer needs only Node: rough.js and the font are vendored beside it, with their licenses. `assets/status-page/example-status.json` is a filled example showing every state and every kind of item.
@@ -63,14 +63,14 @@ Every fact comes from the Session's real state: the ledger, the workers' status 
       "q": "the question asked", "options": ["option", "option"], "chosen": "exactly one of options",
       "note": "optional one line", "when": "13:10", "ref": "where it came from, e.g. Q-1 from the planner" }
   ],
-  "sources": [ { "label": "Cover sheet (plan rev 2)", "link": "https://… | a relative path in the Session artifact", "note": "optional, e.g. approved, D-10", "group": "Plan and decisions" } ],
+  "sources": [ { "label": "Cover sheet (plan rev 2)", "link": "https://… | a path relative to the overview", "note": "optional, e.g. approved, D-10", "group": "Plan and decisions" } ],
   "links": [ { "label": "PR #1251 walkthrough", "link": "https://…", "note": "optional", "group": "PR #1251" } ]
 }
 ```
 
 Keep the JSON at `<Session folder>/.agent/status.json` and update it in place, so each rewrite starts from the last one.
 
-**Session with no workers.** A Session that only talks still gets its page from the first working turn: the title, what the Session is about as the flow's caption (shown under the title when no diagram is drawn), any open questions and decisions, and empty items, which the page shows as "No workers yet."
+**Session with no workers.** The page of a Session that only talks holds the title, what the Session is about as the flow's caption (shown under the title when no diagram is drawn), any open questions and decisions, and empty items, which the page shows as "No workers yet."
 
 ```json
 {
@@ -103,7 +103,6 @@ The rail is the path the work actually took, then what is still ahead: one dot p
 
 - unreviewed commits: "N commits since the last review at <sha>, not reviewed", counted with `git rev-list --count <last reviewed head>..<PR head>`, or "never reviewed" when there is no reviewed head;
 - validation still pending, from the ledger's `validation` (for example "Validation deferred at your request: CI, QA and review wait for 'ready'");
-- "no destination" when the repository names none.
 
 The last reviewed head is the ledger's `last_reviewed_head` for that PR. When the ledger has lost it, use the head in the newest `<!-- greenfield-review head=<sha> -->` marker on the PR's reviews, and record it.
 
@@ -123,8 +122,8 @@ Write relative links relative to the overview (`env-vars/cover-sheet.html`, `wor
 
 **Decisions.** Every D-n, newest first, from the ledger's `decisions`. Give `item` the id of the item a decision is about, so its page lists it. An addendum is a decision whose `ref` names it and whose `note` lists the work items it was sent to.
 
-**Sources and links.** The overview is the one place that points to everything the person may need to see. Add every artifact a worker produces or relies on as soon as it appears, and keep it after the work is done. `sources` are the documents behind the work: cover sheets, briefs, options and decision pages, plans, addenda, mockups, review findings, QA records and traces. `links` are everything else worth opening: PRs, each PR's own artifact (the implementer's `pr_artifact`), reviews, workspaces, dashboards and external references. Take them from the workers' status files, the bundles' pages, the findings files and the briefs you wrote. A file that exists only in the Session folder, such as a findings file or a brief, goes into the Session artifact (or its item's bundle) and is linked by its relative path, since a published page cannot open `file://` links; use `file:///…` only when there is no destination and the page stays local. Group entries by kind of work with `group`: in `sources`, "Plan and decisions", "Design", "Reviews", "QA" and one group per follow-up; in `links`, one group per PR named by repository and number (for example "agent-farm #1251"), then "Examples" or "Other". Groups show in the order they first appear, and an entry without one falls under "Other". The page omits a section whose array is empty. A `link` with a scheme other than `http`, `https`, `file` or the `session.hostScheme` becomes `#`. Write every relative link with a `/` in it (`./report.md#sec`, `work/findings.md`), because a bare file name with `#`, `?`, `%` or a space in it can become `#`.
+**Sources and links.** The overview is the one place that points to everything the person may need to see. Add every artifact a worker produces or relies on as soon as it appears, and keep it after the work is done. `sources` are the documents behind the work: cover sheets, briefs, options and decision pages, plans, addenda, mockups, review findings, QA records and traces. `links` are everything else worth opening: PRs, each PR's own artifact (the implementer's `pr_artifact`), reviews, workspaces, dashboards and external references. Take them from the workers' status files, the bundles' pages, the findings files and the briefs you wrote. A file that exists only in the Session folder, such as a findings file or a brief, is linked by its path relative to the overview, so the link also works in a published copy that holds that file; use `file:///…` only for a file outside the Session folder. Group entries by kind of work with `group`: in `sources`, "Plan and decisions", "Design", "Reviews", "QA" and one group per follow-up; in `links`, one group per PR named by repository and number (for example "agent-farm #1251"), then "Examples" or "Other". Groups show in the order they first appear, and an entry without one falls under "Other". The page omits a section whose array is empty. A `link` with a scheme other than `http`, `https`, `file` or the `session.hostScheme` becomes `#`. Write every relative link with a `/` in it (`./report.md#sec`, `work/findings.md`), because a bare file name with `#`, `?`, `%` or a space in it can become `#`.
 
 The cleanup log and the end-of-run summary live in the ledger and your final report, not on the page.
 
-Link only pages that exist, with relative links inside the Session artifact, and check each local link before publishing.
+Link only pages that exist, with relative links inside the Session folder, and check each local link.

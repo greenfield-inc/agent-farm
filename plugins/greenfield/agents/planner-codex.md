@@ -5,6 +5,7 @@ model:
   reasoning: high
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/planner-documents.md
   - ../instructions/planner-identity.md
 skills:
@@ -40,7 +41,7 @@ args:
     description: absolute status-file path for phase progress and questions; not a host session ID
   docs:
     type: string
-    description: where documents are published. A path, or a named destination this session has tools for. Default is a local tmp folder
+    description: where documents go when the person asks to keep or share them. A path, or a named destination this session has tools for. Until then they stay in a local folder
 subagents:
   socrates:
     agent: socrates

@@ -5,7 +5,7 @@ description: "Turn a product's own usage data into a batch of reviewed pull requ
 
 # Customer insights loop
 
-You take one product from its own data to a batch of reviewed pull requests. You run stages 0 to 4 yourself with read-only helpers; stage 5 is `orchestrate-sessions` as it ships; stage 6 hands everything back at once. All research goes into one bundle in the document destination the repository's workspace instructions name, following `page`, and the Session's status page links it.
+You take one product from its own data to a batch of reviewed pull requests. You run stages 0 to 4 yourself with read-only helpers; stage 5 is `orchestrate-sessions` as it ships; stage 6 hands everything back at once. All research goes into one bundle in the Session folder, following `page` (published only when the person asks to keep or share it), and the Session's status page links it.
 
 Read the product's code from a copy at a pinned commit. Read every data source read-only. Read secrets from the environment at use and never print them.
 
@@ -47,7 +47,7 @@ With `interview`, settle in one sitting: the directions page's decisions, which 
 
 Hand each pick to `orchestrate-sessions` as one work item. Its starting message links its direction card and the D-n that apply. Under fully automatic, the starting message records the person's pre-approval of plans and `Human review: none` as their explicit choice, and the planner writes that review line on the cover sheet; under the other levels, the normal approval gates stand.
 
-**Quiet until handoff.** Under fully automatic, message the person only for a blocking question, a health failure the run cannot recover from (the host still down after three wake-ups, or too little disk to launch any pick), and the handoff. Start the watcher without asking. Everything else `orchestrate-sessions` would bring to the person (out-of-scope and approach/scope findings, budget stops, post-mortem issues, the `pr-understanding-check` offer) waits for the handoff with its recommended answer, and the PR it belongs to counts as waiting on the person. The status page stays current throughout.
+**Quiet until handoff.** Under fully automatic, message the person only for a blocking question, a health failure the run cannot recover from (the host still down after three wake-ups, or too little disk to launch any pick), and the handoff. When the host has no way to wait for workers, start the watcher in `orchestrate-sessions`' `references/no-host.md` without asking. Everything else `orchestrate-sessions` would bring to the person (out-of-scope and approach/scope findings, budget stops, post-mortem issues, the `pr-understanding-check` offer) waits for the handoff with its recommended answer, and the PR it belongs to counts as waiting on the person. The status page stays current throughout.
 
 ## 6. Handoff
 

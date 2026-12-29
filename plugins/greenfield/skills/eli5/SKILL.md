@@ -1,6 +1,6 @@
 ---
 name: eli5
-description: Teach an unfamiliar topic from first principles with a picture-first HTML explanation, published to the workspace's document destination when one is named. Use for "explain from scratch," "I'm lost," "what does this mean?", "explain in plain English," beginner questions about how something works, or /eli5; no explicit skill invocation is needed. Skip simple factual lookups and respect text-only requests.
+description: Teach an unfamiliar topic from first principles with a picture-first HTML explanation, kept as a local page and published only on request. Use for "explain from scratch," "I'm lost," "what does this mean?", "explain in plain English," beginner questions about how something works, or /eli5; no explicit skill invocation is needed. Skip simple factual lookups and respect text-only requests.
 argument-hint: "<topic, question, or path to explain>"
 allowed-tools: Read, Grep, Glob, Bash, Write
 ---
@@ -73,7 +73,7 @@ rather than forcing an object.
 
 ## Boundaries
 
-- Save the page in the existing task's folder at the document destination your workspace instructions name, following [explain-visually](../explain-visually/SKILL.md); pass the workspace ID and storage rule to any writer. Keep needed local files, respect audience/privacy limits, and fall back locally when disconnected. This overrides the renderer's local-only/no-publication defaults, not its visual standards.
+- Save the page in the existing task's local folder, following [explain-visually](../explain-visually/SKILL.md); pass the folder and storage rule to any writer. Publish it only when the person asks to keep or share it. Keep needed local files and respect audience/privacy limits.
 - Accuracy outranks simplicity: simplify by omission, never by
   distortion, and name the biggest thing you left out in floor 3.
 - The page is the deliverable; the chat reply is one line saying where

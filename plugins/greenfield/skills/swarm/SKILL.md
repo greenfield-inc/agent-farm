@@ -25,7 +25,7 @@ Before reporting, run one pass:
 - **Verify** the claims that matter against the source. Mark each verified or reported.
 - **List conflicts** between agents, the code, and earlier decisions. Resolve what evidence settles; ask the person about the rest, with your recommendation.
 - **List gaps:** thin chunks and unanswered questions, each with a follow-up agent or recorded as unknown.
-- **Publish** a self-contained HTML page laid out as in [references/reconciliation-template.md](references/reconciliation-template.md).
+- **Write** a self-contained HTML page laid out as in [references/reconciliation-template.md](references/reconciliation-template.md).
 
 ## Keep to
 

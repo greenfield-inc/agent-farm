@@ -45,25 +45,24 @@ Every piece of work has one bundle: a folder holding all the pages written for a
 
 ## Where it goes
 
-Work out the destination once, in this order, and record it in `bundle.json`:
+A finished bundle is a local folder. `<root>` is the first of these that applies:
 
-1. What the person says in this conversation
-2. A `docs` line in the launch context
-3. A standing preference in the workspace instructions or the target repository's own conventions
-4. Otherwise `local`
-
-`local` means `<root>` is `tmp/greenfield/` in the project you were started in. Check that `tmp/` is git-ignored, and never commit a bundle unless the person asks for it to live in the repository. If the destination is a path, that path is `<root>`.
+1. A path the person gives in this conversation, or in a `docs` line in the launch context
+2. The Session folder your starting message names, under an orchestrator
+3. `tmp/greenfield/` in the project you were started in. Check that `tmp/` is git-ignored, and never commit a bundle unless the person asks for it to live in the repository.
 
 ## Publishing somewhere else
 
-A named destination, such as a document workspace, a wiki, or a shared drive, is a place you publish a copy to. The local bundle stays the working copy.
+Publish a copy only when the person asks to keep or share it. A destination named in `docs`, the workspace instructions or the repository's conventions says where a copy goes, not that one is wanted. Use the place the person names, else the `docs` line, else the workspace instructions, and record it as `destination` in `bundle.json`. The local bundle stays the working copy.
+
+Upload only the pages the person named, with the images they show, and later update only those. The whole bundle goes only when they asked for the whole bundle. A page added later, such as a trace, a post-mortem or evidence, stays local unless the request covers it; a trace also goes when the workspace instructions say to publish traces. Leave links to pages that stay local as they are, and tell the person which ones those are.
 
 1. Build or update the bundle locally first.
 2. Publish it with the tools this session has for that destination, following that destination's own skill or documentation. Keep the folder structure and the relative links. One piece of work maps to one container there (one workspace, one folder, one page tree).
 3. If `bundle.json` already has a `published.id`, update that same container. Never create a second one. If you are unsure whether an earlier publish succeeded, look before retrying.
 4. Private by default. Never widen who can see it unless the person asks.
 5. Read back what you published, then record its `kind`, `id`, and `url` in `bundle.json`.
-6. If the destination cannot hold several linked files, publish `index.html` with the other documents' content reachable from it as best the destination allows, and say what was lost.
+6. If the destination cannot hold several linked files, publish the first named page with the other named pages' content reachable from it as best the destination allows, and say what was lost.
 7. If the tools are missing or publishing fails, say so plainly, keep working from the local bundle, and give its path. Never claim something was published that was not.
 
 Give the person the published link when there is one, and the local path otherwise.
@@ -74,8 +73,8 @@ When the workspace or person requests telemetry evidence, use the workspace's
 collection and export instructions. Include only sessions associated with this
 work and their relevant descendants.
 Keep the evidence under `evidence/telemetry/`, preserve its provenance and
-completeness metadata in `bundle.json`, and publish it with the other bundle files
-to the same existing container. The export command writes the telemetry record
+completeness metadata in `bundle.json`, and when the person asked for the whole bundle, include it with the
+other files in the same container. The export command writes the telemetry record
 in `bundle.json`; never write it by hand. In an orchestrated Session the
 orchestrator exports its workers' telemetry after they exit; workers do not
 export their own.
@@ -86,8 +85,8 @@ Conversation content requires explicit authorization; even metadata can contain
 private paths or tool arguments. Preserve the artifact's audience.
 
 A running session's evidence is a live snapshot, so the orchestrator
-exports each worker after it finishes and republishes the bundle. Distinguish local export from successful upload,
-verify the published evidence, and report incomplete snapshots or failures plainly.
+exports each worker after it finishes, and updates the published copy if the person asked for the whole bundle. Distinguish local export from successful upload,
+verify any published evidence, and report incomplete snapshots or failures plainly.
 
 ## Post-mortem
 

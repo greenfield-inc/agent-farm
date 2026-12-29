@@ -3,8 +3,9 @@ harness: opencode
 model:
   name: boundless/moonshotai/kimi-k3.1-pro
 instructions_files:
-  - ../instructions/standing-rules.md
   - ../instructions/coordination.md
+  - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
   - ../instructions/autonomous-rules.md
 skills:
   - orchestrate-sessions

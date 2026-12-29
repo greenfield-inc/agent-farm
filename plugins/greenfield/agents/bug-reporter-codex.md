@@ -5,6 +5,7 @@ model:
   reasoning: medium
 instructions_files:
   - ../instructions/standing-rules.md
+  - ../instructions/worker-rules.md
 skills:
   - bug-intake
 description: "Reproduce a bug and write a clear report someone else can fix from. Doesn't fix it itself."
