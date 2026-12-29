@@ -101,7 +101,7 @@ test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with rol
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield 0.1.8 has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('greenfield 0.1.9 has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
  assert.deepEqual(profiles,['autonomous','business','orchestrator','seo']);
  for(const [name,title] of [['orchestrator','Orchestrator'],['autonomous','Autonomous'],['business','Business'],['seo','SEO']]){
@@ -658,7 +658,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.8$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.9$/m);
  const rules=flatText('instructions/worker-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.
@@ -1209,4 +1209,24 @@ test('no Greenfield file tells an agent to publish a page when the person did no
  includesAll(['skills/orchestrate-sessions/references/publishing.md'],['Only the pages the person named, and later updates of those same pages','never upload the whole `session/` folder or a whole bundle unless the person asked for all of it','publish no status page, item page or hub for it','only when the person asked for pages there']);
  includesAll(['instructions/standing-rules.md','skills/page/references/bundle.md'],['Upload only the pages']);
  for(const file of ['instructions/standing-rules.md','instructions/coordination.md','skills/page/references/bundle.md','skills/orchestrate-sessions/SKILL.md','skills/prepare-pr/SKILL.md'])assert.match(flatText(file),/only when the person asks to keep or share it/,file);
+});
+
+test('large Codex instructions spill to a prompt file on real launches while staying inline for explain, and /deepen rules are present',t=>{
+ const target=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-codex-spill-')));
+ const home=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'greenfield-codex-home-')));
+ t.after(()=>{fs.rmSync(target,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});});
+ const bundle=build(root,'implementer:codex',target);
+ const explained=command(bundle,'main',{prepare:false,home});
+ const explainedArg=explained.argv.find(v=>v.startsWith('developer_instructions='));
+ assert.ok(explainedArg && explainedArg.length>16_000,'explain keeps full instructions inline');
+ const prepared=command(bundle,'main',{prepare:true,home});
+ const preparedArg=prepared.argv.find(v=>v.startsWith('developer_instructions='));
+ assert.ok(preparedArg && preparedArg.length<500,'prepared launch spills large Codex instructions to a file');
+ const pointer=JSON.parse(preparedArg.slice('developer_instructions='.length));
+ const match=/Read and follow all instructions in (.+) before acting\./.exec(pointer);
+ assert.ok(match && fs.existsSync(match[1]),'prompt file exists on disk');
+ assert.equal(fs.readFileSync(match[1],'utf8'),JSON.parse(explainedArg.slice('developer_instructions='.length)));
+ assert.match(flatText('skills/tdd/SKILL.md'),/Read the primitives before writing workarounds/);
+ assert.match(flatText('skills/plan/SKILL.md'),/Name the single crux/);
+ assert.match(flatText('skills/research-and-product-design/SKILL.md'),/Name the single crux/);
 });
