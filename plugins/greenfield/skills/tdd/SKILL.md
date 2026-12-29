@@ -34,5 +34,6 @@ When the shape of that interface is itself in question (how deep the module is, 
 ## Rules of the loop
 
 - **Red before green.** Write the failing test first, then only enough code to pass it. Don't anticipate future tests or add speculative features.
+- **Read the primitives before writing workarounds.** Before writing a custom wrapper or workaround, read the underlying tool or library's own primitives and docs to check how the maintainers meant it to be used and whether it already solves the problem natively.
 - **One slice at a time.** One seam, one test, one minimal implementation per cycle.
 - **Refactoring is not part of the loop.** It belongs to the review stage (see the `code-review` skill), not the red → green implementation cycle.

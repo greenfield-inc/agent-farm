@@ -9,7 +9,7 @@ Write the context a capable implementer needs to build the feature. The approved
 
 ## Establish the outcome
 
-Start from the existing brief, approved design, and decisions. Settle genuine product choices with the person and leave routine implementation details to the implementer. A trivial task can use the existing one-sentence handoff instead of a plan. When alternatives are still open, use `options`.
+Start from the existing brief, approved design, and decisions. Name the single crux standing between the current state and the goal before decomposing; go vertically deeper into existing primitives and prior art instead of building horizontally. Settle genuine product choices with the person and leave routine implementation details to the implementer. A trivial task can use the existing one-sentence handoff instead of a plan. When alternatives are still open, use `options`.
 
 Inspect enough of the repository to identify the affected surfaces, integration boundaries, existing patterns, and verification prerequisites. Link a few useful entry points when known. Keep investigation bounded: use an investigator only for a specific unknown that affects scope or validation. Leave test harnesses and environment repair to the implementer, and record what it must check during preflight, separating known blockers from assumptions.
 

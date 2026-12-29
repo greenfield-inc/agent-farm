@@ -1391,7 +1391,13 @@ export function command(bundle: string, route: string, options: LaunchOptions = 
     argv=['codex',...(defaultHeadless ? ['exec','--skip-git-repo-check','--json'] : []),...(options.resume && !defaultHeadless ? ['resume',options.resume] : []),'--yolo','--cd',manifest.directory,'--model',launch.model.name];
     // No "Update available" screen: Codex is updated outside Agent Farm (for example with Homebrew).
     argv.push('-c','check_for_update_on_startup=false');
-    if (instructions) argv.push('-c','developer_instructions='+JSON.stringify(instructions));
+    if (instructions) {
+      // Spill large Codex instructions to a file on real launches so Windows CreateProcess stays under its 32 KB argv cap.
+      const codexInstructions=options.prepare!==false && instructions.length>inlinePromptLimit
+        ? `Read and follow all instructions in ${promptFile(options.home,'codex',instructions,'.md',true)} before acting.`
+        : instructions;
+      argv.push('-c','developer_instructions='+JSON.stringify(codexInstructions));
+    }
     if (launch.model.reasoning) argv.push('-c','model_reasoning_effort='+JSON.stringify(launch.model.reasoning));
     for (const {alias,description,config_file} of resolved.nativeChildren) {
       argv.push('-c',`agents.${alias}.description=${JSON.stringify(description)}`,'-c',`agents.${alias}.config_file=${JSON.stringify(config_file)}`);
