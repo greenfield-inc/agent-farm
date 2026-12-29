@@ -24,7 +24,7 @@ function git(cwd,...args){
   return execFileSync('git',args,{cwd,env:childEnv(),encoding:'utf8',windowsHide:true}).trim();
 }
 
-async function verify(command,cwd,log,idleTimeout){
+async function runCommand(command,cwd,log,idleTimeout){
   const fd=fs.openSync(log,'wx',0o600);
   try{
     return await new Promise((resolve,reject)=>{
@@ -69,10 +69,10 @@ function verdict(text,eligible){
 async function main(){
   const string={type:'string'};
   const {values}=parseArgs({options:{task:string,directory:string,out:string,model:string,runner:string,
-    'verify-cmd':string,'agent-farm':string,snapshot:string,'idle-timeout':string,'dry-run':{type:'boolean'}}});
-  const {task,runner,model='boundless/deepseek/deepseek-v4.1-flash-1214','verify-cmd':check}=values;
+    'setup-cmd':string,'verify-cmd':string,'agent-farm':string,snapshot:string,'idle-timeout':string,'dry-run':{type:'boolean'}}});
+  const {task,runner,model='boundless/deepseek/deepseek-v4.1-flash-1214','verify-cmd':check,'setup-cmd':setup}=values;
   if(!task?.trim() || !check?.trim() || !values.out)
-    throw new Error('Usage: run-tournament.mjs --task <request> --verify-cmd <command> --out <fresh directory> [--dry-run]');
+    throw new Error('Usage: run-tournament.mjs --task <request> --verify-cmd <command> --out <fresh directory> [--setup-cmd <command>] [--dry-run]');
   const idleTimeout=Number(values['idle-timeout']??480);
   if(!Number.isSafeInteger(idleTimeout) || idleTimeout<1 || idleTimeout*1000>2147483647)
     throw new Error('--idle-timeout requires 1 to 2147483 seconds');
@@ -98,6 +98,18 @@ async function main(){
     git(scratch,'clone','-q','--no-hardlinks','--no-checkout',source,dir);
     git(dir,'remote','remove','origin');
     git(dir,'checkout','-q','-b','tournament-'+id,base);
+    const exclude=path.join(dir,'.git/info/exclude');
+    const rules=fs.existsSync(exclude)?fs.readFileSync(exclude,'utf8').split(/\r?\n/):[];
+    for(const rule of ['.agent-farm/','node_modules/']){
+      if(!rules.includes(rule))fs.appendFileSync(exclude,'\n'+rule+'\n');
+    }
+  }
+
+  async function prepare(dir,id){
+    if(!setup)return;
+    const log=id+'-setup.log';
+    const code=await runCommand(setup,dir,path.join(out,log),idleTimeout);
+    if(code!==0)throw new Error('Setup exited '+code+' (see '+log+')');
   }
 
   async function agent(id,targetDir,profile,message){
@@ -121,13 +133,16 @@ async function main(){
     const dir=path.join(scratch,id),patch=id+'.patch';
     clone(dir,id);
     try{
+      await prepare(dir,id);
       await agent(id,dir,'fix-mechanic',[
         'Tournament worker '+id+' ('+strategy+'). '+approach,
         'Edit only this disposable draft branch tournament-'+id+'. Leave changes here. Do not push or delegate.',
         'Run '+check+' and report the test output. Task:',task
       ].join('\n'));
       git(dir,'add','-A');
-      git(dir,'diff','--cached','--binary','--no-ext-diff','--no-textconv','--output='+path.join(out,patch),base);
+      // A worker may already have staged files before returning.
+      git(dir,'diff','--cached','--binary','--no-ext-diff','--no-textconv','--output='+path.join(out,patch),base,
+        '--',':(exclude).agent-farm/generated',':(exclude).agent-farm/snapshots');
       const bytes=fs.readFileSync(path.join(out,patch));
       if(!bytes.length)throw new Error('Empty patch');
       patches.set(id,bytes);
@@ -145,7 +160,8 @@ async function main(){
       clone(cwd,candidate);
       try{
         execFileSync('git',['apply','--index','-'],{cwd,env:childEnv(),input:patches.get(candidate),windowsHide:true});
-        const exitCode=await verify(check,cwd,path.join(out,log),idleTimeout);
+        await prepare(cwd,id+'-'+candidate);
+        const exitCode=await runCommand(check,cwd,path.join(out,log),idleTimeout);
         fs.copyFileSync(path.join(out,log),path.join(dir,log));
         return {candidate,exitCode,log};
       }catch(error){return {candidate,error:error.message};}
@@ -169,9 +185,10 @@ async function main(){
     if(!runner && !options.snapshot)options.snapshot=createSnapshot(options.agentFarm,scratch);
     manifest.workers=await round(workers,solve);
     manifest.matches=await round(pairs,judge);
-    const finalists=manifest.matches.map(m=>m.winner);
-    if(finalists.every(Boolean)){
-      const final=await judge(finalists);
+    const finalists=manifest.matches.map(m=>m.winner).filter(Boolean);
+    if(finalists.length){
+      const final=finalists.length===2?await judge(finalists):
+        {id:'F',bye:true,winner:finalists[0],checks:[],reason:'Only one semifinal produced a verified winner'};
       manifest.matches.push(final);
       if(final.winner){
         fs.writeFileSync(path.join(out,'winning.patch'),patches.get(final.winner),{flag:'wx',mode:0o600});

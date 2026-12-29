@@ -123,6 +123,8 @@ node "$skill/scripts/run-tournament.mjs" --directory "$repo" --out "$out" \
 
 Four workers try a minimal fix, a structural fix, edge cases first and a failing test first. Two judges compare C1 with C2 and C3 with C4. The final judge compares the winners. Each match replays both patches in fresh clones and runs `--verify-cmd` in each. Only passing patches can advance.
 
-Read `tournament-manifest.json`, the candidate patches and check logs in `$out`. Review `winning.patch` before applying it. A match without a verified winner stops the bracket with a nonzero exit and no winning patch.
+Use `--setup-cmd <command>` to prepare dependencies in each clone before the worker starts or after a judge replays the patch. A failed setup disqualifies that copy. Setup and verification share the idle timeout.
+
+Read `tournament-manifest.json`, the candidate patches and check logs in `$out`. Review `winning.patch` before applying it. A sole verified semifinalist wins by bye. If neither semifinal produces a winner or the final comparison fails, the runner exits nonzero without a winning patch.
 
 Defaults are `--model boundless/deepseek/deepseek-v4.1-flash-1214` and `--idle-timeout 480` seconds without output per agent or verification command. Use `--agent-farm` or `--snapshot` as in Mode 1. For offline runs, `--runner <script>` receives Agent Farm arguments. Workers edit their clone. Judges write JSON with `winner` (candidate ID), `reason` and `verifiedChecks` (a list of strings) to stdout.

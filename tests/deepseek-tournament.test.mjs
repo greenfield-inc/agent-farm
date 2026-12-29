@@ -16,17 +16,23 @@ function fixture(t){
   fs.mkdirSync(repo);
   const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8'});
   git('init','-q');
+  fs.writeFileSync(path.join(repo,'setup.mjs'),`
+    import fs from 'node:fs';
+    fs.mkdirSync('node_modules');
+    fs.writeFileSync('node_modules/ready',fs.existsSync('answer')?'patched':'worker');
+  `);
   fs.writeFileSync(path.join(repo,'verify.mjs'),`
     import fs from 'node:fs';
     import path from 'node:path';
     const id=fs.readFileSync('answer','utf8');
+    if(process.env.NEEDS_SETUP && fs.readFileSync('node_modules/ready','utf8')!=='patched')process.exit(3);
     const match=path.basename(path.dirname(process.cwd()));
     fs.writeFileSync('tested',id,{flag:'wx'});
     console.log(match+' tested '+id);
     const fail=process.env.FAIL;
     if(fail==='all' || fail===match || fail?.includes(id))process.exitCode=7;
   `);
-  git('add','verify.mjs');
+  git('add','verify.mjs','setup.mjs');
   git('-c','user.name=Test','-c','user.email=test@example.org','commit','-qm','base');
   fs.writeFileSync(path.join(repo,'answer'),'private untracked work');
   fs.writeFileSync(runner,`
@@ -40,6 +46,11 @@ function fixture(t){
     assert.ok(process.argv.includes('--isolated-db'));
     assert.ok(!process.argv.includes('--read-only-permissions'));
     if(process.argv.includes('greenfield/fix-mechanic')){
+      if(process.env.NEEDS_SETUP)assert.equal(fs.readFileSync('node_modules/ready','utf8'),'worker');
+      for(const folder of ['.agent-farm/generated','.agent-farm/snapshots']){
+        fs.mkdirSync(folder,{recursive:true});
+        fs.writeFileSync(folder+'/local','private launch files');
+      }
       fs.writeFileSync('answer',id,{flag:'wx'});
       console.log('Implemented '+id);
     }else{
@@ -90,6 +101,27 @@ test('judges see freshly tested patches and the winning patch reproduces the fin
   assert.equal(fs.readFileSync(path.join(repo,'answer'),'utf8'),'C3');
 });
 
+test('setup prepares every fresh clone and patches omit generated launch files and dependencies',t=>{
+  const {run,read}=fixture(t);
+  const result=run({NEEDS_SETUP:'1'},'--setup-cmd','node setup.mjs');
+  assert.equal(result.status,0,result.stderr+result.stdout);
+  assert.deepEqual(JSON.parse(result.stdout).matches.map(m=>m.checks.map(c=>c.exitCode)),[[0,0],[0,0],[0,0]]);
+  for(const id of ['C1','C2','C3','C4','winning']){
+    assert.doesNotMatch(read(id+'.patch'),/\.agent-farm|node_modules/);
+  }
+});
+
+test('a sole verified semifinalist wins by bye when both opponents fail',t=>{
+  const {run,read}=fixture(t);
+  const result=run({FAIL:'C3,C4'});
+  assert.equal(result.status,0,result.stderr+result.stdout);
+  const {matches,winner}=JSON.parse(read('tournament-manifest.json'));
+  assert.equal(winner,'C2');
+  assert.equal(matches[1].winner,null);
+  assert.equal(matches[2].bye,true);
+  assert.equal(read('winning.patch'),read('C2.patch'));
+});
+
 test('one failing candidate in each semifinal is eliminated by the actual command',t=>{
   const {run,read}=fixture(t);
   const result=run({FAIL:'C1,C4'});
@@ -104,8 +136,8 @@ for(const [scenario,env,count] of [
   ['all candidates fail',{FAIL:'all'},2],
   ['the finalists both fail rechecking',{FAIL:'F'},3],
   ['a judge reports a failed check alongside a pick',{VERDICT:'failed'},2],
-  ['a judge picks a failing candidate',{FAIL:'C2'},2],
-  ['a judge picks outside its pair',{PICK:'C4'},2]
+  ['both judges pick failing candidates',{FAIL:'C2,C3'},2],
+  ['both judges pick outside their pairs',{PICK:'C9'},2]
 ])test('no winning patch when '+scenario,t=>{
   const {run,out,read}=fixture(t);
   const result=run(env);

@@ -2,8 +2,6 @@
 
 These apply to every agent that does the work itself. They add to the standing rules above.
 
-While iterating, filter tests to the diff and run slow checks in the background.
-
 ## When you are done
 
 - Explain: the person could teach it back.
