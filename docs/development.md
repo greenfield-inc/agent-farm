@@ -22,7 +22,8 @@ ln -s "$PWD/dist/cli.js" ~/.local/bin/agent-farm
 
 Run `pnpm build` after changing `src/`. The build and typecheck share
 `tsconfig.tsbuildinfo` so TypeScript can reuse previous work. The build
-regenerates all outputs if a JavaScript or declaration file is missing.
+regenerates all outputs if a JavaScript or declaration file is missing
+or newer than that cache, as can happen after building on another branch.
 To force a full build, delete `tsconfig.tsbuildinfo` and run `pnpm build`.
 
 ## Run tests

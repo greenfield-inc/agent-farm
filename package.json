@@ -20,7 +20,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --incremental --noEmit",
+    "typecheck": "node scripts/build.mjs --noEmit",
     "test": "node --run build && node scripts/run-tests.mjs",
     "prepare": "node --run build"
   },
