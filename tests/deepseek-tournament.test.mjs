@@ -17,7 +17,10 @@ function fixture(t){
   const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8'});
   git('init','-q');
   fs.writeFileSync(path.join(repo,'setup.mjs'),`
+    import assert from 'node:assert/strict';
+    import {execFileSync} from 'node:child_process';
     import fs from 'node:fs';
+    assert.equal(execFileSync('git',['config','--local','--bool','core.longpaths'],{encoding:'utf8'}).trim(),'true');
     fs.mkdirSync('node_modules');
     fs.writeFileSync('node_modules/ready',fs.existsSync('answer')?'patched':'worker');
   `);
@@ -101,7 +104,7 @@ test('judges see freshly tested patches and the winning patch reproduces the fin
   assert.equal(fs.readFileSync(path.join(repo,'answer'),'utf8'),'C3');
 });
 
-test('setup prepares every fresh clone and patches omit generated launch files and dependencies',t=>{
+test('candidate and replay clones enable long paths and omit generated files and dependencies',t=>{
   const {run,read}=fixture(t);
   const result=run({NEEDS_SETUP:'1'},'--setup-cmd','node setup.mjs');
   assert.equal(result.status,0,result.stderr+result.stdout);

@@ -176,7 +176,9 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
       process.exit(0);
     }
     fs.accessSync(process.argv[process.argv.indexOf('--snapshot')+1]);
-    console.error(JSON.stringify({args:process.argv.slice(1),home:os.homedir()}));
+    const {XDG_DATA_HOME:data,LOCALAPPDATA:local}=process.env;
+    console.error(JSON.stringify({args:process.argv.slice(1),home:os.homedir(),data,local}));
+    fs.writeFileSync(path.join(data,'opencode.db'),'private',{flag:'wx'});
     console.log('Provider ready');
     const emit=event=>console.log(JSON.stringify(event));
     if(process.argv.includes('boundless/deepseek/flash') && !process.argv.includes('900')){
@@ -187,12 +189,14 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
     }else emit({type:'text',part:{text:'See src/a.ts:4'}});
   `);
   fs.writeFileSync(host,checkEnv+`
+    import assert from 'node:assert/strict';
     import {spawnSync} from 'node:child_process';
+    assert.equal(process.env.XDG_DATA_HOME,process.cwd());
     const [file,...args]=process.argv.slice(process.argv.indexOf('--')+1);
     process.exitCode=spawnSync(file,args,{stdio:'inherit'}).status??1;
   `);
   fs.writeFileSync(path.join(dir,'tracks.json'),JSON.stringify([track('a'),track('b','coral/flash')]));
-  const env={...process.env,SWARM_SECRETS_CLI:host,SWARM_AGENT_FARM_CLI:'missing.mjs',
+  const env={...process.env,XDG_DATA_HOME:dir,SWARM_SECRETS_CLI:host,SWARM_AGENT_FARM_CLI:'missing.mjs',
     AGENT_FARM_PARENT:'stale',AGENT_FARM_SNAPSHOT:'stale',CORAL_BRICKS_API_KEY:'fixture'};
   const start=(...flags)=>spawnSync(process.execPath,[path.join(scripts,'run-swarm.mjs'),
     '--tracks','tracks.json','--out',out,...flags],{cwd:dir,env,encoding:'utf8'});
@@ -206,7 +210,11 @@ test('a single clean snapshot feeds both providers and a timeout keeps recoverab
     ['snapshot','create','--directory',path.join(out,'_snapshot')]);
   assert.ok(!fs.existsSync(path.join(out,'_snapshot')));
   assert.notEqual(launch('a').home,launch('b').home);
-  for(const {args} of [launch('a'),launch('b')]){
+  assert.notEqual(launch('a').data,launch('b').data);
+  for(const {args,data,local} of [launch('a'),launch('b')]){
+    assert.notEqual(data,dir);
+    assert.ok(!fs.existsSync(data),'private data cleaned up after failure and success');
+    if(process.platform==='win32')assert.equal(local,data);
     assert.ok(args.includes(agentFarm));
     assert.equal(args[args.indexOf('--snapshot')+1],path.join(out,'_snapshot','resolved'));
     assert.equal(args[args.indexOf('--directory')+1],target);

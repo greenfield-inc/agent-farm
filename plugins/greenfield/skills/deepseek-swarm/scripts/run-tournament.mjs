@@ -95,9 +95,11 @@ async function main(){
   const patches=new Map();
 
   function clone(dir,id){
-    git(scratch,'clone','-q','--no-hardlinks','--no-checkout',source,dir);
+    // Keep long paths enabled for patch replay and worker Git commands after checkout.
+    const longPaths=['-c','core.longpaths=true'];
+    git(scratch,'clone',...longPaths,'-q','--no-hardlinks','--no-checkout',source,dir);
     git(dir,'remote','remove','origin');
-    git(dir,'checkout','-q','-b','tournament-'+id,base);
+    git(dir,...longPaths,'checkout','-q','-b','tournament-'+id,base);
     const exclude=path.join(dir,'.git/info/exclude');
     const rules=fs.existsSync(exclude)?fs.readFileSync(exclude,'utf8').split(/\r?\n/):[];
     for(const rule of ['.agent-farm/','node_modules/']){
