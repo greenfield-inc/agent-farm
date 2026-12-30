@@ -21,7 +21,11 @@ const home=fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-tests-'));
 try{
  process.env.HOME=process.env.USERPROFILE=home;
  process.env.AGENT_FARM_CONFIG_ROOT=path.join(home,'.config','agent-farm');
- if(process.platform==='win32')process.env.PSModuleAnalysisCachePath=path.join(home,'ModuleAnalysisCache');
+ if(process.platform==='win32'){
+  // PowerShell's MyDocuments lookup returns an empty path if the folder is absent.
+  fs.mkdirSync(path.join(home,'Documents'));
+  process.env.PSModuleAnalysisCachePath=path.join(home,'ModuleAnalysisCache');
+ }
  // Each file can spawn more CLI and harness processes.
  const concurrency=Math.min(8,Math.max(1,os.availableParallelism()-1));
  const tests=run({files:files.map(file=>path.resolve(file)),concurrency,execArgv:['--import','./tests/clean-env.mjs']});
