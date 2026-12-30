@@ -66,7 +66,7 @@ Use the orchestrator agent's worker routing defaults when it declares them, pres
 
 **Before implementation**, put the acceptance matrix in the feature's private `BOARD.md` in the Session folder. Record applicable failure cases and expected results. Roll back partial writes. On downstream failure, only the owner releases the claim and the quota refund goes to the original window. A losing instance clears its local state. Cap floods in the shared store, namespace its keys by environment and evict expired cache entries first.
 
-**For every outbound brief**, including fixes and follow-ups, use four headings. Quote the original as a blockquote under `## Verbatim request`, state the core problem under `## Single crux`, cite evidence under `## Verified references` and give measurable checks and negative controls under `## Stop condition`. Reserve backticks in references for repo-relative paths such as `src/config.ts:12`.
+**For every outbound brief**, including fixes and follow-ups, use four headings. Prefix each line of the original request with `>` under `## Verbatim request`. State the core problem under `## Single crux`, cite evidence under `## Verified references` and give measurable checks and negative controls under `## Stop condition`. Reserve backticks in references for repo-relative paths such as `src/config.ts:12`.
 
 Run `node "<skill>/scripts/check-goal-loop-brief.mjs" "<brief>" "<repo>"` using this skill's absolute path. Read the JSON and send only on exit 0. Revise a rejected brief (1) or fix the invocation or input (2). The 350-word limit (`--max-words`) and style checks exclude the request.
 

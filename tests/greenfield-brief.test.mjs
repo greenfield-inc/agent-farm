@@ -37,6 +37,8 @@ test('a long quoted request stays intact and references work with either path se
 test('the budget applies only to the authored body even when the request comes last',t=>{
   const text=brief.slice(brief.indexOf('## Single'))+'\n## Verbatim request\n> '+'word '.repeat(400);
   assert.equal(check(t,text,'--max-words','19').code,0);
+  for(const newline of ['\n','\r\n','\r'])
+    assert.equal(check(t,text+newline.repeat(2)+'unquoted '.repeat(400)).code,1);
   const report=check(t,text.replace('route.','route again.'),'--max-words','19');
   assert.equal(report.code,1);
   assert.match(report.errors.join('\n'),/20 words/);
@@ -45,6 +47,7 @@ test('the budget applies only to the authored body even when the request comes l
 for(const [problem,text,expected] of [
   ['missing section',brief.replace('## Single crux','## Other'),/Single crux/],
   ['empty section',brief.replace('Check the route.',''),/Single crux/],
+  ['empty quote',brief.replace('Keep this working.',''),/blockquote/],
   ['shouting',brief.replace('Check the route.','CHECK THIS ROUTE'),/ALL-CAPS/],
   ['em dash',brief.replace('route.','route\u2014again.'),/em dash/i],
   ['prescribed code',brief+'\n```js\nrun()\n```',/fenced/i],

@@ -5,9 +5,9 @@ import {parseArgs} from 'node:util';
 
 function check(raw,root,maxWords){
   const errors=[];
-  const sections=raw.split(/(?=^##[ \t]+)/m);
-  function required(name){
-    const heading=new RegExp('^##[ \\t]+'+name+'\\b','i');
+  const sections=raw.replace(/\r\n?|\u2028|\u2029/g,'\n').split(/(?=^##[ \t]+)/m);
+  function required(name,suffix=''){
+    const heading=new RegExp('^##[ \\t]+'+name+suffix+':?[ \\t]*(?:\\n|$)','i');
     const matches=sections.filter(section=>heading.test(section));
     const content=matches[0]?.split('\n').slice(1).join('\n').trim();
     if(!content || matches.length!==1)errors.push('Expected one nonempty section "## '+name+'".');
@@ -16,8 +16,11 @@ function check(raw,root,maxWords){
   const request=required('Verbatim request');
   required('Single crux');
   const references=required('Verified references')??'';
-  required('Stop condition');
+  required('Stop condition','(?: & negative controls)?');
 
+  const quote=request?.split('\n').slice(1).map(line=>line.trim()).filter(Boolean);
+  if(quote && (!quote.every(line=>line.startsWith('>')) || !quote.some(line=>line.slice(1).trim())))
+    errors.push('Use a nonempty blockquote for every line of the verbatim request.');
   const body=sections.filter(section=>section!==request).join('\n');
   const words=body.match(/\S+/g)?.length??0;
   if(words>maxWords)errors.push(`Brief body is ${words} words (max ${maxWords}).`);
