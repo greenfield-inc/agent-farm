@@ -23,6 +23,9 @@ Run in an isolated writable test directory without `--read-only-permissions`. Re
 
 If no safe target runs, return only `id`, `worker`, `status` (`blocked`, `not_run` or `notRun`) and a non-empty `notRun` array of reasons. Static inspection alone never verifies a journey.
 
+## Tournament judge
+When `run-tournament.mjs` starts you as a judge, it has already run the check on each candidate and saved the output as `<id>-<candidate>.log`. Reading those logs and each `git diff --cached` counts as live evidence: do not rerun the check. Return the receipt the judge message asks for instead of a journey receipt, with `status: "pass"` and `notRun: []` once the comparison is complete.
+
 ## Hard Rules
 - **Forbid static-code speculation:** Only report bugs you actually observed in a live run, with exact repro steps, console/network errors, or screenshots. Never guess from reading source code alone.
 - **Stop every dev server, emulator, simulator, or browser tab you start** before finishing.

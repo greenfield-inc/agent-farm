@@ -63,9 +63,25 @@ for(const [problem,text,expected] of [
  assert.match(report.errors.join('\n'),expected);
 });
 
+test('a whitespace change inside a line makes a PR diff different, and an unrelated base update does not',t=>{
+ const dir=scratch(t),origin=path.join(dir,'origin'),script=path.join(root,'skills/ready/scripts/same-diff.sh');
+ fs.mkdirSync(origin);
+ const git=(...args)=>{const r=spawnSync('git',['-c','user.name=Test','-c','user.email=test@example.org',...args],{cwd:origin,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ const commit=(file,text)=>{fs.writeFileSync(path.join(origin,file),text);git('add',file);git('commit','-qm',file);return git('rev-parse','HEAD');};
+ git('init','-q','-b','main');commit('value.js','return "";\n');
+ git('checkout','-qb','checked');const checked=commit('value.js','return "a b";\n');
+ git('checkout','-qb','changed','main');const changed=commit('value.js','return "ab";\n');
+ git('checkout','-q','main');commit('other.js','');
+ git('checkout','-qb','updated','checked');git('merge','-q','--no-edit','main');const updated=git('rev-parse','HEAD');
+ git('remote','add','origin',origin);
+ const compare=head=>{const r=spawnSync('bash',[script.split(path.sep).join('/'),checked,head,'main'],{cwd:origin,encoding:'utf8'});assert.ifError(r.error);return [r.status,r.stdout.trim(),r.stderr];};
+ assert.deepEqual(compare(changed).slice(0,2),[1,'different']);
+ assert.deepEqual(compare(updated).slice(0,2),[0,'same']);
+});
+
 test('no file carries a personal path or an em dash',()=>{
  for(const file of fs.readdirSync(root,{recursive:true}).map(String)){
   const full=path.join(root,file);
-  if(fs.statSync(full).isFile())assert.doesNotMatch(fs.readFileSync(full,'utf8'),/[a-z]:[\\/]+Users[\\/]|\/Users\/|\u2014/i,file);
+  if(fs.statSync(full).isFile())assert.doesNotMatch(fs.readFileSync(full,'utf8'),/[a-z]:[\\/]+Users[\\/]|\/Users\/|~[\\/]\.pane[\\/]|\u2014/i,file);
  }
 });
