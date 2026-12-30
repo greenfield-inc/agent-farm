@@ -63,7 +63,15 @@ for(const [problem,text,expected] of [
  assert.match(report.errors.join('\n'),expected);
 });
 
-test('a whitespace change inside a line makes a PR diff different, and an unrelated base update does not',t=>{
+// On Windows a bare `bash` can be System32's WSL launcher, which cannot open C:/ paths. Use the one Git ships.
+function gitBash(){
+ if(process.platform!=='win32')return 'bash';
+ const {stdout}=spawnSync('git',['--exec-path'],{encoding:'utf8'});
+ return [stdout&&path.resolve(stdout.trim(),'../../../bin/bash.exe'),path.join(process.env.ProgramFiles??'C:/Program Files','Git/bin/bash.exe')].find(file=>file&&fs.existsSync(file));
+}
+const bash=gitBash();
+
+test('a whitespace change inside a line makes a PR diff different, and an unrelated base update does not',{skip:!bash&&'needs Git Bash on Windows'},t=>{
  const dir=scratch(t),origin=path.join(dir,'origin'),script=path.join(root,'skills/ready/scripts/same-diff.sh');
  fs.mkdirSync(origin);
  const git=(...args)=>{const r=spawnSync('git',['-c','user.name=Test','-c','user.email=test@example.org',...args],{cwd:origin,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
@@ -74,7 +82,7 @@ test('a whitespace change inside a line makes a PR diff different, and an unrela
  git('checkout','-q','main');commit('other.js','');
  git('checkout','-qb','updated','checked');git('merge','-q','--no-edit','main');const updated=git('rev-parse','HEAD');
  git('remote','add','origin',origin);
- const compare=head=>{const r=spawnSync('bash',[script.split(path.sep).join('/'),checked,head,'main'],{cwd:origin,encoding:'utf8'});assert.ifError(r.error);return [r.status,r.stdout.trim(),r.stderr];};
+ const compare=head=>{const r=spawnSync(bash,[script.split(path.sep).join('/'),checked,head,'main'],{cwd:origin,encoding:'utf8'});assert.ifError(r.error);return [r.status,r.stdout.trim(),r.stderr];};
  assert.deepEqual(compare(changed).slice(0,2),[1,'different']);
  assert.deepEqual(compare(updated).slice(0,2),[0,'same']);
 });
