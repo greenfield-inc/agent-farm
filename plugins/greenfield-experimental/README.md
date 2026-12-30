@@ -35,12 +35,16 @@ All three leads start the same agents, each through a launch link:
 
 ## Brief check
 
-Each lead checks a brief before sending it to an agent. You can run the same check with Node:
+Each lead checks a brief before sending it to an agent. You can run the same check from this folder:
 
 ```sh
 node skills/ready/scripts/check-goal-loop-brief.mjs brief.md /path/to/project --max-words 350
 ```
 
-It exits 0 when the brief has its four sections (`Verbatim request`, `Single crux`, `Verified references` and `Stop condition`), stays under the word limit outside the request, contains no fenced code, em dash or run of capitals, and names only files that exist. It exits 1 and lists the problems otherwise, and 2 when the brief can't be found.
+It exits 0 when the brief passes, 1 with a list of problems, and 2 when it can't read the brief or the options. A brief passes when:
+
+- it has the sections `Verbatim request`, `Single crux`, `Verified references` and `Stop condition`, and every line of the request starts with `>`
+- outside the request, it stays under the word limit and has no fenced code, em dash or run of capitals
+- every path in backticks under `Verified references` exists in the project
 
 Ask a lead how it works, or open [the guide](skills/guide/assets/guide.html), for worked examples.

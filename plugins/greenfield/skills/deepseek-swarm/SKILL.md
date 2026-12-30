@@ -57,7 +57,7 @@ node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --
 node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --out "$out"
 ```
 
-The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Raise them to at most `--max-boundless 8` and `--max-coral 2` when the provider limits allow. Reduce concurrency or wait if other work occupies slots.
+The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Raise them to at most `--max-boundless 8` and `--max-coral 2` when the provider limits allow; the Autonomous fleet keeps its own lower cap. Reduce concurrency or wait if other work occupies slots.
 
 The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `--agent-farm <path>` to select a local build. The flag takes precedence. Workers share one snapshot under `$out/_snapshot`. The runner removes this directory after all workers finish if it created the directory. Pass `--snapshot <dir>` to reuse and keep a resolved snapshot or `--no-snapshot` to let each launch resolve its own.
 

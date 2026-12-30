@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Principled Review
 
-Up to 35 hand-written files, one lead reads the whole diff in one holistic pass
+Up to 35 hand-written files with none of Step 3's high-risk changes, one lead reads the whole diff in one holistic pass
 with zero sub-agents, so a failure that crosses files is seen whole. The
 `reviewer` agents run that pass at high effort. Larger or high-risk diffs add 3
 to 5 targeted finders (Step 3). Check the requested behaviour first. Follow-ups
@@ -77,8 +77,8 @@ Read the diff, then choose principles by the review's size. The `review` skill s
 
 Principle 13 (security and PHI) runs at every size, and 12 joins at every size when a spec or cover sheet exists. List every skipped principle in one line with the reason; the `review` skill copies the Ran/Skipped line into its Principles section.
 
-Up to 35 hand-written files, apply the selected principles yourself with zero
-sub-agents.
+Up to 35 hand-written files with none of the changes below, apply the selected
+principles yourself with zero sub-agents.
 
 On an initial review of more than 35 hand-written files, or one with a schema
 migration, an auth or PHI change, or cross-service concurrency, start 3 to 5

@@ -1,68 +1,56 @@
 #!/usr/bin/env node
-// Mechanical Goal-Loop Brief Gate: enforces verbatim user intent, verified typed refs,
-// measurable stop condition + negative controls, zero code micromanagement, calm tone, and <= 350 words (or --max-words).
 import fs from 'node:fs';
 import path from 'node:path';
+import {parseArgs} from 'node:util';
 
-const args = process.argv.slice(2);
-const briefPath = args[0];
-const repoRoot = args[1] || process.cwd();
-const maxWordsFlag = args.indexOf('--max-words');
-const maxWords = maxWordsFlag >= 0 ? Number(args[maxWordsFlag + 1]) : 350;
+function check(raw,root,maxWords){
+  const errors=[];
+  const sections=raw.replace(/\r\n?|\u2028|\u2029/g,'\n').split(/(?=^##[ \t]+)/m);
+  function required(name,suffix=''){
+    const heading=new RegExp('^##[ \\t]+'+name+suffix+':?[ \\t]*(?:\\n|$)','i');
+    const matches=sections.filter(section=>heading.test(section));
+    const content=matches[0]?.split('\n').slice(1).join('\n').trim();
+    if(!content || matches.length!==1)errors.push('Expected one nonempty section "## '+name+'".');
+    return matches[0];
+  }
+  const request=required('Verbatim request');
+  required('Single crux');
+  const references=required('Verified references')??'';
+  required('Stop condition','(?: & negative controls)?');
 
-if (!briefPath || !fs.existsSync(briefPath)) {
-  console.error('Usage: node check-goal-loop-brief.mjs <brief.md> [repoRoot] [--max-words 350]');
-  process.exit(2);
+  const quote=request?.split('\n').slice(1).map(line=>line.trim()).filter(Boolean);
+  if(quote && (!quote.every(line=>line.startsWith('>')) || !quote.some(line=>line.slice(1).trim())))
+    errors.push('Use a nonempty blockquote for every line of the verbatim request.');
+  const body=sections.filter(section=>section!==request).join('\n');
+  const words=body.match(/\S+/g)?.length??0;
+  if(words>maxWords)errors.push(`Brief body is ${words} words (max ${maxWords}).`);
+  if(/```|^ *~~~/m.test(body))errors.push('Remove fenced code from the brief body.');
+  if(/\b[A-Z]{4,}(?:\s+[A-Z]{4,}){2}\b/.test(body))errors.push('Rephrase the ALL-CAPS sequence.');
+  if(body.includes('\u2014'))errors.push('Remove the em dash from the brief body.');
+
+  let verifiedPathsChecked=0;
+  for(const [,ref] of references.matchAll(/`([^`\r\n]+)`/g)){
+    const file=ref.replaceAll('\\','/').replace(/#.*$/,'').replace(/:\d+(?::\d+)?$/,'');
+    if(/^\w+:\/\//.test(file))continue;
+    verifiedPathsChecked++;
+    if(!file || path.win32.parse(file).root || file.split('/').includes('..') || !fs.existsSync(path.join(root,file))){
+      errors.push('Expected an existing repository path: '+ref);
+    }
+  }
+  return {ok:!errors.length,words,maxWords,verifiedPathsChecked,errors};
 }
 
-const raw = fs.readFileSync(briefPath, 'utf8');
-const errors = [];
-
-// 1. Required goal-loop headings
-const requiredSections = [
-  { name: 'Verbatim request', re: /^##\s+Verbatim request\b/im },
-  { name: 'Single crux', re: /^##\s+Single crux\b/im },
-  { name: 'Verified references', re: /^##\s+Verified references\b/im },
-  { name: 'Stop condition', re: /^##\s+Stop condition/im },
-];
-for (const sec of requiredSections) {
-  if (!sec.re.test(raw)) errors.push(`Missing required section: "## ${sec.name}"`);
+try{
+  const {positionals,values}=parseArgs({allowPositionals:true,options:{'max-words':{type:'string',default:'350'}}});
+  const [brief,root=process.cwd()]=positionals;
+  const maxWords=Number(values['max-words']);
+  if(!brief || positionals.length>2 || !Number.isSafeInteger(maxWords) || maxWords<1)
+    throw new Error('Usage: node check-goal-loop-brief.mjs <brief.md> [repoRoot] [--max-words 350]');
+  if(!fs.statSync(root).isDirectory())throw new Error('Expected a repository directory: '+root);
+  const report=check(fs.readFileSync(brief,'utf8').replace(/^\uFEFF/,''),root,maxWords);
+  console.log(JSON.stringify(report,null,2));
+  if(!report.ok)process.exitCode=1;
+}catch(error){
+  console.log(JSON.stringify({ok:false,errors:[error.message]}));
+  process.exitCode=2;
 }
-
-// 2. Word budget (excluding verbatim request blockquote so exact user text is never truncated)
-const withoutVerbatim = raw.replace(/^##\s+Verbatim request[\s\S]*?(?=^##\s+|(?![\s\S]))/im, '');
-const words = withoutVerbatim.trim().split(/\s+/).filter(Boolean).length;
-if (words > maxWords) {
-  errors.push(`Orchestrator brief body is ${words} words (max ${maxWords}). Strip implementation prescriptions and trust the worker.`);
-}
-
-// 3. Anti-micromanagement: no fenced code blocks (no pseudocode / implementation templates)
-if (/```/.test(withoutVerbatim)) {
-  errors.push('Found fenced code block (```) in brief body. Do not prescribe code or templates; describe the goal, refs, and stop condition only.');
-}
-
-// 4. Calm tone: no yelling ALL-CAPS runs (3+ consecutive ALL-CAPS words >= 4 chars each)
-if (/\b[A-Z]{4,}\s+[A-Z]{4,}\s+[A-Z]{4,}\b/.test(withoutVerbatim)) {
-  errors.push('Found ALL-CAPS yelling sequence. Keep delegation calm, dense, and objective.');
-}
-
-// 5. No em dashes
-if (raw.includes('\u2014')) {
-  errors.push('Found em dash (U+2014) in brief.');
-}
-
-// 6. Verify backticked repo-relative paths inside Verified references actually exist
-const refSection = /^##\s+Verified references([\s\S]*?)(?=^##\s+|(?![\s\S]))/im.exec(raw)?.[1] || '';
-const pathMatches = [...refSection.matchAll(/`((?:src|docs|content|cloudflare|plugins|tests|scripts)\/[^`\s:]+)(?::\d+(?::\d+)?)?`/g)].map((m) => m[1]);
-const missingPaths = [];
-for (const rel of pathMatches) {
-  const clean = rel.replace(/#.*$/, '');
-  if (!fs.existsSync(path.join(repoRoot, clean))) missingPaths.push(clean);
-}
-if (missingPaths.length) {
-  errors.push(`Unverified/missing paths in Verified references: ${missingPaths.join(', ')}`);
-}
-
-const report = { ok: errors.length === 0, words, maxWords, verifiedPathsChecked: pathMatches.length, errors };
-console.log(JSON.stringify(report, null, 2));
-if (!report.ok) process.exit(1);

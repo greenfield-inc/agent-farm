@@ -32,7 +32,7 @@ test('the plugin validates and its three leads build on their own models with th
 });
 
 const brief=[
- '## Verbatim request','Add a size limit to the lazy cache.',
+ '## Verbatim request','> Add a size limit to the lazy cache.',
  '## Single crux','Which entry leaves first.',
  '## Verified references','The lazy cache is in `src/cache.ts:4`.',
  '## Stop condition & negative controls','The eviction test passes, and fails without the limit.'

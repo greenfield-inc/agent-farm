@@ -79,7 +79,7 @@ principled-review as its `DIFF_RANGE` for every finder, and run the principles
 for that size, with principle 13 (security and PHI) on every review.
 Scale review lenses to diff size and risk.
 
-**Up to 35 hand-written files:** read the whole diff yourself in one high-effort
+**Up to 35 hand-written files, with none of the risks below:** read the whole diff yourself in one high-effort
 pass with zero sub-agents, `codebase-explorer` included. Follow changed code to
 its real callers, and audit each path that holds state, runs concurrently or
 calls something external for:
@@ -96,7 +96,7 @@ calls something external for:
   multi-second sleep.
 - **Diff hygiene:** unrelated edits to untouched lines.
 
-**Above 35 hand-written files, or for a schema migration, an auth or PHI change,
+**Above 35 hand-written files, or at any size for a schema migration, an auth or PHI change,
 or a cross-service concurrency sweep:** start 3 to 5 targeted parallel finders
 using claude-opus-5-6 with reasoning: low, never Sonnet. Give each one lens
 that fits the change, as `principled-review` describes, then verify every

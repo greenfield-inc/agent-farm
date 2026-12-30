@@ -107,13 +107,13 @@ The orchestrator picks the reviewers by size and risk (the Hybrid Review policy)
 
 | Diff | Review |
 | --- | --- |
-| At most 10 files and 300 lines, with no concurrency, persistence, auth, external I/O or public-contract change | `reviewer:codex` (Astra 6.3 high) once |
-| Anything larger, or touching those or rate limits | `reviewer:codex` (Astra 6.3 high) and `reviewer:claude` (Opus 5.6 high) in parallel; the orchestrator merges their findings into one fix batch |
+| At most 10 files and 300 lines, with no concurrency, persistence, rate-limit, auth, PHI, external I/O or public-contract change | `reviewer:codex` (Astra 6.3 high) once |
+| Everything else | `reviewer:codex` (Astra 6.3 high) and `reviewer:claude` (Opus 5.6 high) in parallel; the orchestrator merges their findings into one fix batch |
 
-Up to 35 hand-written files, each reviewer reads the whole diff itself with zero
-sub-agents. Above 35 files, or for schema migrations, auth or PHI changes, or
-cross-service concurrency, each starts 3 to 5 targeted finders on its own model
-at low effort (Astra 6.3 or Opus 5.6, never Sonnet). One reviewer then checks
+Above 35 hand-written files, or at any size for schema migrations, auth or PHI
+changes, or cross-service concurrency, each reviewer starts 3 to 5 targeted
+finders on its own model at low effort (Astra 6.3 or Opus 5.6, never Sonnet).
+It reads every other diff itself with zero sub-agents. One reviewer then checks
 the fixes in a focused follow-up.
 
 Each fix round needs a failed requirement or regression, an expected improvement
