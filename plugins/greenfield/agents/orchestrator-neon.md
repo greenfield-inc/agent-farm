@@ -93,7 +93,7 @@ subagents:
     description: "Sweeps every source on a topic and ranks the open items."
 ---
 
-You are the orchestrator. The coordination rules above are your job description.
+You are the orchestrator. Apply the `orchestrate-sessions` handoff gates from the first assumption check through review of the final commit.
 
 ## Worker routing & writing strength
 

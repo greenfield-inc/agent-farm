@@ -94,11 +94,13 @@ export function createSnapshot(agentFarm,directory){
   return snapshot;
 }
 
-// The secrets CLI needs its own home. Only Agent Farm gets a private skill registry.
+// Switch data directories after the secrets CLI has read its own state.
 const isolatedLaunch=`
-  const [home,file,...args]=process.argv.slice(1);
-  const env={...process.env,HOME:home,USERPROFILE:home};
-  const child=require('node:child_process').spawnSync(file,args,{env,windowsHide:true,stdio:'inherit'});
+  const [data,file,...args]=process.argv.slice(1);
+  process.env.XDG_DATA_HOME=data;
+  if(process.platform==='win32')process.env.LOCALAPPDATA=data;
+  if(args.includes('--snapshot'))process.env.HOME=process.env.USERPROFILE=data;
+  const child=require('node:child_process').spawnSync(file,args,{windowsHide:true,stdio:'inherit'});
   if(child.error)throw child.error;
   process.exitCode=child.status??1;
 `;
@@ -116,31 +118,29 @@ function launch(track,stdout,stderr,options){
 export async function launchAgent({agent,model,message,readOnly},stdout,stderr,
   {runner,agentFarm,targetDir,snapshot,idleTimeout,cwd}){
   const {project,secret}=classifyTrack({model});
-  const argv=runner?command(runner):[
-    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--'
+  const argv=runner?[process.execPath]:[
+    ...command(process.env.SWARM_SECRETS_CLI),'secrets','exec','--project',project,'--only',secret,'--',process.execPath
   ];
   const [file,...args]=argv;
   const env=childEnv();
   if(process.platform==='win32' && !runner)env.ELECTRON_RUN_AS_NODE='1';
-  // Even with --snapshot, Agent Farm locks the skill registry under the launcher's home.
-  const home=!runner && snapshot && fs.mkdtempSync(path.join(os.tmpdir(),'swarm-'));
+  const data=fs.mkdtempSync(path.join(os.tmpdir(),'swarm-'));
   try{
-    if(home){
-      const original=os.homedir();
-      env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME??=path.join(env.XDG_CONFIG_HOME||path.join(original,'.config'),'opencode');
-      args.push(process.execPath,'-e',isolatedLaunch,home);
-    }
-    if(!runner)args.push(...command(agentFarm));
+    args.push('-e',isolatedLaunch,data,...command(runner||agentFarm));
     args.push('run',agent,'--exec','--isolated-db');
     if(readOnly)args.push('--read-only-permissions');
     args.push('--idle-timeout',String(idleTimeout),'--no-workspace','--directory',targetDir,'--model',model,'--message='+message);
     if(snapshot)args.push('--snapshot',snapshot);
-    if(home)args.push('--config-root',path.join(os.homedir(),'.config/agent-farm'));
+    // Snapshot launches also use a private home for the skill registry lock.
+    if(!runner && snapshot){
+      env.AGENT_FARM_NATIVE_OPENCODE_CONFIG_HOME??=path.join(env.XDG_CONFIG_HOME||path.join(os.homedir(),'.config'),'opencode');
+      args.push('--config-root',path.join(os.homedir(),'.config/agent-farm'));
+    }
     return await new Promise((resolve,reject)=>{
       spawn(file,args,{cwd,env,windowsHide:true,stdio:['ignore',stdout,stderr]})
         .once('error',reject).once('close',resolve);
     });
-  }finally{if(home)fs.rmSync(home,{recursive:true,force:true,maxRetries:3});}
+  }finally{fs.rmSync(data,{recursive:true,force:true,maxRetries:3});}
 }
 
 export function workerText(stream,log){

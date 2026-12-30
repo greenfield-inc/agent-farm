@@ -92,7 +92,10 @@ The cover sheet is the only plan document; older plans are still accepted as inp
 The implementer is the model on its own with a few house habits. Before each action it reads the applicable skills, guides and templates in full. For example, it reads `tdd` before changing behavior or tests, `quick-verify` before UI work or verification, and `prepare-pr` before opening or updating a PR. Other skills wait until their triggers fire. It is the only writer on its branch. Under an orchestrator it keeps the named status file current and reports through the host's report command. Every PR, however small, opens with an Excalidraw image right under its summary, hosted on the repository's `pr-assets` release (creating that release needs your go-ahead once per repository), followed by a link to the PR's own artifact: one page per PR, reused on every push, holding the image, QA media, reports and any post-mortem. A private repository's body says the image may not show for everyone and points to that page. The page stays in a local folder, and the PR says so, unless you ask to keep or share it.
 
 The orchestrator owns acceptance. Each handoff carries the original request
-and a short matrix of observable outcomes, checks and evidence. The lead
+and a short matrix of observable outcomes, checks and evidence. The
+[handoff gates](skills/orchestrate-sessions/SKILL.md#handoff-gates) check
+each brief and require the implementer to show which tests caught three
+deliberate faults in a scratch copy. Both peers use the same `BOARD.md`. The lead
 reviewer checks it independently and probes external tools at runtime.
 Reviews report the model and effort for the lead and each specialist.
 Use `agent-farm run greenfield/reviewer:claude --model claude-opus-5-6 --reasoning high`

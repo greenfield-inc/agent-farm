@@ -5,21 +5,17 @@ description: Coordinate authorized work through host-managed workspaces and plan
 
 # Orchestrate sessions
 
-You coordinate. Planners own investigation, options and cover sheets. Implementers own implementation, tests and fixes. Reviewers own findings. Your job is to triage, relay decisions, give each feature one workspace and launch each worker as a fresh agent in it, keep the workstream map current and clean up what is no longer needed. Hand each worker the canonical source document and its revision so it reads the original.
+Triage work, relay decisions, maintain the workstream map and clean up. Planners investigate and propose options. Implementers build, test and fix. Reviewers own findings.
 
 ## Host policy and workflow
 
 Before any workspace or session action, read the host-injected coordination instructions and any `host_policy` document, and follow [references/host-policy.md](references/host-policy.md).
 
-- The host owns the mechanics: workspace creation, associations, launching, messaging, persistence, notifications, waits and archiving.
-- Greenfield owns role boundaries, phase routing, approved scope, validation and review policy.
-- Authorization comes only from the user. A local policy file sits below system, developer and user instructions in the normal hierarchy.
+Only the user authorizes work. Follow the host's tools and rules for workspace management, launches, communication, persistence, waits and cleanup. Read the relevant section of [references/no-host.md](references/no-host.md) only for missing mechanics. Report a failed host capability and keep workers visible within their ownership.
 
-Use the host's own tools for its mechanics. For each mechanic the host gives no instructions for (launching, asking the person, waiting, showing the status page, cleaning up), follow that section of [references/no-host.md](references/no-host.md), the one full fallback, and read it only then. When a host has a capability but it fails, report exactly which one instead of working around it, and keep every worker visible and within its ownership.
+**1 feature = 1 worktree = 1 branch = 1 workspace.** Reuse the branch's workspace for every role on this machine. Only the implementer changes the branch or HEAD. Review, audit and QA agents leave the checkout, index and stash alone. Use the host's own commands to create worktrees, report and archive. For cross-machine QA follow [cross-os-workspaces](../pr-test-automation/references/cross-os-workspaces.md).
 
-**1 feature = 1 worktree = 1 branch = 1 workspace; reviews, audits, fixes and QA for it run as fresh agents in that workspace.** A feature here means one branch and its PR. A new workspace creates a new worktree, which checks out the repo, installs dependencies and often builds, so it is expensive. Create one only when the work's branch has no workspace yet: new work, or an existing PR with none. Every role for that branch (planner, implementer, reviewer, follow-up reviewer, auditor, fix implementer, QA, simplify) runs inside its workspace as a new agent: fresh context, the same worktree and branch. Agents in one workspace share one checkout: only the implementer changes the branch or HEAD, one writer at a time; review, audit and QA agents never run `git checkout`, `reset` or `stash`. Never create a second workspace on this machine to review, audit, fix, QA or re-run work that already has one here; cross-machine QA follows [cross-os-workspaces](../pr-test-automation/references/cross-os-workspaces.md). Report and archive with the host's own commands, and never create a raw `git worktree` where the host owns worktrees. When the host's own orchestration guidance and this skill disagree on a mechanic, the host wins; on roles, bundles, review policy and validation levels, this skill wins. When the host has its own way of asking the person, its instructions decide how questions are asked and relayed.
-
-**When the host's injected instructions supply their own orchestration guide**, that guide runs the Session. This skill then adds only Greenfield's roles (Intake and routing, and the variants in Workspaces and launch), bundles and document destinations (Document destinations), review policy (Review policy, After a review and Post-mortems) and validation levels; where the two differ on anything else, the host's guide wins. On any other host, follow this skill in full, with no-host.md for the mechanics.
+**When the host's injected instructions supply their own orchestration guide**, that guide runs the Session. This skill then adds only Greenfield's roles, handoff gates, bundles, document destinations, review policy and validation levels. On any other host, follow this skill in full, with no-host.md for the mechanics.
 
 ## Intake and routing
 
@@ -63,6 +59,20 @@ Use the orchestrator agent's worker routing defaults when it declares them, pres
 - Launch the link's command through the host's supported custom command so the worker keeps its model, skills and permissions. If the host can't do that, report it; a raw model is no substitute.
 - Record the returned workspace and worker IDs, and check once after launch that the worker is attached to the intended workspace.
 - Keep one writer per branch: start the next writer after the previous one has stopped.
+
+## Handoff gates
+
+**Before turn one**, try to disprove your assumptions. Read the relevant config, layouts, routes, stores and cron jobs. Cite what decides the behavior. Have server and client use one source of truth. Add a route alias only on request.
+
+**Before implementation**, put the acceptance matrix in the feature's private `BOARD.md` in the Session folder. Record applicable failure cases and expected results. Roll back partial writes. On downstream failure, only the owner releases the claim and the quota refund goes to the original window. A losing instance clears its local state. Cap floods in the shared store, namespace its keys by environment and evict expired cache entries first.
+
+**For every outbound brief**, including fixes and follow-ups, use four headings. Prefix each line of the original request with `>` under `## Verbatim request`. State the core problem under `## Single crux`, cite evidence under `## Verified references` and give measurable checks and negative controls under `## Stop condition`. Reserve backticks in references for repo-relative paths such as `src/config.ts:12`.
+
+Run `node "<skill>/scripts/check-goal-loop-brief.mjs" "<brief>" "<repo>"` using this skill's absolute path. Read the JSON and send only on exit 0. Revise a rejected brief (1) or fix the invocation or input (2). The 350-word limit (`--max-words`) and style checks exclude the request.
+
+For repo-only workers, strip unrelated MCP servers at launch. Use `--strict-mcp` to exclude inherited servers where supported. Keep required host tools. Give implementer and reviewer the board's absolute path. Have both record `file:line` evidence and runnable repros there.
+
+**Before each review handoff**, require the implementer to run passing tests in a scratch copy, then make at least three temporary mutations one at a time. Examples include disabling a timeout or signal, relaxing a cap or TTL and bypassing rollback or an ownership check. Log each mutation and the test it breaks in `BOARD.md`. Restore between runs. If one survives, strengthen the test and rerun before handoff.
 
 ## Review policy
 
@@ -109,6 +119,7 @@ first. A speculative edge case or spare budget cannot open a round.
 Send the implementer's share in one message, resumed in its session or, once that session has stopped, as a new implementer agent in the same workspace: `review: fix F-… (findings: <path>)`. Put the person's share to them as one relay message ([references/relay.md](references/relay.md)), each finding with its file:line and, for a flagged one, the plan change it would need; record their answers as D-n. A finding they send back to be fixed goes to the implementer in the next message, and a re-plan goes to the planner. The person can say "fix them" to send the Should-Fixes on the card too.
 
 After each fix, check both controls and the updated matrix before review.
+Report ready only after the reviewer verifies the final commit with zero open blockers.
 If no row improves and no regression closes, stop the loop. Report the gap,
 keep any unreviewed commits visible and escalate an open blocker to the person.
 

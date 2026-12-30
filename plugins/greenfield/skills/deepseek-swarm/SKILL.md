@@ -63,6 +63,8 @@ The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `-
 
 Aim for 2 to 5 minutes per track. Set `--max-steps` for a soft budget of focused tool calls (default 24). Prefer `grep` and short line ranges. Reserve the last turns for the Markdown receipts and Exclusion Ledger. The idle timeout is 480 seconds. Both `--idle-timeout` and `--max-steps` take positive integers.
 
+Both modes give each worker and judge a temporary `XDG_DATA_HOME` and, on Windows, `LOCALAPPDATA`. The runner removes this private OpenCode data when the process exits.
+
 For offline checks, `--runner <executable-or-node-script>` skips snapshot creation, accepts Agent Farm arguments and writes plain Markdown to stdout.
 
 #### Review and retry
