@@ -1,5 +1,6 @@
 node_modules/
 dist/
+/tsconfig.tsbuildinfo
 tmp/
 *.tgz
 .DS_Store
