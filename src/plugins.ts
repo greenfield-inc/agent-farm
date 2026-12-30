@@ -28,7 +28,13 @@ function validRelative(relative:string){
  const parts=relative.split('/');
  if((!pluginSections.includes(parts[0]!)&&relative!=='plugin.yaml')||/[\\:\0]/.test(relative)||parts.some(part=>!part||part==='.'||part==='..'))throw new Error('Invalid plugin receipt path: '+JSON.stringify(relative));
 }
-export function assertSafeTarget(root:string,relative:string){let cursor=root;for(const part of relative.split(/[\\/]/)){cursor=path.join(cursor,part);try{if(fs.lstatSync(cursor).isSymbolicLink())throw new Error(`Symlink destination: ${cursor}`);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}}
+export function assertSafeTarget(root:string,relative:string){
+ let cursor=root;
+ for(const part of relative.split(/[\\/]/)){
+  cursor=path.join(cursor,part);
+  if(fs.lstatSync(cursor,{throwIfNoEntry:false})?.isSymbolicLink())throw new Error(`Symlink destination: ${cursor}`);
+ }
+}
 
 export function validatePlugin(root:string,hostRoot?:string){
  root=fs.realpathSync(root);const info=manifest(root),checksums=inventory(root);if(!Object.keys(checksums).length)throw new Error('Empty plugin');if(info.checksums){const mismatch=[...new Set([...Object.keys(info.checksums),...Object.keys(checksums)])].sort().find(file=>info.checksums![file]!==checksums[file]);if(mismatch)throw new Error(`Plugin ${info.name} failed its integrity check: ${mismatch} ${!checksums[mismatch]?'missing':!info.checksums[mismatch]?'unexpected':'changed'}`);}
@@ -76,15 +82,22 @@ function abandoned(lock:string){
 function removeAbandoned(lock:string){
  const turn=lock+'.removing';
  try{fs.mkdirSync(turn);}catch{const held=fs.statSync(turn,{throwIfNoEntry:false});if(held&&Date.now()-held.mtimeMs>5000)try{fs.rmdirSync(turn);}catch{/* Another process removed it. */}return;}
- try{if(abandoned(lock))fs.rmSync(lock,{recursive:true,force:true});}finally{fs.rmdirSync(turn);}
+ try{
+  if(!abandoned(lock))return;
+  fs.rmSync(lock,{recursive:true,force:true});
+  return true;
+ }finally{fs.rmdirSync(turn);}
 }
 /** Everything that changes installed plugins runs in here, one process at a time, and starts from a finished state. */
 export function withInstallLock<T>(root:string,work:()=>T,wait=0):T{
  const folder=path.join(root,'.plugins'),lock=path.join(folder,'install.lock');fs.mkdirSync(folder,{recursive:true,mode:0o700});
- for(const deadline=Date.now()+wait;;sleep(25)){
+ for(const deadline=Date.now()+wait;;){
   try{fs.mkdirSync(lock);break;}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
-  if(abandoned(lock))removeAbandoned(lock);
-  else if(Date.now()>=deadline)throw new Error(`Another plugin install is active or left a stale lock: ${lock}`);
+  if(abandoned(lock)){
+   // A successful removal frees the lock immediately. Only contenders need to wait.
+   if(removeAbandoned(lock))continue;
+  }else if(Date.now()>=deadline)throw new Error(`Another plugin install is active or left a stale lock: ${lock}`);
+  sleep(25);
  }
  try{fs.writeFileSync(path.join(lock,'owner'),String(process.pid));finishChanges(root);return work();}finally{fs.rmSync(lock,{recursive:true,force:true});}
 }
