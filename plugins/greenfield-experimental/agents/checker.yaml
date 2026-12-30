@@ -1,0 +1,6 @@
+variants:
+  claude:
+    agent: checker-claude
+  codex:
+    agent: checker-codex
+default: codex

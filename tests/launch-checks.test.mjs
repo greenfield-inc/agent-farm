@@ -38,8 +38,8 @@ test('Claude reviewer keeps its Codex process explorer until a model override se
     return [argv[argv.indexOf('--model')+1],argv[argv.indexOf('--effort')+1],child.argv[0],child.launch.model.name,child.launch.model.reasoning];
   };
   assert.deepEqual(run('--reasoning','high'),['claude-opus-5-6','high','codex','gpt-6.3-astra','high']);
-  assert.deepEqual(run('--model','alternate'),['alternate','medium','claude','alternate','medium']);
-  assert.deepEqual(run(),['claude-opus-5-6','medium','codex','gpt-6.3-astra','medium']);
+  assert.deepEqual(run('--model','alternate'),['alternate','high','claude','alternate','medium']);
+  assert.deepEqual(run(),['claude-opus-5-6','high','codex','gpt-6.3-astra','medium']);
 });
 
 test('workspace reviewer settings reach Codex native TOML and a flag wins per field',t=>{

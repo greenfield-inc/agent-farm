@@ -60,6 +60,9 @@ independent; each plugin's version is in its `plugin.yaml`.
   skills are vendored unchanged from mattpocock/skills (see
   `plugins/greenfield/THIRD_PARTY_NOTICES.md`).
 
+- **greenfield-experimental**: authored in this repository. Edit it in place and
+  bump `plugins/greenfield-experimental/plugin.yaml`'s `version`.
+
 - **machine-security**: authored in this repository. Edit it in place and bump
   `plugins/machine-security/plugin.yaml`'s `version`. Run `shellcheck` on
   `skills/mac-security-check/scripts/check.sh` after changing it. The Windows

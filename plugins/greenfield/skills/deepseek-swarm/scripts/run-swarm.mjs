@@ -227,8 +227,8 @@ export async function runSwarm({tracks,out,maxBoundless=4,maxCoral=1,minSeconds=
     if(!retryFailed)throw new Error('--fallback-model requires --retry-failed');
     classifyTrack({model:fallbackModel});
   }
-  if(!out || maxBoundless>4 || maxCoral>1 || !Number.isFinite(minSeconds) || minSeconds<0)
-    throw new Error('Supply an output directory, up to 4 Boundless and 1 Coral slots and a nonnegative threshold');
+  if(!out || maxBoundless>8 || maxCoral>2 || !Number.isFinite(minSeconds) || minSeconds<0)
+    throw new Error('Supply an output directory, up to 8 Boundless and 2 Coral slots and a nonnegative threshold');
   for(const [flag,value] of [['--idle-timeout',idleTimeout],['--max-steps',maxSteps]]){
     if(!Number.isSafeInteger(value) || value<1)throw new Error(flag+' requires a positive integer');
   }

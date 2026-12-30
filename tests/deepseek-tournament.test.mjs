@@ -60,10 +60,11 @@ function fixture(t){
       const pair=fs.readdirSync(dir).filter(name=>/^C[1-4]$/.test(name));
       for(const candidate of pair){
         assert.equal(fs.readFileSync(candidate+'/tested','utf8'),candidate);
+        assert.match(fs.readFileSync(id+'-'+candidate+'.log','utf8'),new RegExp('tested '+candidate));
       }
       const winner=process.env.PICK || (id==='S1'?'C2':'C3');
       if(process.env.REPLACE && id==='F')fs.writeFileSync(process.env.REPLACE,'unverified');
-      console.log(JSON.stringify({winner,reason:pair.join(' vs '),verifiedChecks:['node verify.mjs'],status:process.env.VERDICT}));
+      console.log(JSON.stringify({winner,reason:pair.join(' vs '),verifiedChecks:['node verify.mjs'],status:process.env.VERDICT,prompt:process.argv.find(value=>value.startsWith('--message='))}));
     }
   `);
   function run(env={},...flags){
@@ -104,6 +105,19 @@ test('judges see freshly tested patches and the winning patch reproduces the fin
   assert.equal(fs.readFileSync(path.join(repo,'answer'),'utf8'),'C3');
 });
 
+test('with two passing candidates the judge is sent to the saved logs, not told to rerun the check',t=>{
+  const {run,read}=fixture(t);
+  const result=run();
+  assert.equal(result.status,0,result.stderr+result.stdout);
+  for(const [id,logs] of [['S1',['S1-C1.log','S1-C2.log']],['S2',['S2-C3.log','S2-C4.log']],['F',['F-C2.log','F-C3.log']]]){
+    const {prompt}=JSON.parse(read(id+'.txt'));
+    for(const log of logs)assert.ok(prompt.includes(log),id+' '+log);
+    assert.match(prompt,/git diff --cached/);
+    assert.match(prompt,/instead of rerunning/);
+    assert.doesNotMatch(prompt,/Run node verify\.mjs/);
+  }
+});
+
 test('candidate and replay clones enable long paths and omit generated files and dependencies',t=>{
   const {run,read}=fixture(t);
   const result=run({NEEDS_SETUP:'1'},'--setup-cmd','node setup.mjs');
@@ -125,12 +139,17 @@ test('a sole verified semifinalist wins by bye when both opponents fail',t=>{
   assert.equal(read('winning.patch'),read('C2.patch'));
 });
 
-test('one failing candidate in each semifinal is eliminated by the actual command',t=>{
-  const {run,read}=fixture(t);
+test('a semifinal with one passing candidate is a bye that never starts a judge',t=>{
+  const {run,read,out}=fixture(t);
   const result=run({FAIL:'C1,C4'});
   assert.equal(result.status,0,result.stderr+result.stdout);
   const {matches,winner}=JSON.parse(result.stdout);
   assert.deepEqual(matches.map(m=>m.checks.map(c=>c.exitCode)),[[7,0],[0,7],[0,0]]);
+  assert.deepEqual(matches.slice(0,2).map(m=>[m.bye,m.winner,m.reason,m.verifiedChecks]),[
+    [true,'C2','Only C2 passed verification',['node verify.mjs']],
+    [true,'C3','Only C3 passed verification',['node verify.mjs']]]);
+  for(const id of ['S1','S2'])assert.equal(fs.existsSync(path.join(out,id+'.txt')),false,id);
+  assert.ok(fs.existsSync(path.join(out,'F.txt')));
   assert.match(read('S2-C4.log'),/tested C4/);
   assert.equal(winner,'C3');
 });
@@ -139,7 +158,6 @@ for(const [scenario,env,count] of [
   ['all candidates fail',{FAIL:'all'},2],
   ['the finalists both fail rechecking',{FAIL:'F'},3],
   ['a judge reports a failed check alongside a pick',{VERDICT:'failed'},2],
-  ['both judges pick failing candidates',{FAIL:'C2,C3'},2],
   ['both judges pick outside their pairs',{PICK:'C9'},2]
 ])test('no winning patch when '+scenario,t=>{
   const {run,out,read}=fixture(t);

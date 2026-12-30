@@ -77,3 +77,12 @@ A worker that needs a decision, an approval or a fact only the person has asks i
 - `questions`: one round of 1 to 4, most consequential first. Each option is short, the recommended one first and marked `(recommended)`; reasons go in `why`.
 - `files`: absolute paths or links, with `#anchor` when useful, that the person should see while answering.
 - `summary`: an optional reference to a document that explains the question in full. Use the format the host's instructions accept. Leave it out when `why` and `files` say enough.
+
+## Production failure-mode, test determinism and diff hygiene
+
+Apply these four invariants whenever writing or reviewing code:
+
+1. **Atomic or compound-fault-safe writes, bounded timeouts and env isolation.** Any multi-step external write, distributed claim or server-side script must either execute atomically or carry explicit rollback/compensation that survives a second fault during cleanup. Configure explicit request timeouts/deadlines on external I/O clients, define fail-open vs fail-closed behavior explicitly, and namespace persisted keys by environment so preview or test deployments never collide with production state.
+2. **Surface delivery failures and cap abuse/amplification.** Wrappers around external SDKs or upstream calls must propagate real delivery failures (never swallow rejections silently) so callers can release claims or refund quotas cleanly. Quota and rate-limit checks must neither pollute one counter when another check rejects nor allow duplicate/replay traffic to trigger unbounded external-store writes.
+3. **Clean-checkout test determinism.** Automated tests must pass on a clean CI checkout with no optional local binaries (use fakes/mocks by default or skip cleanly when a binary is absent) and no multi-second real `setTimeout` sleeps (use fake timers or short configurable test intervals).
+4. **Zero-noise diff hygiene.** Keep diffs tight and scoped to the task. Never reformat or rewrite untouched lines or punctuation in unrelated files or existing docs.

@@ -82,6 +82,11 @@ workspace per feature, and keeps a status page that says what is next.
 `orchestra/overseer` builds, tests, and reviews a task into a pull request with
 little hand-holding.
 
+**Experimental** - `greenfield-experimental/lead` agrees the simplest version with
+you, has one agent build it and another check it, and brings back a pull request.
+`lead-v3` and `lead-neon` are two more versions to compare. See
+[plugins/greenfield-experimental/README.md](plugins/greenfield-experimental/README.md).
+
 **Business** - `greenfield/business` writes proposals, plans and memos, from
 research and discussion to a reviewed final draft.
 
@@ -245,11 +250,11 @@ plugins, workspaces and trust, launch arguments, telemetry, and providers.
 - [Development](docs/development.md): build, test, and contribute
 - [Runbook](RUNBOOK.md): releases and bundled-plugin updates
 - [Example configurations](examples/)
-- Plugin guides: [greenfield](plugins/greenfield/README.md), [orchestra](plugins/orchestra/README.md), [machine-security](plugins/machine-security/README.md)
+- Plugin guides: [greenfield](plugins/greenfield/README.md), [greenfield-experimental](plugins/greenfield-experimental/README.md), [orchestra](plugins/orchestra/README.md), [machine-security](plugins/machine-security/README.md)
 
 The bundled plugins are not all edited here. `plugins/orchestra/` is generated
-from upstream by a script, so hand edits to it are overwritten. `plugins/greenfield/`
-and `plugins/machine-security/` are written here. See [RUNBOOK.md](RUNBOOK.md#update-bundled-plugins).
+from upstream by a script, so hand edits to it are overwritten. `plugins/greenfield/`,
+`plugins/greenfield-experimental/` and `plugins/machine-security/` are written here. See [RUNBOOK.md](RUNBOOK.md#update-bundled-plugins).
 
 ## License
 
