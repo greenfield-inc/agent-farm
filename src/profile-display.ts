@@ -3,7 +3,7 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {parseDocument} from 'yaml';
 import {namespaces,qualifiedName,type Namespace} from './config.js';
-import {resolveProfile,profileDisplay,orderedVariants,type Resolution} from './compiler.js';
+import {profileCatalog,resolveProfile,profileDisplay,orderedVariants,type Resolution} from './compiler.js';
 import {readPhoto} from './svg.js';
 import type {Agent} from './runtime.js';
 
@@ -25,22 +25,29 @@ function readOverride(root:string,plugin:string,name:string):Override{
  return value as Override;
 }
 
+// All rows in a listing share one view of the plugin files and their launch targets.
+function listing(root:string){
+ return {root,...profileCatalog(root),cache:new Map<string,Resolution|Error>()};
+}
+type Listing=ReturnType<typeof listing>;
+
 /** The subagent tree under one resolved entry: native and process children from its bundle, launch links resolved
  *  on demand. A link back to an agent already on the path is marked `cycle` and not expanded. */
-function tree(root:string,resolution:Resolution,route:string,trail:string[],cache:Map<string,Resolution|Error>):TreeNode[]{
+function tree(view:Listing,resolution:Resolution,route:string,trail:string[]):TreeNode[]{
+ const {resolve,cache}=view;
  const node=resolution.nodes[route]!,result:TreeNode[]=[];
  for(const [alias,childRoute] of Object.entries(node.children)){
   const child=resolution.nodes[childRoute]!,ref=child.variant_set?.agent??child.qualified_name??child.name,variant=child.variant_set?.variant;
-  result.push({alias,agent:ref,mode:child.mode!,...(variant?{variant}:{}),...(child.description?{description:child.description}:{}),...(child.mode==='process'?{command:`agent-farm run ${ref}${variant?':'+variant:''} --agent-only`}:{}),children:tree(root,resolution,childRoute,[...trail,ref],cache)});
+  result.push({alias,agent:ref,mode:child.mode!,...(variant?{variant}:{}),...(child.description?{description:child.description}:{}),...(child.mode==='process'?{command:`agent-farm run ${ref}${variant?':'+variant:''} --agent-only`}:{}),children:tree(view,resolution,childRoute,[...trail,ref])});
  }
  for(const [alias,link] of Object.entries(node.links??{})){
   if(link.any){result.push({alias,mode:'launch',any:true,plugin:link.plugin,...(link.description?{description:link.description}:{}),command:`agent-farm run ${link.plugin}/<agent> --agent-only`,children:[]});continue;}
   const ref=link.agent!,target=ref+(link.variant?':'+link.variant:''),base={alias,agent:ref,mode:'launch' as const,...(link.variant?{variant:link.variant}:{}),...(link.variants?{variants:link.variants,default:link.default_variant}:{}),command:`agent-farm run ${target} --agent-only`};
   if(trail.includes(ref)){result.push({...base,...(link.description?{description:link.description}:{}),cycle:true,children:[]});continue;}
-  let resolved=cache.get(target);if(!resolved){try{resolved=resolveProfile(root,target,undefined,{agentOnly:true});}catch(error){resolved=error instanceof Error?error:new Error(String(error));}cache.set(target,resolved);}
+  let resolved=cache.get(target);if(!resolved){try{resolved=resolve(target,{agentOnly:true});}catch(error){resolved=error instanceof Error?error:new Error(String(error));}cache.set(target,resolved);}
   if(resolved instanceof Error){result.push({...base,...(link.description?{description:link.description}:{}),error:resolved.message,children:[]});continue;}
   const description=link.description??resolved.nodes.main!.description;
-  result.push({...base,...(description?{description}:{}),children:tree(root,resolved,'main',[...trail,ref],cache)});
+  result.push({...base,...(description?{description}:{}),children:tree(view,resolved,'main',[...trail,ref])});
  }
  return result;
 }
@@ -60,17 +67,18 @@ function display(root:string,context:Namespace,name:string,resolved:Resolution){
 }
 
 /** The `profiles list --json` entry for one profile. */
-function entry(root:string,context:Namespace,name:string,cache:Map<string,Resolution|Error>,withTree=true){
+function entry(view:Listing,context:Namespace,name:string,withTree=true){
+ const {root,resolve}=view;
  const ref=context.plugin?`${context.plugin}/${name}`:name,profileFile=path.join(context.root,'profiles',name+'.yaml');
  try{
-  const resolved=resolveProfile(root,name,undefined,{namespace:context}),main=resolved.nodes.main!,{title,description,photo}=display(root,context,name,resolved);
-  const variants=resolved.variants?Object.fromEntries(orderedVariants(resolved.variants,resolved.default_variant).map(v=>{const r=v===resolved.variant?resolved:resolveProfile(root,`${name}:${v}`,undefined,{namespace:context}),a=r.nodes.main!;return [v,{agent:a.qualified_name,harness:a.harness,model:modelOf(a)}];})):undefined;
+  const resolved=resolve(name,{namespace:context}),main=resolved.nodes.main!,{title,description,photo}=display(root,context,name,resolved);
+  const variants=resolved.variants?Object.fromEntries(orderedVariants(resolved.variants,resolved.default_variant).map(v=>{const r=v===resolved.variant?resolved:resolve(`${name}:${v}`,{namespace:context}),a=r.nodes.main!;return [v,{agent:a.qualified_name,harness:a.harness,model:modelOf(a)}];})):undefined;
   return {ref,name,plugin:context.plugin??null,version:context.version??null,title:title.value,description:description.value??null,photo:photo.value??null,...(photo.error?{photo_error:photo.error}:{}),
    sources:{title:title.source,description:description.source,photo:photo.source},
    // A local profile is edited in its file; an installed plugin's through a display override in the config root.
    editable:{via:context.local?'file':'override',file:profileFile},
    ...(variants?{variants,default:resolved.default_variant}:{variants:null,default:null,agent:main.qualified_name,harness:main.harness,model:modelOf(main)}),
-   command:`agent-farm run ${ref}`,...(withTree?{tree:tree(root,resolved,'main',[main.variant_set?.agent??main.qualified_name??main.name],cache)}:{})};
+   command:`agent-farm run ${ref}`,...(withTree?{tree:tree(view,resolved,'main',[main.variant_set?.agent??main.qualified_name??main.name])}:{})};
  }catch(error){return {ref,name,plugin:context.plugin??null,version:context.version??null,error:error instanceof Error?error.message:String(error)};}
 }
 const profileNames=(context:Namespace)=>{const directory=path.join(context.root,'profiles');return fs.existsSync(directory)?fs.readdirSync(directory).filter(file=>file.endsWith('.yaml')).sort().map(file=>file.slice(0,-5)):[];};
@@ -78,19 +86,20 @@ const profileNames=(context:Namespace)=>{const directory=path.join(context.root,
 /** `agent-farm profiles list --json`: every profile with its display fields (overrides merged in), variants and tree. */
 export function profilesJson(root:string){
  if(!fs.existsSync(root))return {schema:profilesSchema,profiles:[]};
- root=fs.realpathSync(root);const cache=new Map<string,Resolution|Error>();
- return {schema:profilesSchema,profiles:namespaces(root).flatMap(context=>profileNames(context).map(name=>entry(root,context,name,cache)))};
+ const view=listing(fs.realpathSync(root));
+ return {schema:profilesSchema,profiles:view.namespaces.flatMap(context=>profileNames(context).map(name=>entry(view,context,name)))};
 }
 /** One profile's `profiles list --json` entry, for a host that shows a single profile. */
 export function profileJson(root:string,ref:string,options:{tree?:boolean}={}){
- root=fs.realpathSync(root);const parsed=qualifiedName(ref),context=namespaces(root).find(c=>parsed.plugin?c.plugin===parsed.plugin:c.local);
+ const view=listing(fs.realpathSync(root)),parsed=qualifiedName(ref),context=view.namespaces.find(c=>parsed.plugin?c.plugin===parsed.plugin:c.local);
  if(!context||!profileNames(context).includes(parsed.name))throw new Error(`No profile ${ref}`);
- return entry(root,context,parsed.name,new Map(),options.tree!==false);
+ return entry(view,context,parsed.name,options.tree!==false);
 }
 /** Titles and whether a photo exists, for a listing that needs no trees. */
 export function profileTitles(root:string){
  const result=new Map<string,{title:string;photo:boolean}>();if(!fs.existsSync(root))return result;root=fs.realpathSync(root);
- for(const context of namespaces(root))for(const name of profileNames(context)){try{const r=resolveProfile(root,name,undefined,{namespace:context}),o=context.plugin&&!context.local?readOverride(root,context.plugin,name):{};result.set(context.plugin?`${context.plugin}/${name}`:name,{title:o.title??r.display?.title??name,photo:!!(o.photo??r.display?.photo)});}catch{/* Listed elsewhere with its error. */}}
+ const {namespaces:catalog,resolve}=profileCatalog(root);
+ for(const context of catalog)for(const name of profileNames(context)){try{const r=resolve(name,{namespace:context}),o=context.plugin&&!context.local?readOverride(root,context.plugin,name):{};result.set(context.plugin?`${context.plugin}/${name}`:name,{title:o.title??r.display?.title??name,photo:!!(o.photo??r.display?.photo)});}catch{/* Listed elsewhere with its error. */}}
  return result;
 }
 
