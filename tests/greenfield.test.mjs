@@ -57,7 +57,7 @@ test('the implementer is the former dcouple raw profile on Opus or Astra, with o
  for(const removed of ['agents/implementer.md','agents/implementer-claude.md','agents/reviewer.md','agents/frontend-verifier.md','instructions/implementer-identity.md','skills/work-packages','skills/build-package','skills/final-review'])assert.equal(fs.existsSync(path.join(root,removed)),false,removed);
 });
 
-test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low',()=>{
+test('both implementers gate skill reads on the action and both review instructions agree on Astra 6.3 low or Opus 5.6 low finders, never Sonnet',()=>{
  for(const ref of ['implementer:claude','implementer:codex']){
   const {instructions,skills}=resolveProfile(root,ref).nodes.main;
   assert.doesNotMatch(instructions,/Before requested work, read every/);
@@ -73,12 +73,15 @@ test('both implementers gate skill reads on the action and both review instructi
  for(const text of [reviewer,fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8')]){
   assert.match(text,/gpt-6\.3-astra with reasoning: low/);
  }
+ const principles=fs.readFileSync(path.join(root,'skills/principled-review/SKILL.md'),'utf8');
+ for(const text of [resolveProfile(root,'reviewer:claude').nodes.main.instructions,principles])assert.match(text,/claude-opus-5-6 with reasoning: low/);
+ assert.doesNotMatch(principles,/claude-sonnet-5-6/);
 });
 
-test('both review leads use medium effort and post one reconciled COMMENT review under an orchestrator',()=>{
+test('both review leads use high effort and post one reconciled COMMENT review under an orchestrator',()=>{
  const claude=resolveProfile(root,'reviewer').nodes.main,codex=resolveProfile(root,'reviewer:codex').nodes.main;
- assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','medium']);
- assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','medium']);assert.equal(codex.speed,undefined);
+ assert.deepEqual([claude.harness,claude.model,claude.reasoning_effort],['claude','claude-opus-5-6','high']);
+ assert.deepEqual([codex.harness,codex.model,codex.reasoning_effort],['codex','gpt-6.3-astra','high']);assert.equal(codex.speed,undefined);
  for(const agent of ['claude-pr-reviewer','codex-pr-reviewer']){
   const text=fs.readFileSync(path.join(root,'agents',agent+'.md'),'utf8');
   assert.match(text,/## Launched by an orchestrator/);assert.doesNotMatch(text,/dcouple/);
@@ -99,7 +102,7 @@ test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with rol
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
   if(node.harness!=='codex')continue;codexNodes++;
-  const effort=['advisor','planner-codex','business-codex','astra-researcher','socrates'].includes(node.name)?'high':
+  const effort=['advisor','planner-codex','business-codex','astra-researcher','socrates','codex-pr-reviewer'].includes(node.name)?'high':
    ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
   assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
  }
@@ -667,7 +670,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.10$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.11$/m);
  const rules=flatText('instructions/worker-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.

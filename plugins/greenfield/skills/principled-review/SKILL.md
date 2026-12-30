@@ -7,9 +7,11 @@ disable-model-invocation: true
 
 # Principled Review
 
-Start with one lead at the selected effort and zero sub-reviewers, including for
-review-only tasks. Check the requested behaviour first. Follow-ups stay with
-one lead and cover only the fix diff and the original findings.
+Up to 35 hand-written files, one lead reads the whole diff in one holistic pass
+with zero sub-agents, so a failure that crosses files is seen whole. The
+`reviewer` agents run that pass at high effort. Larger or high-risk diffs add 3
+to 5 targeted finders (Step 3). Check the requested behaviour first. Follow-ups
+stay with one lead and cover only the fix diff and the original findings.
 
 ## Step 1: Gather Context
 
@@ -75,15 +77,25 @@ Read the diff, then choose principles by the review's size. The `review` skill s
 
 Principle 13 (security and PHI) runs at every size, and 12 joins at every size when a spec or cover sheet exists. List every skipped principle in one line with the reason; the `review` skill copies the Ran/Skipped line into its Principles section.
 
-Apply the selected principles yourself. On an initial review, use at most two
-specialists total, only for a large diff or an unresolved authentication,
-security, data-loss or concurrency risk. Give each one a distinct question
-that could change a finding, the same range, relevant files and project context.
-Specialists work alone. When effort is unpinned, escalate to high effort only after recording a concrete
-uncertainty and how deeper reasoning could resolve it.
+Up to 35 hand-written files, apply the selected principles yourself with zero
+sub-agents.
 
-Specialist defaults for fields the launch and helper leave unspecified
-- Claude harness: each sub-agent uses claude-sonnet-5-6 with reasoning: medium
+On an initial review of more than 35 hand-written files, or one with a schema
+migration, an auth or PHI change, or cross-service concurrency, start 3 to 5
+targeted parallel finders. Pick only the lenses that fit the change:
+
+- Security and PHI (Principle 13)
+- Query and data cost (Principle 9)
+- Failure halfway and concurrency
+- Test integrity and determinism (Principles 14 and 15)
+- Spec completeness (Principle 12)
+
+Give each finder one lens, the same range, the relevant files and the project
+context. Finders work alone. Verify every Must-Fix they return yourself, and
+merge duplicates before reporting.
+
+Specialist defaults for fields the launch and helper leave unspecified, never Sonnet:
+- Claude harness: each sub-agent uses claude-opus-5-6 with reasoning: low
 - Codex harness: each sub-agent uses gpt-6.3-astra with reasoning: low
 
 ### Principle 1: Reuse Over Recreation

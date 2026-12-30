@@ -45,6 +45,24 @@ test('both queues fill their slots on retry, skip successful tracks and drain af
   assert.equal(fs.readFileSync(path.join(out,'workers/c4.md'),'utf8'),'Source: https://example.org/c4');
 });
 
+test('raised slot limits run eight Boundless and two Coral tracks at once',async t=>{
+  const dir=scratch(t),file=path.join(dir,'tracks.json'),active={b:0,c:0},peak={...active};
+  const tracks=[...Array.from({length:9},(_,i)=>track('b'+i)),...Array.from({length:3},(_,i)=>track('c'+i,'coral/flash'))];
+  fs.writeFileSync(file,JSON.stringify(tracks));
+  const preview=spawnSync(process.execPath,[path.join(scripts,'run-swarm.mjs'),'--tracks',file,'--out',path.join(dir,'unused'),
+    '--max-boundless','8','--max-coral','2','--dry-run'],{encoding:'utf8'});
+  assert.equal(preview.status,0,preview.stderr);
+  assert.deepEqual(JSON.parse(preview.stdout).waves.map(w=>w.map(({id})=>id)),
+    [['b0','b1','b2','b3','b4','b5','b6','b7','c0','c1'],['b8','c2']]);
+  await runSwarm({out:path.join(dir,'out'),tracks,minSeconds:0,maxBoundless:8,maxCoral:2,runner:async ({id})=>{
+    peak[id[0]]=Math.max(peak[id[0]],++active[id[0]]);
+    await setImmediate();
+    active[id[0]]--;
+    return {stdout:'Source: https://example.org/'+id};
+  }});
+  assert.deepEqual(peak,{b:8,c:2});
+});
+
 test('dry runs route by model, preview smaller pools and reject unsafe batches before launch',async t=>{
   const out=path.join(scratch(t),'unused'),a=track('a'),b=track('b','coral/flash');
   assert.deepEqual(classifyTrack(a),{provider:'boundless',project:'boundless',secret:'BOUNDLESS_API_KEY'});
@@ -52,7 +70,7 @@ test('dry runs route by model, preview smaller pools and reject unsafe batches b
   const options={out,tracks:[b,a,track('c')],dryRun:true,maxBoundless:1,runner:()=>assert.fail('unexpected launch')};
   const {waves}=await runSwarm(options);
   assert.deepEqual(waves.map(w=>w.map(t=>t.id)),[['a','b'],['c']]);
-  for(const limits of [{maxBoundless:5},{maxCoral:2},{maxBoundless:0},{maxCoral:0.5},
+  for(const limits of [{maxBoundless:9},{maxCoral:3},{maxBoundless:0},{maxCoral:0.5},
     {idleTimeout:0},{idleTimeout:1.5},{maxSteps:-1},{maxSteps:NaN},{snapshot:'old',noSnapshot:true}])
     await assert.rejects(runSwarm({...options,...limits}));
   for(const id of ['../out','..\\a','a/b','C:foo','nul','a.md','a\n','a & echo'])

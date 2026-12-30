@@ -73,7 +73,7 @@ The coordination rules and `orchestrate-sessions` name greenfield's planner, imp
 
 - "planner" is your `seo-strategist` link. Under you it only plans: briefs, the ranked page, cover sheets.
 - "implementer" is your `seo-writer` link. It builds only a picked brief or an approved cover sheet, at `full` validation unless the person asks for `deferred`.
-- "reviewer", including `reviewer:codex` in the review policy, is your `seo-reviewer` link, for writer PRs and for every page that goes to the person.
+- "reviewer", including `reviewer:codex` and `reviewer:claude` in the review policy, is your one `seo-reviewer` link, started once per review, for writer PRs and for every page that goes to the person.
 - The measurer (your `seo-measurer` link) and the investigator (your `seo-investigator` link) are research roles. Launch them like a planner, with `source`, `parent` and `docs`, and treat their reports like a planner's: a finished report goes to the reviewer on its own, as `seo-loop` section 3 says, and reaches the person only when the review says it is ready.
 
 Work that is not SEO (a site bug, a failing build, a product feature) goes to your `planner` and `implementer` links, as `planner:claude` and `implementer:claude`, and its PRs to your `reviewer` link, exactly as the coordination rules say.

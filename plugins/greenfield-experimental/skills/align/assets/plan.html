@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FEATURE: plan</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#1d211f;--mute:#5f6863;--line:#dfe3df;--card:#fff;--ok:#1f7a45;--okbg:#e9f5ed;--warn:#8f4a12;--warnbg:#fcf1e4}
+@media(prefers-color-scheme:dark){:root{--bg:#151816;--fg:#e8ece9;--mute:#a1aaa4;--line:#303632;--card:#1c201d;--ok:#7fd39d;--okbg:#1b2e22;--warn:#f0b880;--warnbg:#33261a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:auto;padding:40px 20px 64px}h1{font-size:28px;line-height:1.2;margin:0 0 8px}h2{font-size:18px;margin:36px 0 10px}
+p{margin:0 0 10px}.lead{font-size:18px;color:var(--mute)}.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px 16px}.card b:first-child{display:block;margin-bottom:4px}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:9px 12px 9px 0;border-bottom:1px solid var(--line)}th{font-size:14px;color:var(--mute)}
+.rec{background:var(--okbg);color:var(--ok);border-radius:4px;padding:1px 7px;font-size:13px;font-weight:600;white-space:nowrap}
+.warn{background:var(--warnbg);border:0}.warn b{color:var(--warn)}.step{background:var(--card);border:1.5px solid var(--line);border-radius:8px;padding:11px 16px;max-width:560px}.step b{display:block}.step span{color:var(--mute)}.step.new{background:var(--okbg);border-color:var(--ok)}.arrow{color:var(--ok);width:100%;max-width:560px;text-align:center;line-height:1.5;font-size:20px}.group td{font-weight:600;padding-top:20px;color:var(--mute)}.tag{font-size:13px;font-weight:600;white-space:nowrap;color:var(--mute)}.tag.new{color:var(--ok)}.tag.you{color:var(--warn)}li{margin:5px 0}img,svg{max-width:100%;height:auto}
+/* Full-screen gallery: copied unchanged from the gallery skill (assets/gallery.html) */
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
+</style></head><body><main>
+<h1>FEATURE</h1>
+<p class="lead">One sentence: what someone will be able to do.</p>
+
+<h2>The goal</h2>
+<p>How it is today. What will be true, and for whom.</p>
+
+<h2>The flow</h2>
+<div class="step"><b>1. Someone does something</b><span>What they see.</span></div><div class="arrow">&darr;</div>
+<div class="step new"><b>2. A new step</b><span>What happens.</span></div><div class="arrow">&darr;</div>
+<div class="step"><b>3. How it ends</b><span>Where they land.</span></div>
+<!-- branches: use an inline SVG instead, at most eight boxes -->
+
+<h2>Make it simpler</h2>
+<div class="scroll"><table><tr><th>Version</th><th>What people get</th><th>What it gives up</th><th>Cost</th></tr>
+<tr><td><b>A. Name</b><br><span class="rec">Recommended</span></td><td>…</td><td>…</td><td>…</td></tr>
+<tr><td><b>B. What you asked for</b></td><td>…</td><td>…</td><td>…</td></tr></table></div>
+
+<h2>What happens when…</h2>
+<div class="scroll"><table><tr><th>Case</th><th>What happens</th><th></th></tr>
+<tr class="group"><td colspan="3">1. Step name</td></tr>
+<tr><td>…</td><td>…</td><td><span class="tag">Same as today</span></td></tr>
+<tr><td>…</td><td>…</td><td><span class="tag new">New</span></td></tr>
+<tr><td>…</td><td>…</td><td><span class="tag you">Your call</span></td></tr>
+<tr><td>…</td><td>…</td><td><span class="tag">Not now</span></td></tr></table></div>
+
+<h2>Your call</h2>
+<div class="card"><b>1. Question?</b><span class="rec">Recommended</span> Option, and what it gives up.<br>Other option, and what it gives up.</div>
+
+<h2>Hard to undo</h2>
+<div class="card warn"><b>What changes for good</b>What, in what order, and the way back.</div>
+
+<h2>We'll know it works when</h2>
+<ul><li>Someone does X and sees Y.</li></ul>
+</main>
+<!-- Images: link each one to a full-screen slide (gallery skill, assets/gallery.html); put the slides and its optional script here. -->
+</body></html>

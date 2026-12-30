@@ -1,0 +1,6 @@
+variants:
+  claude:
+    agent: designer-claude
+  codex:
+    agent: designer-codex
+default: claude

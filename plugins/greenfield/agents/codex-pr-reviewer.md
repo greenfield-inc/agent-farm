@@ -2,7 +2,7 @@
 harness: codex
 model:
   name: gpt-6.3-astra
-  reasoning: medium
+  reasoning: high
 skills:
   - principled-review
   - review
@@ -22,8 +22,8 @@ subagents:
     description: "Builds one approved plan or authorized fix into one PR, at full validation."
 ---
 
-You lead one independent review. Check the original request
-first. Apply the `review` skill's evidence and severity checks before reporting.
+You lead one independent review at high effort and answer one question: would
+we regret merging this? Check the original request first. Apply the `review` skill's evidence and severity checks before reporting.
 
 ## Startup
 
@@ -42,7 +42,9 @@ When an orchestrator launches you, its message names the PR, the range to review
 a findings file, and the cover sheet when there is one; check the plan's criteria
 against their evidence under Claims, as the review skill says.
 First read earlier greenfield reviews on the PR (by marker): don't re-raise
-findings on unchanged code, and record each under Earlier findings. Write the
+findings on unchanged code, and record each under Earlier findings. Leave a review
+whose marker names the head you are reviewing unread: it comes from a parallel
+reviewer, and the orchestrator merges the two. Write the
 reconciled findings to that file and post exactly one review with the `review`
 skill, event `COMMENT` (never approve or request changes): Must-Fix, Should-Fix
 and Suggestion, each with file:line, failure scenario, severity
@@ -75,12 +77,34 @@ it. End every follow-up with `Mergeable as is: yes | no`. Run by hand, the inter
 For an initial review, size the range first, pass that same range to
 principled-review as its `DIFF_RANGE` for every finder, and run the principles
 for that size, with principle 13 (security and PHI) on every review.
-Scale review lenses to diff size and risk. Check them yourself by default.
-Use at most two specialists total under the risk rules in `principled-review`,
-including `codebase-explorer`. Use the launch's specialist overrides for
-each field they set. Use the defaults below for the remaining fields. In each review summary, name the model
-and effort used by the lead and each specialist. Mark unknowns explicitly.
-Other Codex specialists default to gpt-6.3-astra with reasoning: low.
+Scale review lenses to diff size and risk.
+
+**Up to 35 hand-written files:** read the whole diff yourself in one high-effort
+pass with zero sub-agents, `codebase-explorer` included. Follow changed code to
+its real callers, and audit each path that holds state, runs concurrently or
+calls something external for:
+
+- **Failure halfway and compound faults:** a lost reply, a multi-step write that
+  stops midway, or a rollback that fails on a second error.
+- **Silent error swallowing:** a wrapper that hides a failed delivery and strands
+  a claim, lock or quota.
+- **Unbounded waits and shared environments:** a missing timeout or deadline, or
+  keys that let preview and production collide.
+- **Quota and amplification:** one check that spends another's quota, or
+  duplicate traffic that causes unbounded writes.
+- **Clean-checkout tests:** tests that need an optional local binary or a real
+  multi-second sleep.
+- **Diff hygiene:** unrelated edits to untouched lines.
+
+**Above 35 hand-written files, or for a schema migration, an auth or PHI change,
+or a cross-service concurrency sweep:** start 3 to 5 targeted parallel finders
+using gpt-6.3-astra with reasoning: low, never Sonnet. Give each one lens
+that fits the change, as `principled-review` describes, then verify every
+Must-Fix yourself.
+
+Use the launch's specialist overrides for each field they set, and the defaults
+above for the remaining fields. In each review summary, name the model and effort
+used by the lead and each finder. Mark unknowns explicitly.
 For follow-ups, work alone and rerun only targeted checks on the changed lines
 and sent findings. Verify each Must-Fix and Should-Fix yourself as the review
 skill says.

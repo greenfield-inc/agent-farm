@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FEATURE: understand it</title>
+<style>
+:root{--bg:#fbfbf9;--fg:#1d211f;--mute:#5f6863;--line:#dfe3df;--card:#fff;--ok:#1f7a45;--okbg:#e9f5ed;--warn:#8f4a12;--warnbg:#fcf1e4}
+@media(prefers-color-scheme:dark){:root{--bg:#151816;--fg:#e8ece9;--mute:#a1aaa4;--line:#303632;--card:#1c201d;--ok:#7fd39d;--okbg:#1b2e22;--warn:#f0b880;--warnbg:#33261a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,sans-serif}main{max-width:800px;margin:auto;padding:36px 20px 72px}
+h1{font-size:28px;line-height:1.2;margin:0 0 6px}h2{font-size:19px;margin:34px 0 8px}h3{font-size:16px;margin:16px 0 2px}p{margin:0 0 10px}.lead{font-size:18px;color:var(--mute)}
+.tab{position:absolute;opacity:0}.tabs{display:flex;gap:6px;position:sticky;top:0;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);z-index:1}
+.tabs label{padding:7px 16px;border-radius:7px;cursor:pointer;color:var(--mute);font-weight:600}
+#t1:checked~.tabs [for=t1],#t2:checked~.tabs [for=t2]{background:var(--okbg);color:var(--ok)}#t1:focus-visible~.tabs [for=t1],#t2:focus-visible~.tabs [for=t2]{outline:2px solid var(--ok)}
+.panel{display:none}#t1:checked~.ideas,#t2:checked~.questions{display:block}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}th,td{text-align:left;vertical-align:top;padding:9px 14px 9px 0;border-bottom:1px solid var(--line)}th{font-size:14px;color:var(--mute)}
+.same,.diff{border-radius:4px;padding:1px 7px;font-size:13px;font-weight:600;white-space:nowrap}.same{background:var(--okbg);color:var(--ok)}.diff{background:var(--warnbg);color:var(--warn)}
+.warn{background:var(--warnbg);border-radius:8px;padding:12px 16px}svg,img{max-width:100%;height:auto}
+details:first-of-type{margin-top:18px}.questions>p{margin-top:18px}details{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:10px 0}summary{cursor:pointer;padding:14px 16px;font-weight:600}details div{padding:0 16px 14px}
+/* Full-screen gallery: copied unchanged from the gallery skill (assets/gallery.html) */
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
+</style></head><body><main>
+<h1>FEATURE</h1><p class="lead">What's true now that wasn't before.</p>
+<input class="tab" type="radio" name="t" id="t1" checked><input class="tab" type="radio" name="t" id="t2">
+<nav class="tabs"><label for="t1">Ideas</label><label for="t2">Questions</label></nav>
+
+<section class="panel ideas">
+<h2>Agreed and built</h2>
+<div class="scroll"><table><tr><th>We agreed</th><th>What it does</th><th></th></tr>
+<tr><td>…</td><td>…</td><td><span class="same">Same</span></td></tr><tr><td>…</td><td>…</td><td><span class="diff">Different</span></td></tr></table></div>
+<h2>How it works now</h2>
+<!-- inline SVG: at most eight boxes, new parts marked -->
+<h2>The big ideas</h2>
+<h3>1. Name it</h3><p>What it is, and why it matters.</p>
+<h2>Data changes</h2>
+<div class="scroll"><table><tr><th>New or changed</th><th>Why it's needed</th><th>Existing records</th></tr><tr><td>…</td><td>…</td><td>…</td></tr></table></div>
+<h2>What could go wrong</h2>
+<p class="warn">The likeliest problem, how you'd notice, and how to undo it.</p>
+</section>
+
+<section class="panel questions">
+<p>Answer these in one go, in your own words. Talking is fine. Open an answer whenever you want it, and say so if something isn't what you expected.</p>
+<details><summary>1. Question?</summary><div><p>Short answer, and why it matters.</p></div></details>
+</section>
+</main>
+<!-- Images: link each one to a full-screen slide (gallery skill, assets/gallery.html); put the slides and its optional script here. -->
+</body></html>

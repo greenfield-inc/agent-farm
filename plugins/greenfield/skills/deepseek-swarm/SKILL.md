@@ -57,7 +57,7 @@ node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --
 node "$skill/scripts/run-swarm.mjs" --tracks tracks.json --directory "$clone" --out "$out"
 ```
 
-The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Reduce concurrency or wait if other work occupies slots.
+The runner starts `agent-farm run greenfield/prior-art-harvester --exec --isolated-db --read-only-permissions` with the selected provider's key. Keep one batch active. Each completion frees a slot immediately. The defaults are `--max-boundless 4 --max-coral 1`. Raise them to at most `--max-boundless 8` and `--max-coral 2` when the provider limits allow. Reduce concurrency or wait if other work occupies slots.
 
 The runner looks for `agent-farm` on PATH. Set `SWARM_AGENT_FARM_CLI` or pass `--agent-farm <path>` to select a local build. The flag takes precedence. Workers share one snapshot under `$out/_snapshot`. The runner removes this directory after all workers finish if it created the directory. Pass `--snapshot <dir>` to reuse and keep a resolved snapshot or `--no-snapshot` to let each launch resolve its own.
 
@@ -123,10 +123,10 @@ node "$skill/scripts/run-tournament.mjs" --directory "$repo" --out "$out" \
   --task "Reject duplicate invoice IDs" --verify-cmd "node /checks/invoices.mjs" --dry-run
 ```
 
-Four workers try a minimal fix, a structural fix, edge cases first and a failing test first. Two judges compare C1 with C2 and C3 with C4. The final judge compares the winners. Each match replays both patches in fresh clones and runs `--verify-cmd` in each. Only passing patches can advance.
+Four workers try a minimal fix, a structural fix, edge cases first and a failing test first. Two judges compare C1 with C2 and C3 with C4. The final judge compares the winners. Each match replays both patches in fresh clones and runs `--verify-cmd` in each. Only passing patches can advance. When one of the two passes, it wins by bye with no judge. When both pass, the judge compares their diffs and the saved verification logs without rerunning the command.
 
 Use `--setup-cmd <command>` to prepare dependencies in each clone before the worker starts or after a judge replays the patch. A failed setup disqualifies that copy. Setup and verification share the idle timeout.
 
-Read `tournament-manifest.json`, the candidate patches and check logs in `$out`. Review `winning.patch` before applying it. A sole verified semifinalist wins by bye. If neither semifinal produces a winner or the final comparison fails, the runner exits nonzero without a winning patch.
+Read `tournament-manifest.json`, the candidate patches and check logs in `$out`. Review `winning.patch` before applying it. A sole semifinal winner takes the final by bye. If neither semifinal produces a winner or the final comparison fails, the runner exits nonzero without a winning patch.
 
 Defaults are `--model boundless/deepseek/deepseek-v4.1-flash-1214` and `--idle-timeout 480` seconds without output per agent or verification command. Use `--agent-farm` or `--snapshot` as in Mode 1. For offline runs, `--runner <script>` receives Agent Farm arguments. Workers edit their clone. Judges write JSON with `winner` (candidate ID), `reason` and `verifiedChecks` (a list of strings) to stdout.

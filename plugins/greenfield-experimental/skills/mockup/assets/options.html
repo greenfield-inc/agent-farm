@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SCREEN: options</title>
+<style>
+:root{--bg:#f4f5f3;--fg:#1d211f;--mute:#5f6863;--line:#d8ddd8;--card:#fff;--ok:#1f7a45}
+@media(prefers-color-scheme:dark){:root{--bg:#151816;--fg:#e8ece9;--mute:#a1aaa4;--line:#303632;--card:#1c201d;--ok:#7fd39d}}
+*{box-sizing:border-box}body{margin:0;padding:32px 24px 64px;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif}
+h1{font-size:26px;margin:0 0 6px}h2{font-size:18px;margin:0}p{margin:4px 0 12px;max-width:70ch}.mute{color:var(--mute)}
+.o{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:18px;margin:20px 0}.rec{border:2px solid var(--ok)}.tag{color:var(--ok);font-weight:600;font-size:14px}
+figure{margin:0}img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:4px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px}
+/* Full-screen gallery: copied unchanged from the gallery skill (assets/gallery.html) */
+
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 14px; }
+  .gallery figure { margin: 0; }
+  a.thumb { display: block; cursor: zoom-in; border: 1px solid var(--line, #dcdfd6); border-radius: 8px; overflow: hidden; background: var(--panel, transparent); }
+  a.thumb img { display: block; width: 100%; height: auto; }
+  .gallery a.thumb img { aspect-ratio: 16 / 10; object-fit: cover; object-position: top; }
+  a.thumb:focus-visible { outline: 3px solid var(--accent, #2f7d4f); outline-offset: 2px; }
+  [id^="thumb-"] { scroll-margin-top: 30vh; }
+  .view { display: none; position: fixed; inset: 0; z-index: 9999; flex-direction: column; margin: 0; padding: 0; gap: 0; border: 0; max-width: none; background: #0a0c10; color: #eef0f4; font: 14px/1.4 -apple-system, system-ui, sans-serif; }
+  .view:target { display: flex; }
+  .view nav { position: static; display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; margin: 0; padding: 10px 14px; border: 0; background: none; }
+  .view nav span { flex: 1; min-width: 12em; text-align: center; }
+  .view nav a { color: #fff; text-decoration: none; border: 1px solid #4a5160; border-radius: 6px; padding: 6px 12px; white-space: nowrap; }
+  .view nav a:hover, .view nav a:focus-visible { background: rgba(255, 255, 255, .14); outline: 2px solid #fff; outline-offset: 1px; }
+  .view .stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 0 12px 12px; overflow: auto; cursor: zoom-in; }
+  .view .stage img { display: block; max-width: 100%; max-height: 100%; width: auto; height: auto; object-fit: contain; background: #fff; border-radius: 4px; }
+  .view .stage svg { display: block; width: 100%; height: 100%; background: var(--bg, #fff); border-radius: 4px; }
+  @media (max-width: 640px) { .view nav { padding: 8px; } .view nav span { order: -1; flex-basis: 100%; } }
+</style></head><body>
+<h1>SCREEN</h1><p class="mute">What we're deciding. Click any image to see it full screen, then use Previous and Next.</p>
+<section class="o"><h2>Today</h2><figure id="thumb-1"><a class="thumb" href="#view-1"><img src="shots/today.png" alt="The screen today"></a></figure></section>
+<!-- one per option; put the recommended one first and keep its number -->
+<section class="o rec"><h2>1. Name <span class="tag">Recommended</span></h2><p>The idea in a line. What it costs to build. What it gives up.</p><figure id="thumb-2"><a class="thumb" href="#view-2"><img src="shots/1.png" alt="Option 1"></a></figure></section>
+<!-- One slide per image, in page order (gallery skill). Add one for each option, and renumber. -->
+<section class="view" id="view-1" aria-label="Image 1 of 2"><nav><a href="#view-2">&larr; Previous</a><span>1 / 2 &middot; Today</span><a href="#view-2">Next &rarr;</a><a href="#thumb-1">Close</a></nav><a class="stage" href="shots/today.png" target="_blank" title="Open the image on its own"><img src="shots/today.png" alt="" loading="lazy"></a></section>
+<section class="view" id="view-2" aria-label="Image 2 of 2"><nav><a href="#view-1">&larr; Previous</a><span>2 / 2 &middot; 1. Name (recommended)</span><a href="#view-1">Next &rarr;</a><a href="#thumb-2">Close</a></nav><a class="stage" href="shots/1.png" target="_blank" title="Open the image on its own"><img src="shots/1.png" alt="" loading="lazy"></a></section>
+<script>
+  /* Optional: arrow keys and Esc. The links above already do everything. */
+  document.addEventListener('keydown', function (e) {
+    var v = document.querySelector('.view:target'); if (!v) return;
+    var i = { ArrowLeft: 0, ArrowRight: 1, Escape: 2 }[e.key]; if (i === undefined) return;
+    var a = v.querySelectorAll('nav a')[i]; if (!a) return;
+    e.preventDefault(); location.replace(a.getAttribute('href'));
+  });
+</script>
+</body></html>

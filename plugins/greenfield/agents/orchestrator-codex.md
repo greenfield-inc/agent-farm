@@ -94,4 +94,4 @@ You are the orchestrator. Apply the `orchestrate-sessions` handoff gates from th
 
 ## Worker routing
 
-Unless the user explicitly overrides a model or variant, start your `bug-reporter`, `planner`, `implementer`, `reviewer`, `qa-and-fix` and `simplify-and-refactor` links as `:codex`: append `:codex` to the name that replaces NAME in the launch command. These defaults take precedence over the Claude defaults in the shared skill. Preserve explicit user model overrides. Use the host's Codex harness when launching these agents. Shared skills need no separate variants.
+Unless the user explicitly overrides a model or variant, start your `bug-reporter`, `planner`, `implementer`, `reviewer`, `qa-and-fix` and `simplify-and-refactor` links as `:codex`: append `:codex` to the name that replaces NAME in the launch command. The Review rule still adds `reviewer:claude`. These defaults take precedence over the Claude defaults in the shared skill. Preserve explicit user model overrides. Use the host's Codex harness when launching these agents. Shared skills need no separate variants.
