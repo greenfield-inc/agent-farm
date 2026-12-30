@@ -109,11 +109,31 @@ test('build.py and the page keep markup in every string field of the data contra
  const PAYLOAD='"\'><img src=x onerror=alert(1)>',base=contract(),reached=[],refused=[];
  const variants=[...leaves(base).map(at=>[at.join('.'),setAt(structuredClone(base),at,PAYLOAD)]),
   ...Object.entries(PLACEHOLDERS).map(([name,value])=>[name,swapText(base,value,PAYLOAD)])];
- const build=files=>{const dir=tmp(t);for(const [f,v] of Object.entries(files))json(dir,f,v);const r=run('build.py',[dir,path.join(dir,'out.html')]);return {r,out:path.join(dir,'out.html')}};
- assert.equal(build(base).r.status,0,'the filled-in contract builds');
- for(const [field,files] of variants){
-  const {r,out}=build(files);
-  if(r.status!==0){assert.match(r.stderr,/Fix these fields/,`${field}: ${r.stderr}`);refused.push(field);continue}
+ const inputs=files=>{const dir=tmp(t);for(const [f,v] of Object.entries(files))json(dir,f,v);return [dir,path.join(dir,'out.html')];};
+ assert.equal(run('build.py',inputs(base)).status,0,'the filled-in contract builds');
+ // Run the same script with fresh globals and files per field. Only Python startup is shared.
+ const cases=variants.map(([,files])=>inputs(files));
+ const batch=spawnSync(python,['-c',`
+import contextlib, io, json, runpy, sys
+script = sys.argv[1]
+errors = []
+for args in json.load(sys.stdin.buffer):
+    sys.argv = [script, *args]
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            runpy.run_path(script, run_name="__main__")
+    except SystemExit as e:
+        errors.append(None if e.code in (0, None) else str(e))
+    else:
+        errors.append(None)
+print(json.dumps(errors))
+`,path.join(scripts,'build.py')],{input:JSON.stringify(cases),encoding:'utf8'});
+ assert.equal(batch.status,0,batch.stderr);
+ const errors=JSON.parse(batch.stdout);
+ assert.equal(errors.length,variants.length);
+ for(const [i,[field]] of variants.entries()){
+  const [,out]=cases[i];
+  if(errors[i]!==null){assert.match(errors[i],/Fix these fields/,`${field}: ${errors[i]}`);refused.push(field);continue}
   const page=fs.readFileSync(out,'utf8');
   assert.ok(!page.includes(PAYLOAD),`${field} appears unescaped in the page source`);
   const {html,text}=render(page);

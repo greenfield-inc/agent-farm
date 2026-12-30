@@ -5,26 +5,31 @@ import os from 'node:os';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawn,spawnSync} from 'node:child_process';
-import {build,resolveProfile} from '../dist/compiler.js';
+import {build,profileCatalog,resolveProfile} from '../dist/compiler.js';
 import {command,verify} from '../dist/runtime.js';
 import {validatePlugin} from '../dist/plugins.js';
 import {parse} from 'yaml';
 
 const root=fileURLToPath(new URL('../plugins/greenfield/',import.meta.url));
 
+// These checks read the same bundled plugin. Resolve it once per test file, on first use.
+let bundled;
 // Every runnable greenfield entry: profiles, standalone agents and their launch targets,
 // each with every variant. A link target is looked up as an agent, as Agent Farm does when it starts one.
 function entries(){
+ if(bundled)return bundled;
+ const {resolve}=profileCatalog(root);
  const result=[],seen=new Set(),queue=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>({name:file.replace(/\.yaml$/,''),kind:'profile'}));
  for(const name of ['audits','code-smell-fixes','codebase-audit','customer-insights-loop','research-swarm'])queue.push({name,kind:'agent'});
  while(queue.length){
   const {name,kind}=queue.shift(),key=kind+':'+name;if(seen.has(key))continue;seen.add(key);
-  const options=kind==='agent'?{agentOnly:true}:{},base=resolveProfile(root,name,undefined,options);
+  const options={agentOnly:kind==='agent'},base=resolve(name,options);
   for(const ref of base.variants?[name,...base.variants.map(variant=>name+':'+variant)]:[name]){
-   const resolved=ref===name?base:resolveProfile(root,ref,undefined,options);result.push({ref,kind,resolved});
+   const resolved=ref===name?base:resolve(ref,options);result.push({ref,kind,resolved});
    for(const link of Object.values(resolved.nodes.main.links??{}))if(link.agent)queue.push({name:link.agent.replace(/^greenfield\//,''),kind:'agent'});
   }
  }
+ bundled=result;
  return result;
 }
 
@@ -463,23 +468,31 @@ const unbundledMentions={
  'research-and-product-design -> ui-mockup':'the orchestrator runs several features through it; the feature agents it launches draw the UI rounds with ui-mockup',
 };
 
-test('every Greenfield skill and agent is reached from a profile, and every skill named in bundled text is bundled with it',()=>{
+const skillTexts=new Map();
+function skillText(skill){
+ if(skillTexts.has(skill))return skillTexts.get(skill);
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
+ const text=walk(path.join(root,'skills',skill)).map(file=>fs.readFileSync(file,'utf8')).join('\n');
+ skillTexts.set(skill,text);
+ return text;
+}
+
+test('every Greenfield skill and agent is reached from a profile, and every skill named in bundled text is bundled with it',()=>{
  const skills=fs.readdirSync(path.join(root,'skills')),agents=fs.readdirSync(path.join(root,'agents')).filter(file=>file.endsWith('.md')).map(file=>file.replace(/\.md$/,''));
  const pattern=name=>{const n=name.replace(/[.*+?^${}()|[\]\\-]/g,'\\$&');return new RegExp('`'+n+'`|(?<![\\w-])'+n+' skill|skill `?'+n+'(?![\\w-])|\\.\\./'+n+'/SKILL\\.md');};
- const skillText=Object.fromEntries(skills.map(skill=>[skill,walk(path.join(root,'skills',skill)).map(file=>fs.readFileSync(file,'utf8')).join('\n')]));
+ const patterns=skills.map(skill=>[skill,pattern(skill)]);
+ const mentions=text=>patterns.filter(([,re])=>re.test(text)).map(([skill])=>skill);
+ const bySkill=Object.fromEntries(skills.map(skill=>[skill,mentions(skillText(skill))]));
  const reachedSkills=new Set(),reachedAgents=new Set(),usedExceptions=new Set(),unresolved=new Set();
- for(const {ref:profile,resolved} of entries()){{
-   const nodes=resolved.nodes;
-   for(const node of Object.values(nodes)){
-    reachedAgents.add(node.name);node.skills.forEach(skill=>reachedSkills.add(skill));
-    const available=new Set([...node.skills,...Object.values(node.children).flatMap(child=>nodes[child].skills)]);
-    const sources=[[node.name,fs.readFileSync(node.source_file,'utf8')],...node.skills.map(skill=>[skill,skillText[skill]])];
-    for(const [source,text] of sources)for(const skill of skills){
-     if(skill===source||available.has(skill)||Object.hasOwn(node.children,skill)||!pattern(skill).test(text))continue;
-     const key=`${source} -> ${skill}`;
-     if(Object.hasOwn(unbundledMentions,key))usedExceptions.add(key);else unresolved.add(`${profile} (${node.name}): ${key}`);
-    }
+ for(const {ref:profile,resolved:{nodes}} of entries()){
+  for(const node of Object.values(nodes)){
+   reachedAgents.add(node.name);node.skills.forEach(skill=>reachedSkills.add(skill));
+   const available=new Set([...node.skills,...Object.values(node.children).flatMap(child=>nodes[child].skills)]);
+   const sources=[[node.name,mentions(fs.readFileSync(node.source_file,'utf8'))],...node.skills.map(skill=>[skill,bySkill[skill]])];
+   for(const [source,names] of sources)for(const skill of names){
+    if(skill===source||available.has(skill)||Object.hasOwn(node.children,skill))continue;
+    const key=`${source} -> ${skill}`;
+    if(Object.hasOwn(unbundledMentions,key))usedExceptions.add(key);else unresolved.add(`${profile} (${node.name}): ${key}`);
    }
   }
  }
@@ -517,8 +530,6 @@ const withoutStandingRules={
 };
 
 test('every agent whose own text or skills point to the standing rules loads them',()=>{
- const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
- const skillText=skill=>walk(path.join(root,'skills',skill)).map(file=>fs.readFileSync(file,'utf8')).join('\n');
  const missing=new Set();
  for(const {resolved} of entries()){
   for(const node of Object.values(resolved.nodes)){
@@ -533,8 +544,6 @@ test('every agent whose own text or skills point to the standing rules loads the
 const withoutWorkerRules=new Set(['orchestrator','orchestrator-codex','orchestrator-neon','seo',...Object.keys(withoutStandingRules)]);
 
 test('every agent whose own text or skills point to the worker rules loads them, except orchestrators and ui-polish',()=>{
- const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
- const skillText=skill=>walk(path.join(root,'skills',skill)).map(file=>fs.readFileSync(file,'utf8')).join('\n');
  const missing=new Set();
  for(const {resolved} of entries())for(const node of Object.values(resolved.nodes)){
   const text=[fs.readFileSync(node.source_file,'utf8'),...node.skills.map(skillText)].join('\n');

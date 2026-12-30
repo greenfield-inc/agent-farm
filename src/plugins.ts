@@ -3,8 +3,8 @@ import path from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {parseDocument,stringify} from 'yaml';
 import {writeWhole} from './state.js';
-import {configurationName,pluginIdentity} from './config.js';
-import {resolveProfile,variantSetFile} from './compiler.js';
+import {configurationName,configurationNamePattern,pluginIdentity} from './config.js';
+import {profileCatalog} from './compiler.js';
 import {files,hash} from './runtime.js';
 import {readPhoto} from './svg.js';
 import type {Power} from './profile-powers.js';
@@ -28,21 +28,52 @@ function validRelative(relative:string){
  const parts=relative.split('/');
  if((!pluginSections.includes(parts[0]!)&&relative!=='plugin.yaml')||/[\\:\0]/.test(relative)||parts.some(part=>!part||part==='.'||part==='..'))throw new Error('Invalid plugin receipt path: '+JSON.stringify(relative));
 }
-export function assertSafeTarget(root:string,relative:string){let cursor=root;for(const part of relative.split(/[\\/]/)){cursor=path.join(cursor,part);try{if(fs.lstatSync(cursor).isSymbolicLink())throw new Error(`Symlink destination: ${cursor}`);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}}
+export function assertSafeTarget(root:string,relative:string){
+ let cursor=root;
+ for(const part of relative.split(/[\\/]/)){
+  cursor=path.join(cursor,part);
+  if(fs.lstatSync(cursor,{throwIfNoEntry:false})?.isSymbolicLink())throw new Error(`Symlink destination: ${cursor}`);
+ }
+}
 
 export function validatePlugin(root:string,hostRoot?:string){
  root=fs.realpathSync(root);const info=manifest(root),checksums=inventory(root);if(!Object.keys(checksums).length)throw new Error('Empty plugin');if(info.checksums){const mismatch=[...new Set([...Object.keys(info.checksums),...Object.keys(checksums)])].sort().find(file=>info.checksums![file]!==checksums[file]);if(mismatch)throw new Error(`Plugin ${info.name} failed its integrity check: ${mismatch} ${!checksums[mismatch]?'missing':!info.checksums[mismatch]?'unexpected':'changed'}`);}
  const directory=path.join(root,'profiles'),names=fs.existsSync(directory)?fs.readdirSync(directory).filter(file=>file.endsWith('.yaml')).sort().map(file=>file.slice(0,-5)):[];if(!names.length)throw new Error('Plugin requires launch profiles');
- const profiles=names.map(name=>{const resolved=resolveProfile(root,`${info.name}/${name}`,undefined,{hostRoot});if(resolved.display?.photo)readPhoto(resolved.display.photo,`photo ${path.basename(resolved.display.photo)} of profile ${info.name}/${name}`,path.join(root,'profiles'));for(const variant of resolved.variants??[])resolveProfile(root,`${info.name}/${name}:${variant}`,undefined,{hostRoot});const agent=resolved.nodes.main!;return {profile:name,qualified:`${info.name}/${name}`,...(resolved.variants?{variants:resolved.variants,default_variant:resolved.default_variant}:{}),plugin:info.name,plugin_version:info.version,agent:agent.name,harness:agent.harness,model:{name:agent.model,reasoning:agent.reasoning_effort,speed:agent.speed??'native default'},source_file:resolved.profile_file};});
- // Every variant of every agent variant set must resolve, even one no profile names yet.
- const agentsDirectory=path.join(root,'agents'),context={root,plugin:info.name,version:info.version,local:false};
- for(const entry of fs.existsSync(agentsDirectory)?fs.readdirSync(agentsDirectory,{withFileTypes:true}):[]){const name=entry.isFile()&&entry.name.endsWith('.yaml')?entry.name.slice(0,-5):entry.isDirectory()?entry.name:undefined;if(!name||!/^[a-z][a-z0-9_-]{0,63}$/.test(name)||!variantSetFile(context,name))continue;const resolved=resolveProfile(root,`${info.name}/${name}`,undefined,{hostRoot,agentOnly:true});for(const variant of resolved.variants??[])resolveProfile(root,`${info.name}/${name}:${variant}`,undefined,{hostRoot,agentOnly:true});}
- // Launch links are not compiled into their parent, so follow them here: every target, and every variant of it, must resolve.
- const seen=new Set<string>(),pending:Array<[string,boolean]>=names.map(name=>[`${info.name}/${name}`,false]);
- for(const entry of fs.existsSync(agentsDirectory)?fs.readdirSync(agentsDirectory):[]){const name=entry.replace(/\.(md|yaml)$/,'');if(/^[a-z][a-z0-9_-]{0,63}$/.test(name))pending.push([`${info.name}/${name}`,true]);}
- while(pending.length){const [ref,agentOnly]=pending.pop()!,key=(agentOnly?'agent:':'profile:')+ref;if(seen.has(key))continue;seen.add(key);let resolved;try{resolved=resolveProfile(root,ref,undefined,{hostRoot,agentOnly});}catch(error){if(!agentOnly||ref.includes(':'))throw error;continue;}
-  if(!ref.includes(':'))for(const variant of resolved.variants??[])pending.push([`${ref}:${variant}`,agentOnly]);
-  for(const node of Object.values(resolved.nodes))for(const [alias,link] of Object.entries(node.links??{})){if(link.any)continue;const target=link.agent!+(link.variant?':'+link.variant:'');try{resolveProfile(root,target,undefined,{hostRoot,agentOnly:true});}catch(error){throw new Error(`Launch link ${alias} of ${node.qualified_name} names ${target}, which does not resolve: ${error instanceof Error?error.message:error}`);}pending.push([target,true]);}}
+ // Launch links can form cycles and the same name can be both a profile and an agent.
+ // Record only agents that resolved successfully. A broken standalone agent may be a required target later.
+ const {namespaces,resolve,variantSetFile}=profileCatalog(root,hostRoot);
+ const checked=new Set<string>(),links=new Map<string,{alias:string;from:string|undefined}>();
+ function check(ref:string,agentOnly=false){
+  const resolved=resolve(ref,{agentOnly});
+  for(const node of Object.values(resolved.nodes))for(const [alias,link] of Object.entries(node.links??{})){
+   if(!link.any)links.set(link.agent!+(link.variant?':'+link.variant:''),{alias,from:node.qualified_name});
+  }
+  // The bare name already checked the default variant.
+  if(!ref.includes(':'))for(const variant of resolved.variants??[]){
+   if(variant!==resolved.variant)check(`${ref}:${variant}`,agentOnly);
+  }
+  if(agentOnly)checked.add(ref);
+  return resolved;
+ }
+ const profiles=names.map(name=>{
+  const qualified=`${info.name}/${name}`,resolved=check(qualified),agent=resolved.nodes.main!;
+  if(resolved.display?.photo)readPhoto(resolved.display.photo,`photo ${path.basename(resolved.display.photo)} of profile ${qualified}`,directory);
+  return {profile:name,qualified,...(resolved.variants?{variants:resolved.variants,default_variant:resolved.default_variant}:{}),plugin:info.name,plugin_version:info.version,agent:agent.name,harness:agent.harness,model:{name:agent.model,reasoning:agent.reasoning_effort,speed:agent.speed??'native default'},source_file:resolved.profile_file};
+ });
+ // Every variant set must resolve, even one no profile names yet.
+ const agentsDirectory=path.join(root,'agents');
+ for(const entry of fs.existsSync(agentsDirectory)?fs.readdirSync(agentsDirectory):[]){
+  const name=entry.replace(/\.(md|yaml)$/,'');
+  if(!configurationNamePattern.test(name))continue;
+  const ref=`${info.name}/${name}`;
+  if(variantSetFile(namespaces[0]!,name))check(ref,true);
+  else try{check(ref,true);}catch{/* An unused standalone agent can require a host plugin. */}
+ }
+ // A visit can add links to other plugins. Map iteration includes those new targets.
+ for(const [target,{alias,from}] of links){
+  if(checked.has(target))continue;
+  try{check(target,true);}catch(error){throw new Error(`Launch link ${alias} of ${from} names ${target}, which does not resolve: ${error instanceof Error?error.message:error}`);}
+ }
  return {info,checksums,profiles};
 }
 
@@ -76,15 +107,22 @@ function abandoned(lock:string){
 function removeAbandoned(lock:string){
  const turn=lock+'.removing';
  try{fs.mkdirSync(turn);}catch{const held=fs.statSync(turn,{throwIfNoEntry:false});if(held&&Date.now()-held.mtimeMs>5000)try{fs.rmdirSync(turn);}catch{/* Another process removed it. */}return;}
- try{if(abandoned(lock))fs.rmSync(lock,{recursive:true,force:true});}finally{fs.rmdirSync(turn);}
+ try{
+  if(!abandoned(lock))return;
+  fs.rmSync(lock,{recursive:true,force:true});
+  return true;
+ }finally{fs.rmdirSync(turn);}
 }
 /** Everything that changes installed plugins runs in here, one process at a time, and starts from a finished state. */
 export function withInstallLock<T>(root:string,work:()=>T,wait=0):T{
  const folder=path.join(root,'.plugins'),lock=path.join(folder,'install.lock');fs.mkdirSync(folder,{recursive:true,mode:0o700});
- for(const deadline=Date.now()+wait;;sleep(25)){
+ for(const deadline=Date.now()+wait;;){
   try{fs.mkdirSync(lock);break;}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
-  if(abandoned(lock))removeAbandoned(lock);
-  else if(Date.now()>=deadline)throw new Error(`Another plugin install is active or left a stale lock: ${lock}`);
+  if(abandoned(lock)){
+   // A successful removal frees the lock immediately. Only contenders need to wait.
+   if(removeAbandoned(lock))continue;
+  }else if(Date.now()>=deadline)throw new Error(`Another plugin install is active or left a stale lock: ${lock}`);
+  sleep(25);
  }
  try{fs.writeFileSync(path.join(lock,'owner'),String(process.pid));finishChanges(root);return work();}finally{fs.rmSync(lock,{recursive:true,force:true});}
 }

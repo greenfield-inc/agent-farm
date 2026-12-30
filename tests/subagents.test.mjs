@@ -168,14 +168,19 @@ test('a stop never ends an unrelated process that now has a turn’s old pid',as
  const f=fixture(t);
  f.call('start','builder','--message','sleep 60000');
  await until(()=>f.work().length,'the harness');await sleep(1500);
- const other=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});t.after(()=>other.kill('SIGKILL'));
- const state=f.state(),agent=state.agents[0],harness=f.launched().at(-1).pid;
- process.kill(agent.turn.pid,'SIGKILL');
- for(const item of [agent.turn,agent.turn.child&&agent.turn,agent.runner])if(item){item.pid=other.pid;if(item.child)item.child=other.pid;}
- fs.writeFileSync(file(f),JSON.stringify(state));
- f.call('stop','builder-1');await sleep(300);
- assert.equal(running(other.pid),true);
- if(running(harness))process.kill(harness,'SIGKILL');
+ const other=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{detached:true,stdio:'ignore'});
+ try{
+  const state=f.state(),agent=state.agents[0],harness=f.launched().at(-1).pid;
+  process.kill(agent.turn.pid,'SIGKILL');
+  for(const item of [agent.turn,agent.turn.child&&agent.turn,agent.runner])if(item){item.pid=other.pid;if(item.child)item.child=other.pid;}
+  fs.writeFileSync(file(f),JSON.stringify(state));
+  f.call('stop','builder-1');await sleep(300);
+  assert.equal(running(other.pid),true);
+  if(running(harness))process.kill(harness,'SIGKILL');
+ }finally{
+  // Release the stand-in before fixture cleanup waits for the recorded pid a second time.
+  if(other.kill('SIGKILL'))await once(other,'exit');
+ }
 });
 
 test('a message sent while an agent is being stopped runs after the stop',async t=>{

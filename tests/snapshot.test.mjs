@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import {randomUUID,createHash} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
+import {once} from 'node:events';
 import {fileURLToPath} from 'node:url';
 import {installPlugin} from '../dist/plugins.js';
 import {createSnapshot,openSnapshot} from '../dist/snapshot.js';
@@ -352,15 +353,17 @@ test('repairing a damaged folder from several launches at once never moves a rep
  assert.equal(owner.status,0);
  fs.mkdirSync(path.join(path.dirname(snapshot.path),'.repairing-'+snapshot.digest,owner.pid+'-'+randomUUID()),{recursive:true});
  // Each worker repairs the folder at the same moment, then keeps opening the copy it was given until every worker is done.
- const source=`const {workerData:d,parentPort}=require('node:worker_threads');import(d.module).then(({createSnapshot,openSnapshot})=>{
-  const gate=new Int32Array(d.gate);Atomics.add(gate,0,1);Atomics.notify(gate,0);while(Atomics.load(gate,0)<d.workers);
-  let error,finished=false;
-  try{const {path}=createSnapshot(d.root,d.target);Atomics.add(gate,1,1);finished=true;do openSnapshot(path,d.target);while(Atomics.load(gate,1)<d.workers);}catch(e){error=String(e);if(!finished)Atomics.add(gate,1,1);}
-  parentPort.postMessage(error??'');});`;
+ const pool=Array.from({length:workers},()=>new Worker(new URL('./fixtures/repair-snapshot.mjs',import.meta.url),{workerData:{workers,root:f.root,target:f.target}}));
+ t.after(()=>Promise.all(pool.map(worker=>worker.terminate())));
  for(let round=0;round<40;round++){
   const info=createSnapshot(f.root,f.target);fs.appendFileSync(path.join(info.path,'plugins/team/agents/lead.md'),'\nDamaged.\n');
-  const gate=new SharedArrayBuffer(8),module=new URL('../dist/snapshot.js',import.meta.url).href;
-  const errors=await Promise.all(Array.from({length:workers},()=>new Promise((resolve,reject)=>{const w=new Worker(source,{eval:true,workerData:{module,gate,workers,root:f.root,target:f.target}});w.once('message',resolve);w.once('error',reject);})));
+  const gate=new Int32Array(new SharedArrayBuffer(8));
+  const errors=await Promise.all(pool.map(async worker=>{
+   const result=once(worker,'message');
+   worker.postMessage(gate);
+   const [error]=await result;
+   return error;
+  }));
   assert.deepEqual(errors.filter(Boolean),[],`round ${round}`);
  }
  assert.deepEqual(fs.readdirSync(path.join(f.target,'.agent-farm/snapshots')).filter(n=>n.startsWith('.')),[],'no staging, replaced or lock folders left');

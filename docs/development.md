@@ -20,48 +20,55 @@ mkdir -p ~/.local/bin
 ln -s "$PWD/dist/cli.js" ~/.local/bin/agent-farm
 ```
 
-Rebuild with `pnpm build` after changing `src/`.
+Run `pnpm build` after changing `src/`. The build and typecheck share
+`tsconfig.tsbuildinfo` so TypeScript can reuse previous work. The build
+regenerates all outputs if a JavaScript or declaration file is missing
+or newer than that cache, as can happen after building on another branch.
+To force a full build, delete `tsconfig.tsbuildinfo` and run `pnpm build`.
+
+## Run tests
+
+From the repository root, pass one or more test files to run just those files.
+Omit the paths for the full suite. Both commands build first.
+
+```sh
+pnpm test tests/plugins.test.mjs
+pnpm test
+```
+
+With npm, use `npm test -- tests/plugins.test.mjs` or `npm test`.
+
+Node's test runner starts several long suites first and runs up to eight files
+at once, each in its own process.
+
+Run `node scripts/install-smoke.mjs` to pack the CLI, install it under a
+temporary npm prefix, and launch it with fake Claude and Codex executables.
 
 ## Keep tests off your real config
 
-Every CLI command reads and writes `~/.config/agent-farm` unless you pass
-`--config-root DIR`. The CLI ignores the `AGENT_FARM_CONFIG_ROOT` environment
-variable; only generated launch bundles read it. The bare `agent-farm` menu,
-`init`, and `doctor` have no `--config-root` option and always use
-`$HOME/.config/agent-farm`. Tests also create `.codex`, `.local`, and `.cache`
-under `HOME`, and some inherit the whole environment, so an exported
-`AGENT_FARM_CONFIG_ROOT` or `CODEX_HOME` in your shell can change their results.
+`pnpm test` and `npm test` give test processes a temporary home and config
+root. They load `tests/clean-env.mjs` to clear inherited Claude, Codex and
+OpenCode config overrides, the parent token, snapshot and CLI arguments.
+The package manager keeps its usual cache.
 
-A shell an agent launch started (a Pane tab, a launch link) also inherits
-`AGENT_FARM_SNAPSHOT`, and an inherited snapshot wins over `--config-root` when a
-launch resolves names, so a manual check would run the parent's plugin version.
-When the inherited snapshot's plugins differ from those installed in that config
-root, the launch prints `Resolving from AGENT_FARM_SNAPSHOT=…` on stderr. Run
-manual checks with `AGENT_FARM_SNAPSHOT=` (empty), for example
+Workspace tests need a temporary directory outside any Git repository.
+If yours is in a checkout, point `TMPDIR` (`TEMP` and `TMP` on Windows) at
+an ordinary folder before running the suite.
+
+For manual checks, pass a temporary root to each command that accepts it,
+for example `node dist/cli.js plugin install greenfield --config-root "$(mktemp -d)"`.
+Only generated launch bundles read `AGENT_FARM_CONFIG_ROOT`. The CLI uses
+`~/.config/agent-farm` by default. The bare menu, `init` and `doctor` always use
+that location. Give them a temporary `HOME` too. Do the same for launches
+(even `--explain`) and `workspace trust`, which can write to `~/.local/state`
+or `~/.cache`.
+
+A shell opened by an agent can inherit `AGENT_FARM_SNAPSHOT`. That snapshot
+takes precedence over `--config-root` when a launch resolves names. If its
+plugins differ from the ones in the config root, the launch prints
+`Resolving from AGENT_FARM_SNAPSHOT=…` on stderr. Clear the variable for
+manual checks, for example
 `AGENT_FARM_SNAPSHOT= node dist/cli.js run … --config-root "$tmp"`.
-
-Run the suite against scratch directories:
-
-```sh
-pnpm build
-env -u CODEX_HOME -u AGENT_FARM_NATIVE_CODEX_HOME \
-  HOME="$(mktemp -d)" AGENT_FARM_CONFIG_ROOT="$(mktemp -d)" \
-  node --import ./tests/clean-env.mjs --test tests/*.test.mjs
-```
-
-`tests/clean-env.mjs` drops the `AGENT_FARM_PARENT`, `AGENT_FARM_SNAPSHOT` and
-`AGENT_FARM_CLI` a shell inherits from an agent launch (a Pane tab, a launch
-link), so the suite runs the same inside one.
-
-`pnpm test` runs the same tests after a build, using your real `HOME`. Don't
-combine `pnpm test` with a temporary `HOME`: pnpm then looks for its store and
-cache in the new `HOME` and tries to reinstall.
-
-For manual checks, pass a temporary root to every command, for example
-`node dist/cli.js plugin install greenfield --config-root "$(mktemp -d)"`.
-Launches (even `--explain`), `workspace trust`, the bare menu, `init`, and
-`doctor` can also create telemetry, trust, or cache directories under `~/.local/state`
-and `~/.cache`, so set `HOME` to a temporary directory for those too.
 
 ## This repository's own workspace
 

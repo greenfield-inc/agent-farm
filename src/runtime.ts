@@ -495,6 +495,7 @@ function materializeLaunch(bundle: string, route: string, launch: LaunchMetadata
 const missing = (e: unknown): boolean => (e as NodeJS.ErrnoException).code === 'ENOENT';
 /** Reading a link a sibling launch is removing reports EINVAL on macOS and EPERM on Windows. */
 const vanishing = (e: unknown): boolean => ['EINVAL','EPERM'].includes((e as NodeJS.ErrnoException).code ?? '');
+const windowsBusy = (e: unknown): boolean => process.platform==='win32' && ['EBUSY','EPERM'].includes((e as NodeJS.ErrnoException).code ?? '');
 const conflict = (destination: string): Error => new Error(`Conflicting runtime path: ${destination} is not a link Agent Farm manages; move it aside to continue`);
 /** A Windows file link is a hard link, which lstat cannot flag, so the shared inode is its identity.
  *  Link counts are not: a contended lstat can report 1 for a file that has two names. */
@@ -727,7 +728,11 @@ function linkCodexAuth(original: string, runtime: string): void {
       if (readText(marker)!==identity(linked)) {
         const temporary=marker+'.'+randomUUID();
         fs.writeFileSync(temporary,identity(linked),{mode:0o600,flag:'wx'});
-        fs.renameSync(temporary,marker);
+        try { fs.renameSync(temporary,marker); } catch (e) {
+          fs.unlinkSync(temporary);
+          // Windows can deny the rename while a sibling publishes the same file identity.
+          if (!windowsBusy(e) || readText(marker)!==identity(linked)) throw e;
+        }
       }
       return;
     }
@@ -775,14 +780,22 @@ export function codexHome(bundle: string, route: string, env: NodeJS.ProcessEnv,
   // This private directory owns skill links, not session data. Refresh changed
   // targets (including dangling links) and remove skills no longer selected.
   for (const name of fs.readdirSync(skills)) {
-    const destination=path.join(skills,name);
-    let target=managedLink(destination,desired.get(name));
-    // Codex owns .system outright, so a folder there is expected; anything else should settle into a link.
-    if (target===undefined && name!==codexSystemSkills) for (let attempt=0;target===undefined && settling(attempt);attempt++) target=managedLink(destination,desired.get(name));
-    if (target===undefined) { if (name===codexSystemSkills) continue; throw conflict(destination); }
-    if (target!==null && path.resolve(skills,target)!==desired.get(name)) try { unlink(destination); } catch (e) {
-      // A sibling may have removed the link and Codex written its folder since.
-      if (!missing(e) && !(name===codexSystemSkills && managedLink(destination)===undefined)) throw e;
+    const destination=path.join(skills,name),source=desired.get(name);
+    for (let attempt=0;;attempt++) {
+      const target=managedLink(destination,source);
+      if (target===undefined) {
+        if (name===codexSystemSkills) break;
+        if (settling(attempt)) continue;
+        throw conflict(destination);
+      }
+      if (target===null || path.resolve(skills,target)===source) break;
+      try { unlink(destination); break; } catch (e) {
+        // A sibling removing a Windows junction can temporarily hold it open.
+        // Recheck ownership and the target before trying to remove it again.
+        if (missing(e) || (name===codexSystemSkills && managedLink(destination)===undefined)) break;
+        if (windowsBusy(e) && settling(attempt)) continue;
+        throw e;
+      }
     }
   }
   for (const [name,source] of desired) link(source,path.join(skills,name));

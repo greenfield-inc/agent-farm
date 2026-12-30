@@ -21,7 +21,7 @@ function read(file:string){return yamlMapping(fs.readFileSync(file,'utf8'),file)
  *  list of a published profile both read agents through this, so what is listed is what runs. */
 export function agentSettings(text:string,file:string):{data:Record<string,unknown>;body?:string}|undefined{if(!/\.md$/i.test(file))return {data:yamlMapping(text,file)};const match=/^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)([\s\S]*)$/.exec(text.replace(/^\uFEFF/,''));return match?{data:yamlMapping(match[1]!,file),body:match[2]!.trim()}:undefined;}
 function agentFile(root:string,agent:string):string{const candidates=[path.join(root,'agents',agent+'.md'),path.join(root,'agents',agent,'agent.yaml'),path.join(root,'agents',agent+'.yaml')],existing=candidates.filter(file=>fs.existsSync(file));if(existing.length>1)throw new Error(`Ambiguous agent definition ${agent}: ${existing.join(', ')}`);return existing[0]??candidates[0]!;}
-function hasAgent(context:Namespace,agent:string){return fs.existsSync(agentFile(context.root,agent));}
+
 function profileFile(context:Namespace,profile:string){return path.join(context.root,'profiles',profile+'.yaml');}
 function label(context:Namespace,name:string){return context.plugin?`${context.plugin}/${name}`:`local profile ${name} (${profileFile(context,name)})`;}
 
@@ -37,7 +37,12 @@ function definition(context:Namespace,file:string):Record<string,unknown>{
 export const variantNames=harnessNames;
 const profileVariantNames=[...variantNames,'neon'];
 /** The YAML file of an agent variant set (an agent YAML that holds variants), or undefined for a single agent. */
-export function variantSetFile(context:Namespace,agent:string):string|undefined{const file=agentFile(context.root,agent);if(!file.endsWith('.yaml')||!fs.existsSync(file))return undefined;return read(file).variants!==undefined?file:undefined;}
+export function variantSetFile(context:Namespace,agent:string):string|undefined{
+ return variantsIn(agentFile(context.root,agent),read);
+}
+function variantsIn(file:string,load:typeof read){
+ return file.endsWith('.yaml')&&fs.existsSync(file)&&load(file).variants!==undefined?file:undefined;
+}
 /** Reads a variants table (a profile's or a variant set's) and picks the requested variant or the default. */
 function selectVariant(definition:Record<string,unknown>,shown:string,requested?:string,isProfile=false){
  fields(definition,['variants','default']);const table=mapping(definition.variants),variants=Object.keys(table);if(!variants.length)throw new Error(`${shown} declares no variants`);
@@ -78,9 +83,42 @@ export interface ResolveOptions{hostRoot?:string;namespace?:Namespace;profileDoc
 /** Splits `name:variant` (also `plugin/name:variant`); the variant is validated when the profile loads. */
 export function splitVariant(requested:string):{name:string;variant?:string}{const index=requested.indexOf(':');if(index<0)return {name:requested};const variant=requested.slice(index+1);configurationName(variant,'variant name');return {name:requested.slice(0,index),variant};}
 
+function cached<T>(entries:Map<string,T>,file:string,load:()=>T):T{
+ if(!entries.has(file))entries.set(file,load());
+ return entries.get(file)!;
+}
+
+// One synchronous walk can resolve many entries. Share the inputs, keeping overrides and nodes per entry.
+function profileInputs(root:string,hostRoot?:string){
+ const catalog=namespaces(root,hostRoot);
+ const documents=new Map<string,Record<string,unknown>>(),agents=new Map<string,Record<string,unknown>>(),counts=new Map<string,number>();
+ const paths=new Map<string,string>();
+ const locate=(root:string,name:string)=>cached(paths,path.join(root,'agents',name),()=>agentFile(root,name));
+ const document=(file:string)=>cached(documents,file,()=>read(file));
+ return {
+  catalog,hostRoot:path.resolve(hostRoot??catalog[0]!.root),read:document,agentFile:locate,
+  variantSetFile:(context:Namespace,name:string)=>variantsIn(locate(context.root,name),document),
+  definition:(context:Namespace,file:string)=>cached(agents,file,()=>definition(context,file)),
+  fileCount:(folder:string)=>cached(counts,folder,()=>files(folder).length)
+ };
+}
+
+/** Read-only view for one plugin validation or profile listing. Start a fresh view after any edit. */
+export function profileCatalog(root:string,hostRoot?:string){
+ const inputs=profileInputs(root,hostRoot);
+ return {namespaces:inputs.catalog,variantSetFile:inputs.variantSetFile,
+  resolve:(requested:string,options:Pick<ResolveOptions,'namespace'|'agentOnly'>={})=>resolveEntry(inputs,requested,options)};
+}
+
 export function resolveProfile(root:string,requested:string,workspace?:ResolvedWorkspace,options:ResolveOptions={}):Resolution{
  assertWorkspaceTrust(workspace?.metadata);
- root=fs.realpathSync(root);const catalog=namespaces(root,options.hostRoot),hostRoot=path.resolve(options.hostRoot??root),{variant:variantRequest}=splitVariant(requested),parsed=qualifiedName(splitVariant(requested).name);
+ return resolveEntry(profileInputs(root,options.hostRoot),requested,options,workspace);
+}
+
+function resolveEntry(inputs:ReturnType<typeof profileInputs>,requested:string,options:ResolveOptions,workspace?:ResolvedWorkspace):Resolution{
+ const {catalog,hostRoot,read,agentFile,variantSetFile,definition,fileCount}=inputs;
+ const hasAgent=(context:Namespace,agent:string)=>fs.existsSync(agentFile(context.root,agent));
+ const {name,variant:variantRequest}=splitVariant(requested),parsed=qualifiedName(name);
  const contextFor=(plugin:string,reference:string)=>{const found=catalog.find(item=>item.plugin===plugin);if(!found)throw new Error(`Missing plugin ${plugin} required by ${reference}`);return found;};
  const candidates=(kind:'profile'|'agent',item:string)=>catalog.filter(context=>kind==='profile'?!options.agentOnly&&fs.existsSync(profileFile(context,item)):hasAgent(context,item));
  let selected:Namespace,selectedProfileFile:string|undefined;const entryName=parsed.name;
@@ -127,8 +165,8 @@ export function resolveProfile(root:string,requested:string,workspace?:ResolvedW
   if(set){const chosen=selectVariant(read(set),`Agent ${identity}`,childVariant);fields(chosen.entry,['agent','model','args']);const memberModel=chosen.entry.model===undefined?{}:mapping(chosen.entry.model);fields(memberModel,['name','reasoning','speed']);const linkModel=overrides.model===undefined?{}:typeof overrides.model==='string'?{name:overrides.model}:mapping(overrides.model);fields(linkModel,['name','reasoning','speed']);const {model:unusedModel,...rest}=overrides;visit(chosen.entry.agent,context,[...trail,identity],route,rest,inherited,mode,{...memberModel,...linkModel},undefined,chosen.entry.args);const member=nodes[route]!;if(member.harness!==chosen.variant)throw new Error(`Agent ${identity} variant ${chosen.variant} names ${member.harness} agent ${member.qualified_name}; a ${chosen.variant} variant must name a ${chosen.variant} agent`);member.variant_set={agent:context.plugin?`${context.plugin}/${agentName}`:agentName,variant:chosen.variant};return;}
   if(childVariant!==undefined)throw new Error(`${identity} is a single agent with no variants; remove variant: ${childVariant}`);
   const data={...definition(context,agentPath),...overrides};if(route==='main'&&options.linkDescription)data.description=options.linkDescription;fields(data,['harness','model','reasoning_effort','instructions','description','skills','references','connections','subagents','args']);if(data.harness!=='claude'&&data.harness!=='codex'&&data.harness!=='agy'&&data.harness!=='opencode')throw new Error('harness must be claude, codex, agy, or opencode');const configuredModel=typeof data.model==='string'?{name:data.model,reasoning:data.reasoning_effort}:mapping(data.model);fields(configuredModel,['name','reasoning','speed']);if(typeof data.model!=='string'&&data.reasoning_effort!==undefined)throw new Error('Use model.reasoning with structured models');const agentModel=validateModel(data.harness,configuredModel,agentName),entryPreset=route==='main'?profileModel:childPreset&&Object.keys(childPreset).length?childPreset:undefined,selectedModel=entryPreset?validateModel(data.harness,{...agentModel,...entryPreset},agentName):agentModel,modelSources={name:(entryPreset?.name!==undefined?'preset':'agent') as ModelSource,reasoning:(selectedModel.reasoning===undefined?null:(entryPreset?.reasoning!==undefined?'preset':'agent')) as ModelSource|null,speed:(selectedModel.speed===undefined?null:(entryPreset?.speed!==undefined?'preset':'agent')) as ModelSource|null},definitions=argumentDefinitions(data.args??{}),launchArguments=resolvedArguments(agentName,definitions,(route==='main'?profileArguments:childArgs)??{});for(const key of ['instructions','description','reasoning_effort'])if(data[key]!==undefined&&typeof data[key]!=='string')throw new Error(`${key} must be text`);
-  const declared=data.skills??[];if(!Array.isArray(declared)||declared.some(s=>typeof s!=='string')||new Set(declared).size!==declared.length)throw new Error('skills must be a unique list of local or qualified names');const skills:string[]=[],skill_sources:Record<string,string>=Object.create(null),skill_plugins:Record<string,{plugin?:string;version?:string}>=Object.create(null);for(const value of declared){const skill=referenceContext(value,context,'skill'),folder=path.join(skill.context.root,'skills',skill.name);if(!fs.existsSync(path.join(folder,'SKILL.md')))throw new Error(`Missing skill ${skill.context.plugin?skill.context.plugin+'/':''}${skill.name} required by ${identity}: ${folder}`);files(folder);if(skills.includes(skill.name))throw new Error(`Agent ${identity} selects multiple skills named ${skill.name}`);skills.push(skill.name);skill_sources[skill.name]=folder;skill_plugins[skill.name]={plugin:skill.context.plugin,version:skill.context.version};}
-  let references:Agent['references'];if(data.references!==undefined){if(typeof data.references!=='string')throw new Error('references must be one local or qualified reference folder name');const ref=referenceContext(data.references,context,'reference'),folder=path.join(ref.context.root,'references',ref.name);if(!fs.existsSync(folder)||!fs.statSync(folder).isDirectory())throw new Error(`Missing references ${ref.context.plugin?ref.context.plugin+'/':''}${ref.name} required by ${identity}: ${folder}`);if(!files(folder).length)throw new Error(`Empty references ${ref.name} required by ${identity}: ${folder}`);references={name:ref.name,plugin:ref.context.plugin,version:ref.context.version,source:folder};}
+  const declared=data.skills??[];if(!Array.isArray(declared)||declared.some(s=>typeof s!=='string')||new Set(declared).size!==declared.length)throw new Error('skills must be a unique list of local or qualified names');const skills:string[]=[],skill_sources:Record<string,string>=Object.create(null),skill_plugins:Record<string,{plugin?:string;version?:string}>=Object.create(null);for(const value of declared){const skill=referenceContext(value,context,'skill'),folder=path.join(skill.context.root,'skills',skill.name);if(!fs.existsSync(path.join(folder,'SKILL.md')))throw new Error(`Missing skill ${skill.context.plugin?skill.context.plugin+'/':''}${skill.name} required by ${identity}: ${folder}`);fileCount(folder);if(skills.includes(skill.name))throw new Error(`Agent ${identity} selects multiple skills named ${skill.name}`);skills.push(skill.name);skill_sources[skill.name]=folder;skill_plugins[skill.name]={plugin:skill.context.plugin,version:skill.context.version};}
+  let references:Agent['references'];if(data.references!==undefined){if(typeof data.references!=='string')throw new Error('references must be one local or qualified reference folder name');const ref=referenceContext(data.references,context,'reference'),folder=path.join(ref.context.root,'references',ref.name);if(!fs.existsSync(folder)||!fs.statSync(folder).isDirectory())throw new Error(`Missing references ${ref.context.plugin?ref.context.plugin+'/':''}${ref.name} required by ${identity}: ${folder}`);if(!fileCount(folder))throw new Error(`Empty references ${ref.name} required by ${identity}: ${folder}`);references={name:ref.name,plugin:ref.context.plugin,version:ref.context.version,source:folder};}
   const merged={...inherited};for(const [key,value] of Object.entries(connections(data.connections??{}))){if(merged[key]&&canonical(merged[key])!==canonical(value))throw new Error(`Conflicting connection ${key}`);merged[key]=value;}const descriptions=Object.entries(merged).filter(([,v])=>v.description).map(([key,v])=>`### ${key} (${connectionName(key)})\n${v.description}`),toolInstructions=descriptions.length?'# Workspace tools\n\n'+descriptions.join('\n\n'):'';
   const node:Agent={source_file:agentPath,name:agentName,qualified_name:context.plugin?`${context.plugin}/${agentName}`:agentName,plugin:context.plugin,plugin_version:context.version,mode,description:data.description as string|undefined,harness:data.harness,model:selectedModel.name!,speed:selectedModel.speed,instructions:[workspaceInstructions,toolInstructions,data.instructions].filter(Boolean).join('\n\n'),reasoning_effort:selectedModel.reasoning,skills,skill_sources,skill_plugins,...(references?{references}:{}),connections:merged,children:Object.create(null),argument_definitions:definitions,launch:{model:{name:selectedModel.name!,reasoning:selectedModel.reasoning,speed:selectedModel.speed,sources:modelSources},arguments:launchArguments,...(route==='main'&&preset?{preset}:{}),...(route==='main'&&profileModel?{override:'preset' as const}:{}),headless:false}};nodes[route]=node;
   for(const [alias,child] of Object.entries(mapping(data.subagents??{}))){configurationName(alias);if(typeof child==='string')throw new Error(`Child ${alias} requires an explicit agent and mode: native, process or launch`);const binding=mapping(child);const childMode=binding.mode;if(childMode!=='native'&&childMode!=='process'&&childMode!=='launch')throw new Error(`Child ${alias} mode must be native, process or launch`);
