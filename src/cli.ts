@@ -7,8 +7,8 @@ import {beforeStart,galleryCommand,galleryCommands,refusePulled,switchedOff,take
 import os from 'node:os';
 import {parseArgs} from 'node:util';
 import {resolveWorkspace,resolveInteractiveWorkspace,trustWorkspace,untrustWorkspace,showWorkspace} from './workspaces.js';
-import {build,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
-import {run,execute,harnessNames,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,shellArgument,UndeclaredArgument,type Harness,type LaunchContext} from './runtime.js';
+import {build,orderedVariants,variantCommands,variantLabel,resolveProfile,splitVariant} from './compiler.js';
+import {run,execute,harnessNames,isHarnessReady,nativeCommand,readLaunchRecord,parentVariable,snapshotVariable,shellArgument,UndeclaredArgument,type Harness,type LaunchContext} from './runtime.js';
 import {differsFromInstalled,openSnapshot,SnapshotUnreadable,type Snapshot} from './snapshot.js';
 import {checkParent,resumeLink} from './links.js';
 import {spawnSync} from 'node:child_process';
@@ -386,6 +386,39 @@ try {
     if (checked?.kind==='entry') requested=checked.requested;
     const launches=!values.build && !values.explain && !values['print-launch'] && !values['print-acp'];
     if (launches && resume===undefined) launching={root,requested,workspace};
+    // Automatic harness failover: when a multi-variant worker launched by an orchestrator (--parent /
+    // AGENT_FARM_PARENT), an auto-adapter --print-acp call, or AGENT_FARM_AUTO_FAILOVER=1 targets a
+    // harness that is missing or signed out, switch cleanly to an installed variant (preferring the
+    // parent's harness) instead of failing mid-run on single-subscription machines.
+    const autoFailover=(token!==undefined || (values['print-acp'] && values['acp-adapter']===undefined) || process.env.AGENT_FARM_AUTO_FAILOVER==='1') && process.env.AGENT_FARM_AUTO_FAILOVER!=='off';
+    if (autoFailover && (launches || values['print-acp']) && resume===undefined) {
+      try {
+        const current=resolveProfile(root,requested,workspace,resolveOptions);
+        if (current.variants && current.variants.length>1) {
+          const origHarness=current.nodes.main!.harness;
+          const readiness=isHarnessReady(origHarness,process.env,directory);
+          if (!readiness.ok) {
+            let preferredHarness:Harness|undefined;
+            if (checked?.context?.parent?.ref) {
+              try { preferredHarness=resolveProfile(root,checked.context.parent.ref,workspace).nodes.main?.harness; } catch {}
+            }
+            const base=splitVariant(requested).name;
+            const others=orderedVariants(current.variants,current.default_variant).filter(v=>v!==current.variant);
+            const candidates=others.map(v=>{
+              try { const r=resolveProfile(root,`${base}:${v}`,workspace,resolveOptions); return {variant:v,harness:r.nodes.main!.harness}; }
+              catch { return undefined; }
+            }).filter((item): item is {variant:string;harness:Harness}=>Boolean(item));
+            candidates.sort((a,b)=>Number(b.harness===preferredHarness)-Number(a.harness===preferredHarness));
+            const fallback=candidates.find(c=>isHarnessReady(c.harness,process.env,directory).ok);
+            if (fallback) {
+              const next=`${base}:${fallback.variant}`;
+              console.error(`Note: ${requested} needs ${origHarness} (${readiness.reason}); automatically failing over to ${next} (${fallback.harness}).`);
+              requested=next;
+            }
+          }
+        }
+      } catch { /* Normal build/resolution below reports invalid profile or variant names. */ }
+    }
     if (launches && resume===undefined && splitVariant(requested).variant===undefined) {
       const resolution=resolveProfile(root,requested,workspace,resolveOptions),others=variantCommands(requested,resolution,resolution.default_variant);
       if (others.length) console.error(`Using ${requested}:${resolution.default_variant} (default). Other variants: ${others.join(', ')}`);

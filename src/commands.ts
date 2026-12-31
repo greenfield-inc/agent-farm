@@ -23,7 +23,7 @@ export const commands: Command[] = [
     name: 'run',
     usage: 'agent-farm run [PLUGIN/]NAME[:VARIANT] [options] [-- native arguments...]',
     group: 'launch',
-    description: 'Launch a profile in the native Claude Code, Codex, Antigravity (agy), or OpenCode terminal. For a profile with variants, a name without :VARIANT launches the default without asking and prints the commands for the others; add :VARIANT to run another. A variant that fails to start suggests the others. --resume reopens a Claude or Codex session; agy and opencode sessions resume through their native flags after --. --print-acp supports Claude and Codex only.',
+    description: 'Launch a profile in the native Claude Code, Codex, Antigravity (agy), or OpenCode terminal. For a profile with variants, a name without :VARIANT launches the default without asking and prints the commands for the others; add :VARIANT to run another. When a variant harness is missing or signed out, Agent Farm automatically fails over to an installed variant (preferring the parent harness when launched via --parent; set AGENT_FARM_AUTO_FAILOVER=off to disable). --resume reopens a Claude or Codex session; agy and opencode sessions resume through their native flags after --. --print-acp supports Claude, Codex, Antigravity (agy), and OpenCode.',
     flags: [
       {name: 'no-workspace', description: 'Skip workspace connections, instructions, and telemetry overrides; host telemetry defaults still apply', type: 'boolean'},
       {name: 'directory', description: 'Repository to open', type: 'string', default: 'cwd'},

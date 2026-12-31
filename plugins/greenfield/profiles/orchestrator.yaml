@@ -1,5 +1,5 @@
 title: Orchestrator
-description: Software work. Plans, builds and reviews through its team, one workspace per feature.
+description: "Best all-around software team: plans, builds, and cross-vendor reviews in one workspace per feature with automatic harness failover (Claude Opus 5.6, GPT-6.3 Astra, or Gemini 4 Neon)."
 photo: orchestrator.svg
 variants:
   claude:

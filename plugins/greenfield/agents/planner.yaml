@@ -3,4 +3,6 @@ variants:
     agent: planner-claude
   codex:
     agent: planner-codex
+  agy:
+    agent: planner-neon
 default: claude

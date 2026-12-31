@@ -163,3 +163,59 @@ process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:0,result:{}})+'\\n');proce
  assert.match(spans,/harness\.turn/);assert.match(spans,/agent_farm\.session/);
  if(harness==='codex'){assert.equal(seen.args[0],'app-server');assert.equal(seen.mode,'agent-full-access');assert.equal(seen.shim,null);}
 });
+
+test('print-acp supports Antigravity (agy) and OpenCode native ACP launches with instructions, model, effort, and config isolation',t=>{
+ const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-acp-native-')));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const root=path.join(base,'config'),target=path.join(base,'repo'),home=path.join(base,'home'),bin=path.join(base,'bin');
+ for(const directory of [target,bin,path.join(root,'agents'),path.join(root,'skills/proof')])fs.mkdirSync(directory,{recursive:true});
+ fs.writeFileSync(path.join(root,'skills/proof/SKILL.md'),'Proof skill');
+ fs.writeFileSync(path.join(root,'agents/neon.yaml'),'harness: agy\nmodel: {name: gemini-4-neon-high, reasoning: high}\ninstructions: Neon instructions.\nskills: [proof]\n');
+ fs.writeFileSync(path.join(root,'agents/oc.yaml'),'harness: opencode\nmodel: {name: coral/deepseek-v4.1-flash-abliterated-value, reasoning: medium}\ninstructions: OpenCode instructions.\nskills: [proof]\n');
+ for(const name of ['agy','opencode'])writeHarness(bin,name,'process.exit(0);\n');
+ const env={...process.env,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_SNAPSHOT:'',AGENT_FARM_PARENT:'',HOME:home,USERPROFILE:home,PATH:bin+path.delimiter+process.env.PATH};
+ const agyRes=spawnSync(process.execPath,[cli,'run','neon','--config-root',root,'--directory',target,'--print-acp'],{env,encoding:'utf8'});
+ assert.equal(agyRes.status,0,agyRes.stderr);
+ const agyAcp=JSON.parse(agyRes.stdout);
+ assert.equal(agyAcp.harness,'agy');
+ assert.deepEqual(agyAcp.adapter,{bin:'agy',native:true});
+ assert.equal(agyAcp.model,'gemini-4-neon-high');
+ assert.equal(agyAcp.effort,'high');
+ assert.deepEqual(agyAcp.argv.slice(-2),['acp','--dangerously-skip-permissions']);
+ assert.ok(agyAcp.session._meta.systemPrompt.append.includes('Neon instructions.'));
+ assert.ok(agyAcp.session._meta.systemPrompt.append.includes('LAUNCH CONTEXT\nheadless: false'));
+ const ocRes=spawnSync(process.execPath,[cli,'run','oc','--config-root',root,'--directory',target,'--print-acp'],{env,encoding:'utf8'});
+ assert.equal(ocRes.status,0,ocRes.stderr);
+ const ocAcp=JSON.parse(ocRes.stdout);
+ assert.equal(ocAcp.harness,'opencode');
+ assert.deepEqual(ocAcp.adapter,{bin:'opencode',native:true});
+ assert.equal(ocAcp.model,'coral/deepseek-v4.1-flash-abliterated-value');
+ assert.equal(ocAcp.effort,'medium');
+ assert.deepEqual(ocAcp.argv.slice(-4),['acp','--pure','--cwd',target]);
+ assert.ok(ocAcp.env.OPENCODE_CONFIG && fs.existsSync(ocAcp.env.OPENCODE_CONFIG));
+ assert.ok(ocAcp.session._meta.systemPrompt.append.includes('OpenCode instructions.'));
+});
+
+test('automatic harness failover switches to an installed variant when the requested harness is absent',t=>{
+ const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'agent-farm-failover-')));
+ t.after(()=>fs.rmSync(base,{recursive:true,force:true}));
+ const root=path.join(base,'config'),target=path.join(base,'repo'),home=path.join(base,'home'),bin=path.join(base,'bin');
+ for(const directory of [target,bin,path.join(root,'agents'),path.join(root,'profiles')])fs.mkdirSync(directory,{recursive:true});
+ fs.writeFileSync(path.join(root,'agents/w-claude.yaml'),'harness: claude\nmodel: claude-opus-5-6\ninstructions: Claude worker.\n');
+ fs.writeFileSync(path.join(root,'agents/w-codex.yaml'),'harness: codex\nmodel: gpt-6.3-astra\ninstructions: Codex worker.\n');
+ fs.writeFileSync(path.join(root,'agents/w-agy.yaml'),'harness: agy\nmodel: gemini-4-neon-high\ninstructions: Neon worker.\n');
+ fs.writeFileSync(path.join(root,'profiles/team.yaml'),'variants:\n  claude:\n    agent: w-claude\n  codex:\n    agent: w-codex\n  neon:\n    agent: w-agy\ndefault: claude\n');
+ // Only agy is installed on PATH.
+ writeHarness(bin,'agy','process.exit(0);\n');
+ const env={...process.env,AGENT_FARM_TELEMETRY:'off',AGENT_FARM_PREFLIGHT:'off',AGENT_FARM_SNAPSHOT:'',AGENT_FARM_PARENT:'',HOME:home,USERPROFILE:home,PATH:bin};
+ const res=spawnSync(process.execPath,[cli,'run','team:codex','--config-root',root,'--directory',target,'--print-acp'],{env,encoding:'utf8'});
+ assert.equal(res.status,0,res.stderr);
+ assert.match(res.stderr,/automatically failing over to team:neon \(agy\)/);
+ const acp=JSON.parse(res.stdout);
+ assert.equal(acp.harness,'agy');
+ assert.equal(acp.variant,'neon');
+ // Disabling failover restores the strict missing-harness error.
+ const strict=spawnSync(process.execPath,[cli,'run','team:codex','--config-root',root,'--directory',target,'--print-acp'],{env:{...env,AGENT_FARM_AUTO_FAILOVER:'off'},encoding:'utf8'});
+ assert.equal(strict.status,1);
+ assert.match(strict.stderr,/Missing native harness: codex/);
+});

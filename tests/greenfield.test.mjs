@@ -178,7 +178,7 @@ test('Greenfield profiles, standard orchestration links and supported variants',
  for(const file of walk(root)){
   const relative=path.relative(root,file).replace(/\\/g,'/');assert.doesNotMatch(relative,/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
-  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||(relative.endsWith('-cyber.yaml')&&variant==='opencode')||(relative==='profiles/autonomous.yaml'&&['neon','opencode'].includes(variant))||['claude','codex'].includes(variant),relative+': '+variant);}
+  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||(relative.endsWith('-cyber.yaml')&&variant==='opencode')||(relative==='profiles/autonomous.yaml'&&['neon','opencode'].includes(variant))||(['agents/planner.yaml','agents/implementer.yaml','agents/reviewer.yaml'].includes(relative)&&variant==='agy')||['claude','codex'].includes(variant),relative+': '+variant);}
  }
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });

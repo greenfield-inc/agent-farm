@@ -3,4 +3,6 @@ variants:
     agent: claude-pr-reviewer
   codex:
     agent: codex-pr-reviewer
+  agy:
+    agent: neon-pr-reviewer
 default: claude
