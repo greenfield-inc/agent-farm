@@ -1,0 +1,144 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560" role="img" aria-label="Agent Farm 24-Run 3-Repo Blind Benchmark Scoreboard">
+  <defs>
+    <style>
+      .bg { fill: #fbfaf6; stroke: #dcdfd6; stroke-width: 1.5; }
+      .title { font: 700 22px Georgia, "Times New Roman", serif; fill: #1d2420; }
+      .sub { font: 400 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #5d6861; }
+      .hdr { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #5d6861; letter-spacing: 0.04em; text-transform: uppercase; }
+      .name { font: 600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #1d2420; }
+      .name-muted { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #5d6861; }
+      .score { font: 700 13.5px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #1d2420; }
+      .meta { font: 500 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #445049; }
+      .delta-pos { font: 700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #246b42; }
+      .delta-neg { font: 600 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #8c4a20; }
+      .delta-base { font: 700 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #2563eb; }
+      .foot { font: 400 11.5px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; fill: #5d6861; }
+      .badge-txt { font: 700 11px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    </style>
+  </defs>
+
+  <!-- Card background (readable on both GitHub light & dark themes) -->
+  <rect x="1" y="1" width="958" height="558" rx="14" class="bg"/>
+
+  <!-- Header -->
+  <text x="28" y="38" class="title">Agent Farm Profile Benchmark (24 Runs, 3 Repos, Blind 3-Lab Consensus)</text>
+  <text x="28" y="59" class="sub">Next.js/Redis + Node CLI + Go HIPAA Backend · Judged blind by Opus 5.6, GPT-6.3 Astra High &amp; Gemini 4 Neon High (85 Code + 15 Human = 100)</text>
+
+  <!-- Legend pills -->
+  <rect x="28" y="72" width="150" height="22" rx="11" fill="#e4f1e7"/>
+  <text x="40" y="87" class="badge-txt" fill="#246b42">#1 Daily Driver (85.8)</text>
+  <rect x="188" y="72" width="166" height="22" rx="11" fill="#e8f0fe"/>
+  <text x="200" y="87" class="badge-txt" fill="#2563eb">OG 0.1.5 Baseline (75.9)</text>
+  <rect x="364" y="72" width="184" height="22" rx="11" fill="#fbefd9"/>
+  <text x="376" y="87" class="badge-txt" fill="#9a5b00">#2 DS Funnel (-31% Paid)</text>
+  <rect x="558" y="72" width="176" height="22" rx="11" fill="#f0f1eb"/>
+  <text x="570" y="87" class="badge-txt" fill="#445049">#3 Lead v3 (43m, #1 Go)</text>
+
+  <!-- Column headers -->
+  <line x1="28" y1="108" x2="932" y2="108" stroke="#dcdfd6" stroke-width="1"/>
+  <text x="28" y="126" class="hdr">Rank &amp; Profile</text>
+  <text x="328" y="126" class="hdr">3-Repo Mean (0-100)</text>
+  <text x="678" y="126" class="hdr">vs 0.1.5</text>
+  <text x="748" y="126" class="hdr">Paid USD</text>
+  <text x="822" y="126" class="hdr">Time</text>
+  <text x="878" y="126" class="hdr">Pass</text>
+  <line x1="28" y1="135" x2="932" y2="135" stroke="#dcdfd6" stroke-width="1"/>
+
+  <!-- Baseline vertical reference line at 75.9 (bar starts x=328, width=290 for 100 -> 75.9 => 328 + 220.1 = 548) -->
+  <line x1="548" y1="136" x2="548" y2="484" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="4 4" opacity="0.55"/>
+
+  <!-- Row 1: #1 OG 0.1.13 Hybrid Neon (85.8) -->
+  <rect x="20" y="140" width="920" height="40" rx="6" fill="#edf7f0"/>
+  <text x="28" y="158" class="name">#1* Orchestrator Neon (v0.1.13)</text>
+  <text x="28" y="173" class="name-muted">greenfield/orchestrator:neon · #1 Human 10.4/15</text>
+  <rect x="328" y="150" width="290" height="18" rx="4" fill="#e2e7e2"/>
+  <rect x="328" y="150" width="249" height="18" rx="4" fill="#2f7d4f"/>
+  <text x="626" y="164" class="score">85.8</text>
+  <text x="678" y="164" class="delta-pos">+9.9</text>
+  <text x="748" y="164" class="meta">$11.37</text>
+  <text x="822" y="164" class="meta">50m</text>
+  <text x="878" y="164" class="delta-pos">3/3</text>
+
+  <!-- Row 2: #2 DS-Flash Funnel + Curate (80.6) -->
+  <text x="28" y="201" class="name">#2  Orchestrator DS Funnel (v0.7.1)</text>
+  <text x="28" y="216" class="name-muted">greenfield-experimental/ds-funnel · 84% $0 tokens</text>
+  <rect x="328" y="193" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="193" width="234" height="18" rx="4" fill="#4b9a6c"/>
+  <text x="626" y="207" class="score">80.6</text>
+  <text x="678" y="207" class="delta-pos">+4.7</text>
+  <text x="748" y="207" class="delta-pos">$7.78</text>
+  <text x="822" y="207" class="meta">66m</text>
+  <text x="878" y="207" class="delta-pos">3/3</text>
+
+  <!-- Row 3: #3 Lead v3 Opus (Tyler's) (77.9) -->
+  <text x="28" y="244" class="name">#3  Orchestrator Claude (Tyler, faster)</text>
+  <text x="28" y="259" class="name-muted">greenfield-experimental/lead-v3 · #1 Go 80.7</text>
+  <rect x="328" y="236" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="236" width="226" height="18" rx="4" fill="#5da67b"/>
+  <text x="626" y="250" class="score">77.9</text>
+  <text x="678" y="250" class="delta-pos">+2.0</text>
+  <text x="748" y="250" class="meta">$8.68</text>
+  <text x="822" y="250" class="delta-pos">43m</text>
+  <text x="878" y="250" class="delta-pos">3/3</text>
+
+  <!-- Row 4: #4 OG 0.1.5 Baseline (75.9) -->
+  <rect x="20" y="269" width="920" height="40" rx="6" fill="#edf3fe"/>
+  <text x="28" y="287" class="name">#4  Orchestrator Claude (baseline, 0.1.5)</text>
+  <text x="28" y="302" class="name-muted">greenfield v0.1.5 (c5bcc73) on Opus 5.6</text>
+  <rect x="328" y="279" width="290" height="18" rx="4" fill="#dce6fb"/>
+  <rect x="328" y="279" width="220" height="18" rx="4" fill="#2563eb"/>
+  <text x="626" y="293" class="score">75.9</text>
+  <text x="678" y="293" class="delta-base">0.0</text>
+  <text x="748" y="293" class="meta">$11.32</text>
+  <text x="822" y="293" class="meta">45m</text>
+  <text x="878" y="293" class="meta">2/3</text>
+
+  <!-- Row 5: #5 Apex Hybrid Neon (73.2) -->
+  <text x="28" y="330" class="name">#5  Apex Hybrid Neon (v0.6.1)</text>
+  <text x="28" y="345" class="name-muted">greenfield-experimental/apex-hybrid</text>
+  <rect x="328" y="322" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="322" width="212" height="18" rx="4" fill="#8b9a90"/>
+  <text x="626" y="336" class="score">73.2</text>
+  <text x="678" y="336" class="delta-neg">-2.7</text>
+  <text x="748" y="336" class="meta">$8.10</text>
+  <text x="822" y="336" class="meta">42m</text>
+  <text x="878" y="336" class="meta">3/3</text>
+
+  <!-- Row 6: #6 Lead v5 Neon (72.7) -->
+  <text x="28" y="373" class="name">#6  Lead v5 Neon (v0.7.1)</text>
+  <text x="28" y="388" class="name-muted">greenfield-experimental/lead-neon</text>
+  <rect x="328" y="365" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="365" width="211" height="18" rx="4" fill="#95a39a"/>
+  <text x="626" y="379" class="score">72.7</text>
+  <text x="678" y="379" class="delta-neg">-3.2</text>
+  <text x="748" y="379" class="meta">$7.04</text>
+  <text x="822" y="379" class="meta">42m</text>
+  <text x="878" y="379" class="meta">3/3</text>
+
+  <!-- Row 7: #7 Classic 15-Finder (66.3) -->
+  <text x="28" y="416" class="name">#7  OG 0.1.13 Classic 15-Finder</text>
+  <text x="28" y="431" class="name-muted">15 low-effort finders vs 2 holistic reviewers (-19.5 pts)</text>
+  <rect x="328" y="408" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="408" width="192" height="18" rx="4" fill="#c28b5a"/>
+  <text x="626" y="422" class="score">66.3</text>
+  <text x="678" y="422" class="delta-neg">-9.6</text>
+  <text x="748" y="422" class="meta">$13.32</text>
+  <text x="822" y="422" class="meta">49m</text>
+  <text x="878" y="422" class="delta-neg">1/3</text>
+
+  <!-- Row 8: #8 $0 DS-Flash Raw (61.6) -->
+  <text x="28" y="459" class="name">#8  $0 DS-Flash Raw (No Curation)</text>
+  <text x="28" y="474" class="name-muted">Adding 1x Astra + 1x Opus curate lifts this +19.0 pts (#2)</text>
+  <rect x="328" y="451" width="290" height="18" rx="4" fill="#e9ece8"/>
+  <rect x="328" y="451" width="179" height="18" rx="4" fill="#c99c72"/>
+  <text x="626" y="465" class="score">61.6</text>
+  <text x="678" y="465" class="delta-neg">-14.3</text>
+  <text x="748" y="465" class="delta-pos">$0.00</text>
+  <text x="822" y="465" class="meta">41m</text>
+  <text x="878" y="465" class="meta">3/3</text>
+
+  <!-- Footer callout -->
+  <line x1="28" y1="496" x2="932" y2="496" stroke="#dcdfd6" stroke-width="1"/>
+  <text x="28" y="518" class="foot">* Overnight BOARD.md A/B verdict: OG 0.1.13 Hybrid Neon (84.7) beat OG 0.1.14 + orchestrator-seeded BOARD.md (76.7, -8.0 pts) because orchestrators</text>
+  <text x="28" y="536" class="foot">  should specify WHAT, not HOW. Also: Cyber DS ($0 Abliterated) ranked #1 (88.0-89.7) on read-only security audits; Cyber Frontier owns security coding.</text>
+</svg>

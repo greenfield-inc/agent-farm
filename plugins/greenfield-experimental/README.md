@@ -31,6 +31,19 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 | `ds-funnel` | DS-Flash Funnel + Curate (Neon) | Gemini 4 Neon high | Deterministic 3-stage `$0` funnel: 4-way Boundless DeepSeek Flash tournament -> 1x Astra High audit -> 1x Opus High polish & walkthrough (~31% lower paid spend, `#2` across 3 repos) |
 | `loop-director` (`:neon` default, `:codex`) | Loop Director (Neon) | Gemini 4 Neon high (`:neon`) or GPT-6.3 Astra high (`:codex`) | Forges problem-first 10x `LOOP_SPEC.md` (`loop-forge`) with capability-routed Phase 0 study (Astra browser/video or `$0` DS swarm), runs persistent 8h+ marathons or multi-arm Astra+Neon+Opus+DS tournaments, and steers via fresh-context `dream` checkpoints |
 
+## Benchmark results and which experimental profile to pick
+
+In our 24-run, 3-repository blind benchmark (Next.js/Redis, Node CLI, and a Go HIPAA backend, judged blind by Opus 5.6, GPT-6.3 Astra High, and Gemini 4 Neon High), two experimental profiles finished directly behind `#1 greenfield/orchestrator:neon` (`85.8`) and ahead of the `v0.1.5` baseline (`75.9`):
+
+![Agent Farm 24-Run 3-Repo Blind Benchmark Scoreboard](../../docs/assets/profile-benchmark-scoreboard.svg)
+
+| Profile | Reach for this when... | Verified benchmark result |
+| --- | --- | --- |
+| `greenfield-experimental/ds-funnel` | **High-volume features and saving frontier quota.** You want 4 `$0` DeepSeek Flash builders racing in parallel, then 1x Astra High audit and 1x Opus High polish. | **`#2` overall (`80.6`)**, `+4.7` over `0.1.5`, `3/3` pass, **`$7.78` paid (`-31%`)**, **`84%` of output tokens free**, `66m` avg. Adding 1x Astra + 1x Opus curation lifted raw `$0` DS-Flash (`61.6`) by **`+19.0` points**. |
+| `greenfield-experimental/lead-v3` | **Fast Go, dense backend, or scoped refactors** where tight code precision matters more than long HTML walkthroughs. | **`#3` overall (`77.9`)**, **`#1` on Go (`80.7`)**, `3/3` pass, **fastest average (`43m`)**, lowest output tokens (`115.8K`), **`$8.68` paid (`-23%`)**. |
+| `greenfield-experimental/loop-director` | **Open-ended 8h+ marathons and performance hunts** with measurable latency, throughput, or quality oracles. | Validated across 4 real dogfoods, shipping compiler cold-start wins and production UX/performance PRs with zero oracle tampering (`check-dream-telemetry.mjs`). |
+| `apex-hybrid` / `lead-neon` / `lead` | **Research comparisons and ablations.** | `apex-hybrid` (`73.2`, `$8.10`, `42m`) and `lead-neon` (`72.7`, `$7.04`, `42m`) passed `3/3` cleanly but trailed `ds-funnel` (`80.6`) and `lead-v3` (`77.9`). Reach for `ds-funnel` or `lead-v3` first. |
+
 ## Agents
 
 `lead`, `lead-v3` and `lead-neon` start the same agents, each through a launch link:

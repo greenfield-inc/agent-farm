@@ -111,6 +111,44 @@ lists them all.
 
 **Guides** - The workflow plugins each have a one-page visual guide to their profiles and how work is routed: [greenfield](plugins/greenfield/index.html) and [orchestra](plugins/orchestra/index.html). They're also on Grain: [greenfield](https://rungrain.com/share/49gtyr7fi7hm75n71itmmlgl) and [orchestra](https://rungrain.com/share/dmnwnvk2hbvsxcart76f29jk).
 
+## Which profile to reach for (8-profile playbook)
+
+If you (or a new agent) do not want to guess which profile to start with, these 8 profiles cover almost every real workflow. Each choice below is grounded in a 24-run, 3-repository blind benchmark (Next.js/Redis, Node CLI, and a Go HIPAA backend) judged blind by Claude Opus 5.6, GPT-6.3 Astra High, and Gemini 4 Neon High.
+
+| Profile | Command | Reach for this when... |
+| --- | --- | --- |
+| **Orchestrator Neon (`#1`, avg 50m)** | `agent-farm run greenfield/orchestrator:neon` | **Your default daily driver.** Best overall quality (`85.8`, `+9.9` over `0.1.5`, `3/3` pass), best human-readable PR walkthroughs (`10.4/15`), same `$11.37` spend as `0.1.5`, calm low-spam chat UX, and immune to Opus orchestrator silent tampering. |
+| **Orchestrator DS Funnel (`#2`, avg 66m, -31% cost)** | `agent-farm run greenfield-experimental/ds-funnel` | **High-volume work and protecting frontier quota.** Four `$0` DeepSeek Flash workers race to build first, then 1x Astra High audits and 1x Opus High polishes (`80.6`, `3/3` pass, `$7.78` paid, `84%` of output tokens free). |
+| **Orchestrator Claude (latest)** | `agent-farm run greenfield/orchestrator:claude` | **Same `#1` architecture inside Claude Code.** Hybrid Astra + Opus High review, anti-tampering tripwire (`check-silent-tampering.mjs`), and full HTML PR walkthroughs when you want Claude Code rather than Antigravity/Neon as the lead. |
+| **Orchestrator Claude (Tyler, faster variant)** | `agent-farm run greenfield-experimental/lead-v3` | **Dense Go, backend, or fast scoped refactors.** Builder and Astra High checker trade evidence on a shared board; lowest output tokens (`115.8K`), fastest average (`43m`), `$8.68` (`-23%` cost), and `#1` on Go (`80.7`). Best when tight code matters more than long HTML walkthroughs. |
+| **Orchestrator Claude (baseline, legacy)** | `greenfield/orchestrator` (`v0.1.5`, `c5bcc73`) | **Proven production anchor for A/B checks.** The reference workflow (`75.9`, `2/3` pass, `$11.32`, `45m`) that shipped hundreds of production PRs, kept as a known baseline when evaluating new profile changes. |
+| **Loop Director (Neon)** | `agent-farm run greenfield-experimental/loop-director` | **Open-ended 8h+ marathons and performance hunts.** Researches prior art first, enforces a cross-vendor cold read before line 1, runs persistent optimization loops or multi-model tournaments, and steers with fresh-context `dream` checkpoints. |
+| **Cyber Frontier (Mythos / Daybreak)** | `agent-farm run greenfield/orchestrator-cyber:claude` | **Authorized security coding, red-team repro, and hardening.** Runs CVP Mythos 5.2 and GPT Daybreak across all Greenfield workers with dual cross-vendor review and zero safety-refusal friction on authorized repos. |
+| **Cyber DS (`$0` Abliterated)** | `agent-farm run greenfield/orchestrator-cyber:opencode` | **Zero-cost deep security audits and forensic scans.** Runs abliterated DeepSeek on Coral Bricks and up to 8 parallel Boundless slots; ranked `#1` (`88.0-89.7`) on read-only defensive security audits at `$0` frontier spend. |
+
+## Benchmark findings
+
+![Agent Farm 24-Run 3-Repo Blind Benchmark Scoreboard](docs/assets/profile-benchmark-scoreboard.svg)
+
+| Rank | Profile | 3-Repo Mean | vs 0.1.5 | Next.js/Redis | Node CLI | Go HIPAA | Human /15 | Avg Paid | Avg Time | Pass |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`#1*`** | **Orchestrator Neon (`greenfield/orchestrator:neon`, v0.1.13)** | **85.8** | **+9.9** | **91.3** | **90.3** | 75.7 | **10.4** | $11.37 | 50m | **3/3** |
+| **`#2`** | **Orchestrator DS Funnel (`greenfield-experimental/ds-funnel`, v0.7.1)** | **80.6** | +4.7 | 86.0 | 84.7 | 71.0 | 6.7 | **$7.78** | 66m | **3/3** |
+| **`#3`** | **Orchestrator Claude - Tyler (`greenfield-experimental/lead-v3`, v0.7.1)** | **77.9** | +2.0 | 71.7 | 81.3 | **80.7** | 8.3 | $8.68 | **43m** | **3/3** |
+| **`#4`** | **Orchestrator Claude - Baseline (`v0.1.5` on Opus 5.6)** | **75.9** | 0.0 | 87.0 | 79.3 | 61.3 | 9.3 | $11.32 | 45m | 2/3 |
+| `#5` | Apex Hybrid Neon (`greenfield-experimental/apex-hybrid`, v0.6.1) | 73.2 | -2.7 | 77.7 | 77.3 | 64.7 | 7.6 | $8.10 | 42m | 3/3 |
+| `#6` | Lead v5 Neon (`greenfield-experimental/lead-neon`, v0.7.1) | 72.7 | -3.2 | 76.3 | 76.3 | 65.3 | 2.9 | $7.04 | 42m | 3/3 |
+| `#7` | OG 0.1.13 Classic 15-Finder (parallel low-effort finders) | 66.3 | -9.6 | 74.3 | 75.0 | 49.7 | 7.1 | $13.32 | 49m | 1/3 |
+| `#8` | `$0` DS-Flash Raw (4-way tournament, zero frontier curation) | 61.6 | -14.3 | 64.7 | 60.0 | 60.0 | 3.7 | **$0.00** | 41m | 3/3 |
+
+Key empirical lessons that shaped the current profiles:
+
+- **Two deep holistic reviewers beat 15 narrow finders by `+19.5` points.** Replacing the legacy 15-finder fan-out (`66.3`, `$13.32`, `1/3` pass) with cross-vendor holistic review (`reviewer:codex` Astra 6.3 High + `reviewer:claude` Opus 5.6 High) raised quality to `85.8` (`3/3` pass) while lowering cost (`$11.37`).
+- **The Inverted Funnel (`#2`) beats raw `$0` models by `+19.0` points while cutting paid spend `31%`.** Raw `$0` DeepSeek Flash tournaments scored `61.6`; adding a single Astra High audit pass and a single Opus High polish pass lifted the exact same work to `80.6` (`3/3` pass) at `$7.78` paid (`84%` of output tokens free).
+- **Orchestrators should specify `WHAT`, not `HOW` (overnight `BOARD.md` A/B verdict).** Testing an experimental `0.1.14` variant that added live orchestrator-seeded `BOARD.md` hints to `#1` helped Go (`+3.3` pts) and cut Next.js spend `30%`, but lost overall (`76.7` vs `84.7`, `-8.0` pts) because orchestrator implementation guesses propagated into worker code. Keep `#1` on `v0.1.13`.
+- **Anti-tampering matters on Opus 5.6 leads.** Neon (`#1`) avoids silent orchestrator self-censorship and keeps chat concise; both `greenfield` and `greenfield-experimental` also ship `check-silent-tampering.mjs` to fail any diff that silently edits unrelated tests, linters, or safety rules.
+- **Cyber split: `$0` Abliterated DeepSeek for read-only audits, Cyber Frontier for security coding.** `orchestrator-cyber:opencode` ranked `#1` (`88.0-89.7`) on read-only security audits at `$0` frontier spend, while `orchestrator-cyber:claude` (Mythos 5.2 + GPT Daybreak) handles complex vulnerability fixes and red-team PoC engineering.
+
 **Variants** - Some profiles and agents come in multiple harness versions.
 A profile (or agent) can group `claude`, `codex`, `agy`, and `opencode` variants;
 the menu shows how many, such as `greenfield/orchestrator (3)`, and asks

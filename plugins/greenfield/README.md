@@ -31,6 +31,21 @@ Every other role is an agent that a profile links to. A profile's agent starts a
 
 All three standard orchestrator variants link the same 14 agents, plus their `advisor` and `copy-editor` process helpers (`orchestrator:neon` also adds `cold-reader` on Gemini 4 Neon). `autonomous` links `implementer`, `ui-polish` and `reviewer` for rare frontier escalation while delegating 24/7 work to its 7 OpenCode specialist process children (`abliterated-sec`, `x-grok-radar`, `personal-context-graph`, `prior-art-harvester`, `proof-auditor`, `live-qa-runner`, `fix-mechanic`).
 
+## Benchmark results and which Greenfield profile to pick
+
+Across our 24-run, 3-repository blind benchmark (Next.js/Redis, Node CLI, and a Go HIPAA backend, judged blind by Opus 5.6, GPT-6.3 Astra High, and Gemini 4 Neon High), `greenfield/orchestrator:neon` (`v0.1.13`) finished **`#1` overall at `85.8`** (`+9.9` over the `v0.1.5` baseline `75.9`, `3/3` pass, `#1` human walkthrough clarity at `10.4/15`) at the same `$11.37` average paid spend (`50m` avg).
+
+![Agent Farm 24-Run 3-Repo Blind Benchmark Scoreboard](../../docs/assets/profile-benchmark-scoreboard.svg)
+
+| Profile | Reach for this when... | Benchmark note |
+| --- | --- | --- |
+| `greenfield/orchestrator:neon` | **Default daily driver** for multi-PR features, UI work, and human-friendly walkthroughs. | **`#1` (`85.8`)**, `3/3` pass, `$11.37`, `50m`. Calm, low-spam chat UX and immune to Opus orchestrator silent tampering. |
+| `greenfield/orchestrator:claude` | **Claude Code native lead** with the same `v0.1.13` Hybrid Astra + Opus High review and anti-tampering tripwire. | Shares `#1`'s two-reviewer architecture (which beat the legacy 15-finder fan-out by `+19.5` pts: `85.8` vs `66.3`). |
+| `greenfield/orchestrator-cyber:claude` | **Authorized security coding**, red-team PoC reproduction, and complex vulnerability remediation. | Runs CVP Mythos 5.2 and GPT Daybreak across all Greenfield workers with dual cross-vendor review. |
+| `greenfield/orchestrator-cyber:opencode` | **Zero-cost deep security audits** and forensic scans on authorized repos. | Ranked **`#1` (`88.0-89.7`)** on read-only defensive security audits using Coral Bricks + up to 8 parallel Boundless abliterated DeepSeek slots at `$0` frontier spend. |
+
+**Why `v0.1.13` stayed without live orchestrator-seeded `BOARD.md` hints:** An overnight 3-repo A/B test (`0.1.14` vs `0.1.13`) showed that having the orchestrator pre-seed implementation details on a shared `BOARD.md` helped Go (`+3.3` pts) but dropped overall score `-8.0` pts (`76.7` vs `84.7`) because orchestrator implementation guesses propagated into worker code. Let the orchestrator own `WHAT` and acceptance criteria, and let fresh workers own `HOW`. For subscription-saving `$0` DeepSeek builds (`#2`, `-31%` paid cost), fast Go/backend loops (`#3`, `43m`), and 8h+ autonomous marathons (`loop-director`), see [greenfield-experimental](../greenfield-experimental/README.md).
+
 ## Agents
 
 Each agent below also runs on its own, with no parent: `agent-farm run greenfield/<agent>[:claude|:codex]`. An agent with both versions is a variant set (`agents/<name>.yaml`); the others are single agents and take no suffix.
