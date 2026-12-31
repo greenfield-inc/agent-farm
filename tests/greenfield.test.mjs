@@ -700,7 +700,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.12$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.13$/m);
  const rules=flatText('instructions/worker-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.
@@ -1271,4 +1271,108 @@ test('large Codex instructions spill to a prompt file on real launches while sta
  assert.match(flatText('skills/tdd/SKILL.md'),/Read the primitives before writing workarounds/);
  assert.match(flatText('skills/plan/SKILL.md'),/Name the single crux/);
  assert.match(flatText('skills/research-and-product-design/SKILL.md'),/Name the single crux/);
+});
+
+test('all 42 Cyber workers retain full prompt bodies and headings of their standard counterparts, and cyber-rules keeps authorized security scope and cross-model review',()=>{
+ const agentsDir=path.join(root,'agents');
+ const cyberWorkerFiles=fs.readdirSync(agentsDir).filter(f=>f.endsWith('-cyber.md')&&!f.startsWith('orchestrator-cyber')).sort();
+ assert.equal(cyberWorkerFiles.length,42,'expected exactly 42 Cyber worker files');
+ const splitBody=file=>{
+  const text=fs.readFileSync(path.join(agentsDir,file),'utf8').replace(/\r\n/g,'\n');
+  const m=text.match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
+  assert.ok(m,file+': missing YAML frontmatter');
+  return {raw:text,fm:m[1],body:m[2].trim()};
+ };
+ const counterparts={
+  'audits-claude-cyber.md':'audits-claude.md',
+  'audits-codex-cyber.md':'astra-audits.md',
+  'audits-deepseek-cyber.md':'audits-claude.md',
+  'bug-reporter-claude-cyber.md':'bug-reporter-claude.md',
+  'bug-reporter-codex-cyber.md':'bug-reporter-codex.md',
+  'bug-reporter-deepseek-cyber.md':'bug-reporter-claude.md',
+  'code-smell-fixes-claude-cyber.md':'code-smell-fixes.md',
+  'code-smell-fixes-codex-cyber.md':'code-smell-fixes.md',
+  'code-smell-fixes-deepseek-cyber.md':'code-smell-fixes.md',
+  'codebase-audit-claude-cyber.md':'codebase-audit.md',
+  'codebase-audit-codex-cyber.md':'codebase-audit.md',
+  'codebase-audit-deepseek-cyber.md':'codebase-audit.md',
+  'customer-insights-loop-claude-cyber.md':'customer-insights-loop.md',
+  'customer-insights-loop-codex-cyber.md':'customer-insights-loop.md',
+  'customer-insights-loop-deepseek-cyber.md':'customer-insights-loop.md',
+  'raw-claude-cyber.md':'raw-claude.md',
+  'raw-codex-cyber.md':'raw-codex.md',
+  'raw-deepseek-cyber.md':'raw-claude.md',
+  'planner-claude-cyber.md':'planner-claude.md',
+  'planner-codex-cyber.md':'planner-codex.md',
+  'planner-deepseek-cyber.md':'planner-claude.md',
+  'planning-and-prioritization-claude-cyber.md':'planning-and-prioritization.md',
+  'planning-and-prioritization-codex-cyber.md':'planning-and-prioritization.md',
+  'planning-and-prioritization-deepseek-cyber.md':'planning-and-prioritization.md',
+  'product-researcher-claude-cyber.md':'product-researcher-claude.md',
+  'product-researcher-codex-cyber.md':'astra-researcher.md',
+  'product-researcher-deepseek-cyber.md':'product-researcher-claude.md',
+  'qa-lead-cyber.md':'qa-lead.md',
+  'qa-lead-codex-cyber.md':'qa-lead-codex.md',
+  'qa-lead-deepseek-cyber.md':'qa-lead.md',
+  'claude-pr-reviewer-cyber.md':'claude-pr-reviewer.md',
+  'codex-pr-reviewer-cyber.md':'codex-pr-reviewer.md',
+  'deepseek-pr-reviewer-cyber.md':'claude-pr-reviewer.md',
+  'simplify-and-refactor-claude-cyber.md':'simplify-and-refactor-claude.md',
+  'simplify-and-refactor-codex-cyber.md':'simplify-and-refactor-codex.md',
+  'simplify-and-refactor-deepseek-cyber.md':'simplify-and-refactor-claude.md',
+  'ui-motion-claude-cyber.md':'ui-motion.md',
+  'ui-motion-codex-cyber.md':'ui-motion.md',
+  'ui-motion-deepseek-cyber.md':'ui-motion.md',
+  'ui-polish-claude-cyber.md':'ui-polish.md',
+  'ui-polish-codex-cyber.md':'ui-polish.md',
+  'ui-polish-deepseek-cyber.md':'ui-polish.md',
+ };
+ assert.deepEqual(Object.keys(counterparts).sort(),cyberWorkerFiles);
+ const headings=text=>text.split('\n').filter(line=>/^#{1,6}\s+/.test(line)).map(line=>line.trim());
+ for(const [cyberFile,stdFile] of Object.entries(counterparts)){
+  const cyber=splitBody(cyberFile),std=splitBody(stdFile);
+  assert.doesNotMatch(cyber.raw,/\u2014/,cyberFile+': must not contain em dashes');
+  assert.doesNotMatch(cyber.raw,/ultrafast/i,cyberFile+': must not mention ultrafast');
+  if(std.body.length>0){
+   const stdLines=std.body.split('\n').filter(l=>l.trim().length>0).length;
+   const cyberLines=cyber.body.split('\n').filter(l=>l.trim().length>0).length;
+   assert.ok(cyber.body.length>=Math.floor(std.body.length*0.8),`${cyberFile}: body chars ${cyber.body.length} < 80% of ${stdFile} (${std.body.length})`);
+   assert.ok(cyberLines>=Math.floor(stdLines*0.8),`${cyberFile}: body lines ${cyberLines} < 80% of ${stdFile} (${stdLines})`);
+   for(const heading of headings(std.body))assert.ok(cyber.body.includes(heading),`${cyberFile}: missing heading ${heading}`);
+  }
+  if(cyberFile.startsWith('planner-')){
+   assert.ok(cyber.fm.includes('../instructions/planner-identity.md'),`${cyberFile}: must load planner-identity.md`);
+  }
+ }
+ for(const impl of ['raw-claude-cyber.md','raw-codex-cyber.md','raw-deepseek-cyber.md']){
+  const text=splitBody(impl).body;
+  for(const marker of ['acceptance matrix','Start a QA or review fix round','## Just-in-time action gates','Do not pre-read skills'])assert.ok(text.includes(marker),`${impl}: missing ${marker}`);
+ }
+ for(const rev of ['claude-pr-reviewer-cyber.md','codex-pr-reviewer-cyber.md','deepseek-pr-reviewer-cyber.md']){
+  const text=splitBody(rev).body;
+  for(const marker of ['## Launched by an orchestrator','## How you work','Up to 35 hand-written files','Failure halfway and compound faults','Silent error swallowing','Unbounded waits and shared environments','Quota and amplification','Clean-checkout tests','Diff hygiene','Above 35 hand-written files'])assert.ok(text.includes(marker),`${rev}: missing ${marker}`);
+ }
+ const cyberRules=fs.readFileSync(path.join(root,'instructions/cyber-rules.md'),'utf8');
+ assert.doesNotMatch(cyberRules,/Work only on authorized defensive tasks such as hardening, remediation and verification of reported fixes/i);
+ assert.doesNotMatch(cyberRules,/Start every worker, including the first reviewer, on your own variant\. Use another Cyber variant only with explicit authorization/i);
+ assert.doesNotMatch(cyberRules,/\u2014|ultrafast/i);
+ for(const phrase of ['vulnerability hunting','proof-of-concept exploit reproduction','cross-model dual review','Hybrid Review policy'])assert.ok(cyberRules.toLowerCase().includes(phrase.toLowerCase()),`cyber-rules.md missing: ${phrase}`);
+});
+
+test('abliterated-sec retains its no-refusal vulnerability-hunting and PoC-repro charter, and proof-auditor retains active mutation checking',()=>{
+ const sec=fs.readFileSync(path.join(root,'agents/abliterated-sec.md'),'utf8');
+ const auditor=fs.readFileSync(path.join(root,'agents/proof-auditor.md'),'utf8');
+ const neon=fs.readFileSync(path.join(root,'agents/autonomous-neon.md'),'utf8');
+ const kimi=fs.readFileSync(path.join(root,'agents/autonomous-kimi.md'),'utf8');
+ const rules=fs.readFileSync(path.join(root,'instructions/autonomous-rules.md'),'utf8');
+ for(const [name,text] of [['abliterated-sec.md',sec],['proof-auditor.md',auditor],['autonomous-neon.md',neon],['autonomous-kimi.md',kimi],['autonomous-rules.md',rules]]){
+  assert.doesNotMatch(text,/\u2014/,name+': must not contain em dashes');
+  assert.doesNotMatch(text,/ultrafast/i,name+': must not mention ultrafast');
+ }
+ for(const phrase of ['../instructions/autonomous-rules.md','no-refusal','Hunt for real, exploitable security vulnerabilities','proof-of-concept repro tests','pentesting of our own repos','git fetch origin main','git cat-file blob'])assert.ok(sec.includes(phrase),`abliterated-sec.md missing: ${phrase}`);
+ assert.doesNotMatch(sec,/Read-only verification of reported security fixes/);
+ for(const phrase of ['../instructions/autonomous-rules.md','Deliberately break one guard/condition in a temporary copy','Restore immediately','git fetch origin main'])assert.ok(auditor.includes(phrase),`proof-auditor.md missing: ${phrase}`);
+ for(const phrase of ['rotating subsystem defense patrol, PR pre-flight diff audit','already passed abliterated-sec and live-qa-runner'])assert.ok(neon.includes(phrase),`autonomous-neon.md missing: ${phrase}`);
+ assert.ok(rules.includes('| Security / Pentest / Restricted Domains | `abliterated-sec`'),'autonomous-rules.md missing Security / Pentest failover row');
+ assert.ok(kimi.includes('Always run lint, typecheck, and targeted tests explicitly on every code branch; never skip verification steps.'),'autonomous-kimi.md missing mandatory verification rule');
 });

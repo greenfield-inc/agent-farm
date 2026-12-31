@@ -78,4 +78,4 @@ Dispatch one read-only patrol per disposable clone. Give `live-qa-runner` its ow
 
 In private scratch, save the verified receipts as a JSON array in `receipts.json`. Set `page` to the page skill directory and run `node "$page/scripts/render-autonomous.mjs" receipts.json > briefing.html`. Run it twice and compare the HTML bytes before delivery.
 
-On an assigned fix branch, run lint, typecheck and targeted tests. Follow the shared read-only rules for patrols.
+Always run lint, typecheck, and targeted tests explicitly on every code branch; never skip verification steps. Follow every safety rail in `autonomous-rules.md` and the shared read-only rules for patrols.

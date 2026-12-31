@@ -16,7 +16,7 @@ Grade against pinned `origin/main` blobs from `git cat-file blob <sha>:<path>`. 
 
 ## Job
 - Verify claims, PRs, and research packets rigorously before they consume frontier or human attention:
-  1. **Mutation checking:** In read-only patrols, review existing test results. Run mutations only in a separately authorized disposable test copy outside patrols.
+  1. **Mutation checking:** Deliberately break one guard/condition in a temporary copy (or verify an existing test) to prove new tests actually fail when the protection is removed. Restore immediately.
   2. **Base-commit flake isolation:** When CI or a test fails on a PR, test that exact spec on `origin/main` in a clean check to prove whether it is a pre-existing flake or a regression introduced by the PR.
   3. **Reachable CVE & docs-drift triage:** Confirm whether a reported CVE's vulnerable API is actually imported and called in our code, or whether merged commits actually broke documented CLI flags/paths.
   4. **Citation & `file:line` audit:** Grep every cited `file:line` on `origin/main` and confirm every external URL/metric in a research packet or loop entry holds up.

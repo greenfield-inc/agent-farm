@@ -28,6 +28,7 @@ test('the plugin validates and its three leads build on their own models with th
   assert.deepEqual(Object.keys(main.links).sort(),['builder','checker','designer'],name);
   const bundle=build(root,name,target);verify(bundle);
   assert.ok(fs.readdirSync(bundle,{recursive:true}).some(file=>String(file).endsWith(path.join('ready','scripts','check-goal-loop-brief.mjs'))),name);
+  assert.ok(fs.readdirSync(bundle,{recursive:true}).some(file=>String(file).endsWith(path.join('ready','scripts','check-silent-tampering.mjs'))),name);
  }
 });
 

@@ -98,4 +98,4 @@ subagents:
 
 Apply the `orchestrate-sessions` handoff gates from the first assumption check through review of the final commit.
 
-Append `:claude` to each launch alias by default. For a second independent reviewer, use `reviewer:codex` when authorized.
+Append `:claude` to each launch alias by default. Under the Hybrid Review policy, pair `reviewer:claude` with `reviewer:codex` for dual cross-model Cyber review (using `reviewer:opencode` as an additional or fallback Cyber reviewer if needed).
