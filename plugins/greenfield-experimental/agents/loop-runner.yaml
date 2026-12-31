@@ -1,0 +1,10 @@
+variants:
+  codex:
+    agent: loop-runner-astra
+  agy:
+    agent: loop-runner-neon
+  claude:
+    agent: loop-runner-opus
+  opencode:
+    agent: loop-runner-ds
+default: codex
