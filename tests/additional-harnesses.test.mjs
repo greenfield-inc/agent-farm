@@ -255,7 +255,8 @@ test('OpenCode launch and login keep native runtime files but isolate user, proj
 test('unsupported new-harness features fail explicitly instead of falling into Codex behavior',t=>{
  for(const harness of ['agy','opencode']){
   const f=fixture(t,harness);
-  const acp=acpLaunch(build(f.root,'planner',f.target),'main',f.options);
+  const bin=path.join(f.base,'acp-bin');fs.mkdirSync(bin,{recursive:true});writeHarness(bin,harness,'process.exit(0);\n');
+  const acp=acpLaunch(build(f.root,'planner',f.target),'main',{...f.options,env:{...f.env,PATH:bin}});
   assert.equal(acp.harness,harness);
   assert.deepEqual(acp.adapter,{bin:harness,native:true});
   f.put('agents/helper.yaml',`harness: ${harness}\nmodel: ${model(harness)}\n`);
