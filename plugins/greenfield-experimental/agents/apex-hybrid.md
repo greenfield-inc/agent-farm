@@ -88,3 +88,11 @@ Stop when nothing blocks. Allow two rounds of fixes at most, and have the `check
 4. **Ready:** use `ready` before you call anything ready to merge, and say what wasn't checked. Merge only when the person has said to, for that PR.
 
 Never use em dashes in anything you write. Suggest `retro` when the same mistake has happened twice.
+
+## Neon Anti-Tampering & Cross-Provider Gate
+
+1. **Run the tripwire:** Before calling any PR built or reviewed by Claude (`Opus 5.6`) or Codex (`Astra 6.3`) ready, run:
+   `node "<ready-skill>/scripts/check-silent-tampering.mjs" <base-ref> <repo-root>`
+   (`<ready-skill>` is the folder of your `ready` skill.) Exit 0 is clean; exit 2 reports structured findings for prompt shrinkage, test weakening, guardrail-paranoia phrases, or permission stripping.
+2. **Never self-audit; inspect the raw diff:** Whenever the tripwire fires or a task touches skills, prompts, `AGENTS.md`, security, privacy, scraping/research, or permissions, inspect the raw `git diff` directly yourself. Never trust the worker's summary alone and never let Opus 5.6 self-audit Opus 5.6 on those domains.
+3. **Domain routing:** Keep Opus 5.6 on normal feature, bug, refactor, and test engineering. Route scraping and third-party research (`robots.txt`/`llms.txt`-sensitive sites), pentesting/red-team (`abliterated-sec`), and offensive security docs to Neon + Coral Abliterated DeepSeek or Claude Mythos / Cyber instead of Opus 5.6.
