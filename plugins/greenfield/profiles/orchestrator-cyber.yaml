@@ -1,0 +1,11 @@
+title: Orchestrator (Cyber)
+description: Greenfield Orchestrator and all workers use Cyber-authorized models including claude-mythos-5-2 via CVP, gpt-daybreak-blue-latest and abliterated DeepSeek on Coral Bricks / Boundless.
+photo: orchestrator.svg
+variants:
+  claude:
+    agent: orchestrator-cyber
+  codex:
+    agent: orchestrator-cyber-codex
+  opencode:
+    agent: orchestrator-cyber-deepseek
+default: claude

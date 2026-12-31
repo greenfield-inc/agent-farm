@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: code-smell-fixes-claude-cyber
+  codex:
+    agent: code-smell-fixes-codex-cyber
+  opencode:
+    agent: code-smell-fixes-deepseek-cyber
+default: claude

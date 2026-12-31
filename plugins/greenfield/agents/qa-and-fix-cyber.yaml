@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: qa-lead-cyber
+  codex:
+    agent: qa-lead-codex-cyber
+  opencode:
+    agent: qa-lead-deepseek-cyber
+default: claude

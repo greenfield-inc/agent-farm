@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: planning-and-prioritization-claude-cyber
+  codex:
+    agent: planning-and-prioritization-codex-cyber
+  opencode:
+    agent: planning-and-prioritization-deepseek-cyber
+default: claude

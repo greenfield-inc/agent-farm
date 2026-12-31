@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: bug-reporter-claude-cyber
+  codex:
+    agent: bug-reporter-codex-cyber
+  opencode:
+    agent: bug-reporter-deepseek-cyber
+default: claude

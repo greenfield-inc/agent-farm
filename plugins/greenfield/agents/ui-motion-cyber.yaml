@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: ui-motion-claude-cyber
+  codex:
+    agent: ui-motion-codex-cyber
+  opencode:
+    agent: ui-motion-deepseek-cyber
+default: claude

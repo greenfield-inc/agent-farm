@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: codebase-audit-claude-cyber
+  codex:
+    agent: codebase-audit-codex-cyber
+  opencode:
+    agent: codebase-audit-deepseek-cyber
+default: claude

@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: claude-pr-reviewer-cyber
+  codex:
+    agent: codex-pr-reviewer-cyber
+  opencode:
+    agent: deepseek-pr-reviewer-cyber
+default: claude

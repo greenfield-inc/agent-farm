@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: planner-claude-cyber
+  codex:
+    agent: planner-codex-cyber
+  opencode:
+    agent: planner-deepseek-cyber
+default: claude

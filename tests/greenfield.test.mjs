@@ -98,10 +98,40 @@ test('agents moved from dcouple resolve from greenfield, and the dropped ones do
  assert.ok(qa.nodes.main.skills.includes('pr-test-automation'));
 });
 
-test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with role-specific reasoning',()=>{
+const cyberLeads=['orchestrator-cyber','orchestrator-cyber-codex','orchestrator-cyber-deepseek'];
+
+test('Cyber leads, launch links and process helpers stay on the selected Cyber models',()=>{
+ const {resolve}=profileCatalog(root);
+ const base=resolve('orchestrator-cyber');
+ assert.equal(base.display.title,'Orchestrator (Cyber)');
+ assert.equal(base.nodes.main.model,'claude-mythos-5-2');
+ const roles=Object.keys(resolve('orchestrator').nodes.main.links).sort();
+ for(const [harness,model] of [['claude','claude-mythos-5-2'],['codex','gpt-daybreak-blue-latest'],['opencode','coral/deepseek-v4.1-flash-abliterated-value']]){
+  const lead=resolve('orchestrator-cyber:'+harness);
+  assert.deepEqual(Object.keys(lead.nodes.main.links).sort(),roles);
+  const team=new Map([['lead',lead]]);
+  for(const [role,link] of Object.entries(lead.nodes.main.links)){
+   assert.equal(link.agent,'greenfield/'+role+'-cyber');
+   assert.ok(link.variants.includes(harness),role);
+   team.set(role,resolve(link.agent.replace(/^greenfield\//,'')+':'+harness,{agentOnly:true}));
+  }
+  for(const [role,{nodes}] of team){
+   for(const node of Object.values(nodes)){
+    assert.deepEqual([node.harness,node.model],[harness,model],role+' '+node.name);
+    if(harness!=='opencode')assert.equal(node.reasoning_effort,role==='reviewer'?'high':'medium',node.name);
+    for(const [alias,link] of Object.entries(node.links??{})){
+     assert.equal(link.agent,lead.nodes.main.links[alias].agent);
+     if(role!=='lead'&&role!=='customer-insights-loop')assert.equal(link.variant,harness,node.name);
+    }
+   }
+  }
+ }
+});
+
+test('every standard greenfield Codex role runs gpt-6.3-astra on standard speed, with role-specific reasoning',()=>{
  let codexNodes=0;
  for(const {ref:profile,resolved} of entries())for(const node of Object.values(resolved.nodes)){
-  if(node.harness!=='codex')continue;codexNodes++;
+  if(profile.includes('-cyber')||node.harness!=='codex')continue;codexNodes++;
   const effort=['advisor','planner-codex','business-codex','astra-researcher','socrates','codex-pr-reviewer'].includes(node.name)?'high':
    ['business-spec-reviewer','business-artifact-reviewer'].includes(node.name)?'low':'medium';
   assert.deepEqual([node.model,node.reasoning_effort,node.speed],['gpt-6.3-astra',effort,undefined],`${profile} ${node.name}`);
@@ -109,9 +139,9 @@ test('every greenfield Codex role runs gpt-6.3-astra on standard speed, with rol
  assert.ok(codexNodes>20,`expected many Codex nodes, saw ${codexNodes}`);
 });
 
-test('greenfield has four profiles (including autonomous) and 14 orchestrator links, all orchestrators link the same agents, and no removed name or old variant survives',()=>{
+test('Greenfield profiles, standard orchestration links and supported variants',()=>{
  const profiles=fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace(/\.yaml$/,'')).sort();
- assert.deepEqual(profiles,['autonomous','business','orchestrator','seo']);
+ assert.deepEqual(profiles,['autonomous','business','orchestrator','orchestrator-cyber','seo']);
  for(const [name,title] of [['orchestrator','Orchestrator'],['autonomous','Autonomous'],['business','Business'],['seo','SEO']]){
   const resolved=resolveProfile(root,name);
   assert.equal(resolved.display.title,title,name);assert.ok(resolved.display.description,name);
@@ -143,12 +173,12 @@ test('greenfield has four profiles (including autonomous) and 14 orchestrator li
  for(const {resolved} of all)for(const link of Object.values(resolved.nodes.main.links??{}))assert.equal(link.any,undefined);
  const agentFiles=fs.readdirSync(path.join(root,'agents')).filter(file=>file.endsWith('.md')).map(file=>file.replace(/\.md$/,''));
  assert.deepEqual(agentFiles.filter(agent=>!reached.has(agent)),[]);
- // The removed names are gone, and only orchestrator/autonomous offer neon/opencode variants.
+ // The removed names are gone, and special variants stay scoped to their profiles and workers.
  const walk=dir=>fs.readdirSync(dir,{withFileTypes:true}).flatMap(entry=>{const file=path.join(dir,entry.name);return entry.isDirectory()?walk(file):[file];});
  for(const file of walk(root)){
   const relative=path.relative(root,file).replace(/\\/g,'/');assert.doesNotMatch(relative,/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
   assert.doesNotMatch(fs.readFileSync(file,'utf8'),/free-range|seo-orchestrator|implementer-codex|process-cleanup/,relative);
-  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||(relative==='profiles/autonomous.yaml'&&['neon','opencode'].includes(variant))||['claude','codex'].includes(variant),relative+': '+variant);}
+  if(/^(profiles|agents)\/[^/]+\.yaml$/.test(relative)){const variants=Object.keys(parse(fs.readFileSync(file,'utf8')).variants??{});for(const variant of variants)assert.ok((relative==='profiles/orchestrator.yaml'&&variant==='neon')||(relative.endsWith('-cyber.yaml')&&variant==='opencode')||(relative==='profiles/autonomous.yaml'&&['neon','opencode'].includes(variant))||['claude','codex'].includes(variant),relative+': '+variant);}
  }
  for(const removed of ['free-range','process-cleanup','seo-orchestrator','implementer-codex','seo-codex'])assert.throws(()=>resolveProfile(root,removed),undefined,removed);
 });
@@ -544,7 +574,7 @@ test('every agent whose own text or skills point to the standing rules loads the
 });
 
 // Skills an orchestrator bundles name the worker rules only to say what a worker does.
-const withoutWorkerRules=new Set(['orchestrator','orchestrator-codex','orchestrator-neon','seo',...Object.keys(withoutStandingRules)]);
+const withoutWorkerRules=new Set([...cyberLeads,'orchestrator','orchestrator-codex','orchestrator-neon','seo',...Object.keys(withoutStandingRules)]);
 
 test('every agent whose own text or skills point to the worker rules loads them, except orchestrators and ui-polish',()=>{
  const missing=new Set();
@@ -670,7 +700,7 @@ test('no Greenfield skill or rule asks for a secret in chat: the host secret pro
 });
 
 test('greenfield 0.0.53: with a host question mechanism, asking and relaying follow the host\'s injected instructions; needs_you carries why and summary (J9)',()=>{
- assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.11$/m);
+ assert.match(fs.readFileSync(path.join(root,'plugin.yaml'),'utf8'),/^version: 0\.1\.12$/m);
  const rules=flatText('instructions/worker-rules.md');
  for(const rule of ['**When the host has its own question mechanism**','its injected instructions decide which mechanism to use','these rules never restate them','"why": "Invoice PDFs are renamed on export','"summary": "/abs/bundle/options.html"',"Follow the host's instructions for any length or display limits.","Use the format the host's instructions accept.",'When the host has its own question mechanism, use it as its instructions say. Otherwise, on Claude, use the harness question tool (`AskUserQuestion`)'])assert.ok(rules.includes(rule),rule);
  // #205's ban on passing the status file is gone, and host card rules are not restated here.
@@ -1194,7 +1224,7 @@ test('with no host, the orchestrator still finds how to launch, ask, wait, show 
 test('every agent that does the work gets the worker rules after the standing rules, and coordinators lead with Coordination',()=>{
  const order={};
  for(const {resolved} of entries())for(const node of Object.values(resolved.nodes))if(node.instructions?.includes('# Standing rules'))order[node.name]=['# Coordination','# Standing rules','# Worker rules'].filter(h=>node.instructions.includes(h)).sort((a,b)=>node.instructions.indexOf(a)-node.instructions.indexOf(b)).map(h=>h.slice(2));
- const coordinators={orchestrator:['Coordination','Standing rules'],'orchestrator-codex':['Coordination','Standing rules'],'orchestrator-neon':['Coordination','Standing rules'],seo:['Coordination','Standing rules'],...Object.fromEntries(['customer-insights-loop','autonomous-neon','autonomous-kimi','autonomous-opus','autonomous-astra'].map(name=>[name,['Coordination','Standing rules','Worker rules']]))};
+ const coordinators={...Object.fromEntries(cyberLeads.map(name=>[name,['Coordination','Standing rules']])),orchestrator:['Coordination','Standing rules'],'orchestrator-codex':['Coordination','Standing rules'],'orchestrator-neon':['Coordination','Standing rules'],seo:['Coordination','Standing rules'],...Object.fromEntries(['customer-insights-loop','customer-insights-loop-claude-cyber','customer-insights-loop-codex-cyber','customer-insights-loop-deepseek-cyber','autonomous-neon','autonomous-kimi','autonomous-opus','autonomous-astra'].map(name=>[name,['Coordination','Standing rules','Worker rules']]))};
  assert.ok(Object.keys(order).length>=22);
  for(const [name,found] of Object.entries(order))assert.deepEqual(found,coordinators[name]??['Standing rules','Worker rules'],name);
 });

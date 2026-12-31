@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: raw-claude-cyber
+  codex:
+    agent: raw-codex-cyber
+  opencode:
+    agent: raw-deepseek-cyber
+default: claude
