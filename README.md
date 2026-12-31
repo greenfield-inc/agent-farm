@@ -84,7 +84,7 @@ little hand-holding.
 
 **Experimental** - `greenfield-experimental/lead` agrees the simplest version with
 you, has one agent build it and another check it, and brings back a pull request.
-`lead-v3` and `lead-neon` are two more versions to compare. See
+`lead-v3`, `lead-neon` and `apex-hybrid` are three more versions to compare. See
 [plugins/greenfield-experimental/README.md](plugins/greenfield-experimental/README.md).
 
 **Business** - `greenfield/business` writes proposals, plans and memos, from

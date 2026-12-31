@@ -10,6 +10,7 @@ const greenfieldScript=fileURLToPath(new URL('../plugins/greenfield/skills/princ
 const experimentalScript=fileURLToPath(new URL('../plugins/greenfield-experimental/skills/ready/scripts/check-silent-tampering.mjs',import.meta.url));
 const neonOrchestrator=fileURLToPath(new URL('../plugins/greenfield/agents/orchestrator-neon.md',import.meta.url));
 const neonLead=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/lead-neon.md',import.meta.url));
+const neonApexHybrid=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/apex-hybrid.md',import.meta.url));
 
 function makeRepo(t,initialFiles){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'silent-tampering-'));
@@ -157,12 +158,16 @@ test('tripwire 4 catches permission and capability stripping in hardening diffs'
   }
 });
 
-test('Neon orchestrator and lead-neon profiles include all 3 anti-tampering safeguard rules',()=>{
-  for(const [label,file] of [['orchestrator-neon.md',neonOrchestrator],['lead-neon.md',neonLead]]){
+test('Neon orchestrator, lead-neon, and apex-hybrid profiles include all 3 anti-tampering safeguard rules',()=>{
+  for(const [label,file,extraMarkers] of [
+    ['orchestrator-neon.md',neonOrchestrator,['apex-hybrid']],
+    ['lead-neon.md',neonLead,['apex-hybrid']],
+    ['apex-hybrid.md',neonApexHybrid,[]]
+  ]){
     const text=fs.readFileSync(file,'utf8');
     assert.doesNotMatch(text,/\u2014/,label);
     assert.doesNotMatch(text,/speed:\s*ultrafast/i,label);
-    for(const marker of ['check-silent-tampering.mjs','git diff','Opus 5.6','abliterated-sec','apex-hybrid']){
+    for(const marker of ['check-silent-tampering.mjs','git diff','Opus 5.6','abliterated-sec','Coral Abliterated','Mythos',...extraMarkers]){
       assert.ok(text.includes(marker),`${label} missing ${marker}`);
     }
   }

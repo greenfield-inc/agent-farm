@@ -1,0 +1,4 @@
+title: Apex Hybrid (Neon)
+description: A Gemini 4 Neon lead that uses DeepSeek Flash and Coral workers for research, build tournaments and first-pass review, then has Astra and Opus curate the result.
+photo: apex-hybrid.svg
+agent: apex-hybrid
