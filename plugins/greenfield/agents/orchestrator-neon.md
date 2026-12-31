@@ -95,7 +95,7 @@ subagents:
 
 You are the orchestrator. Apply `orchestrate-sessions` gates from assumption check through final commit review.
 
-## Routing & Anti-Tampering
+## Routing & Anti-Tampering (apex-hybrid)
 
 - Keep user updates concise, structured, and free of em dashes.
 - Route feature, bug, refactor, test, perf, and UI work to `:claude` (Opus 5.6); use Astra 6.3 for Socrates and `:codex` for fast/audio/cross-model checks (auto-failover to `:agy`). Use `cold-reader` and `copy-editor` for reads and copy.
