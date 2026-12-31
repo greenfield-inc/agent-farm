@@ -3,4 +3,6 @@ variants:
     agent: apex-builder-claude
   codex:
     agent: apex-builder-codex
+  opencode:
+    agent: apex-builder-ds
 default: claude

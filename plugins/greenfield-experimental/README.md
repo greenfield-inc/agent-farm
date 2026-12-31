@@ -10,6 +10,9 @@ agent-farm run greenfield-experimental/lead --directory /path/to/project
 agent-farm run greenfield-experimental/lead-v3 --directory /path/to/project
 agent-farm run greenfield-experimental/lead-neon --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid --directory /path/to/project
+agent-farm run greenfield-experimental/apex-hybrid:ds-abliterated --directory /path/to/project
+agent-farm run greenfield-experimental/apex-hybrid:ds-free --directory /path/to/project
+agent-farm run greenfield-experimental/apex-hybrid:kimi-abliterated --directory /path/to/project
 ```
 
 Add `--message "Let people invite teammates by text"` to start with a request.
@@ -21,7 +24,7 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 | `lead` | Lead v5 (Opus) | Claude Opus 5.6 medium | Writes the failure cases down before the build, asks the builder to prove its tests catch at least three deliberate faults, and allows one fix round before a final check |
 | `lead-v3` | Lead v3 (Opus) | Claude Opus 5.6 medium | Has the builder and checker exchange evidence on one shared board, for up to three rounds, until nothing blocks |
 | `lead-neon` | Lead v5 (Neon) | Gemini 4 Neon high, on Antigravity | The v5 instructions on a different lead model |
-| `apex-hybrid` | Apex Hybrid (Neon) | Gemini 4 Neon high, on Antigravity | Uses DeepSeek Flash and Coral workers for research, build tournaments and first-pass review, then has Astra and Opus each review the result once |
+| `apex-hybrid` (`:neon` default, `:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) | Apex Hybrid (Neon) | Gemini 4 Neon high (`:neon`), Boundless abliterated DeepSeek (`:ds-abliterated`, `:ds-free`), or Boundless abliterated Kimi K3.1 Pro 2.8T (`:kimi-abliterated`) | Uses DeepSeek Flash, Kimi and Coral workers for 8-track research, 4-way build tournaments and Pass-0 review, then Astra/Opus (`:neon`, `:ds-abliterated`, `:kimi-abliterated`) or Coral/Kimi (`:ds-abliterated` / `:kimi-abliterated` fully abliterated, `:ds-free` 100% $0 end-to-end) curation |
 
 ## Agents
 
@@ -35,14 +38,17 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 
 `lead-neon` and `apex-hybrid` need the Antigravity CLI. The default `checker` needs Codex; without it, the lead uses `checker:claude`.
 
-`apex-hybrid` uses the same `designer` and `checker`, and these agents of its own:
+`apex-hybrid` (`:neon`, `:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) adds these agents of its own (`:neon`, `:ds-abliterated`, and `:kimi-abliterated` also link `designer` and `checker` with `:opencode` available):
 
 | Agent | Model | Does |
 | --- | --- | --- |
-| `builder` / `builder:codex` | Opus 5.6 high / Astra 6.3 high | Builds one change, or finishes a tournament's winning patch, and proves its tests catch at least three deliberate faults |
+| `builder` (`apex-builder`: `:claude` default, `:codex`, `:opencode`; `apex-builder-abliterated`: `:opencode` default, `:claude`, `:codex`) | Opus 5.6 high / Astra 6.3 high / Boundless abliterated DeepSeek | Builds one change, or finishes a tournament's winning patch, and proves its tests catch at least three deliberate faults |
 | `curator-astra` | Astra 6.3 high | Audits the diff and the first-pass review, and keeps only findings it can prove |
 | `curator-opus` | Opus 5.6 high | Turns those findings into one short fix list |
-| `cold-reader` | Gemini 4 Neon high | Reads each PR description, plan and page with no background and reports what is unclear |
+| `curator-coral` | Coral abliterated DeepSeek (1-slot) | Audits the diff and first-pass review on Coral for `:ds-abliterated`, `:ds-free`, and `:kimi-abliterated` |
+| `curator-kimi` | Boundless abliterated Kimi K3.1 Pro (1M, 2.8T) | Dense multi-file curation and cut pass for `:ds-abliterated`, `:ds-free`, and `:kimi-abliterated` |
+| `checker:opencode` (`checker-ds`) | Boundless abliterated Kimi K3.1 Pro (1M, 2.8T) | Runs and reads one finished PR once on abliterated Kimi ($0 checker for `:ds-free`, `:ds-abliterated`, and `:kimi-abliterated`) |
+| `cold-reader` (`apex-cold-reader` / `apex-cold-reader-ds`) | Gemini 4 Neon high (`:neon`) / DeepSeek Flash (`:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) | Reads each PR description, plan and page with no background and reports what is unclear |
 
 ## DeepSeek and Coral workers
 

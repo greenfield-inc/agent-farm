@@ -33,9 +33,10 @@ function definition(context:Namespace,file:string):Record<string,unknown>{
 }
 
 
-/** Agent variant sets use harness names. Profiles also accept Neon for Antigravity. */
+/** Agent variant sets use harness names. Profiles also accept named harness aliases. */
 export const variantNames=harnessNames;
-const profileVariantNames=[...variantNames,'neon'];
+const profileVariantHarnesses:Record<string,typeof harnessNames[number]>={neon:'agy','ds-abliterated':'opencode','ds-free':'opencode','kimi-abliterated':'opencode'};
+const profileVariantNames=[...variantNames,...Object.keys(profileVariantHarnesses)];
 /** The YAML file of an agent variant set (an agent YAML that holds variants), or undefined for a single agent. */
 export function variantSetFile(context:Namespace,agent:string):string|undefined{
  return variantsIn(agentFile(context.root,agent),read);
@@ -196,8 +197,8 @@ function resolveEntry(inputs:ReturnType<typeof profileInputs>,requested:string,o
    if(childMode==='native'&&childNode.harness!==node.harness)throw new Error('Native children must use the parent harness; use mode: process for cross-harness children');if(childMode==='native'&&Object.keys(childNode.children).length)throw new Error('Nested native child definitions are not supported yet; use process mode');}
  }
  if(profileDefinition)visit(profileDefinition.agent,selected,[],'main');else visit(entryName,selected,[],'main');
- const expectedHarness=variant==='neon'?'agy':variant;
- if(variant&&nodes.main!.harness!==expectedHarness)throw new Error(`${selectedProfileFile?'Profile':'Agent'} ${shown} variant ${variant} names ${nodes.main!.harness} agent ${nodes.main!.qualified_name}; a ${variant} variant must name ${expectedHarness==='agy'?'an':'a'} ${expectedHarness} agent`);
+ const expectedHarness=variant?(profileVariantHarnesses[variant]??variant):undefined;
+ if(variant&&nodes.main!.harness!==expectedHarness)throw new Error(`${selectedProfileFile?'Profile':'Agent'} ${shown} variant ${variant} names ${nodes.main!.harness} agent ${nodes.main!.qualified_name}; a ${variant} variant must name ${expectedHarness==='agy'||expectedHarness==='opencode'?'an':'a'} ${expectedHarness} agent`);
  const profile=selected.plugin?`${selected.plugin}/${entryName}`:entryName,cross_plugin_dependencies=[...dependencyMap].sort(([a],[b])=>a.localeCompare(b)).map(([plugin,value])=>({plugin,version:value.version,references:[...value.references].sort()}));return {nodes,profile,profile_name:entryName,...(display?{display}:{}),entry_kind:selectedProfileFile?'profile':'agent',...(setFile?{set_file:setFile}:{}),...(variant?{variant,variants,default_variant:defaultVariant}:{}),profile_file:selectedProfileFile,plugin:selected.plugin,plugin_version:selected.version,namespace_root:selected.root,cross_plugin_dependencies};
 }
 

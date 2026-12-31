@@ -262,9 +262,20 @@ test('variants enforce harness matching and only profiles accept the neon alias'
  assert.throws(()=>resolveProfile(f.root,'planner'),/Profile fixture\/planner variant claude names codex agent fixture\/planner-codex; a claude variant must name a claude agent/);
  f.put('profiles/planner.yaml','variants:\n  neon: {agent: planner-claude}\ndefault: neon\n');
  assert.throws(()=>resolveProfile(f.root,'planner'),/a neon variant must name an agy agent/);
+ for(const alias of ['ds-abliterated','ds-free','kimi-abliterated']){
+  f.put('profiles/planner.yaml',`variants:\n  ${alias}: {agent: planner-claude}\ndefault: ${alias}\n`);
+  assert.throws(()=>resolveProfile(f.root,'planner'),new RegExp(`a ${alias} variant must name an opencode agent`));
+  f.put('agents/planner-opencode.md','---\nharness: opencode\nmodel: boundless/boundless/deepseek-v4.1-flash-1214-abliterated\n---\nOpenCode planner.\n');
+  f.put('profiles/planner.yaml',`variants:\n  ${alias}: {agent: planner-opencode}\ndefault: ${alias}\n`);
+  assert.equal(resolveProfile(f.root,`planner:${alias}`).nodes.main.harness,'opencode');
+ }
  f.put('profiles/planner.yaml','agent: planner-claude\n');
  f.put('agents/reviewer.yaml','variants:\n  neon: {agent: reviewer-claude}\ndefault: neon\n');
  assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer has a variant named neon/);
+ for(const alias of ['ds-abliterated','ds-free','kimi-abliterated']){
+  f.put('agents/reviewer.yaml',`variants:\n  ${alias}: {agent: reviewer-claude}\ndefault: ${alias}\n`);
+  assert.throws(()=>validatePlugin(f.root),new RegExp(`Agent fixture\\/reviewer has a variant named ${alias}`));
+ }
  // A set no profile names is still checked, on every variant.
  f.put('agents/reviewer.yaml','variants:\n  claude:\n    agent: reviewer-claude\n  codex:\n    agent: reviewer-claude\ndefault: claude\n');
  assert.throws(()=>validatePlugin(f.root),/Agent fixture\/reviewer variant codex names claude agent fixture\/reviewer-claude/);
