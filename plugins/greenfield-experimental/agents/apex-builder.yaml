@@ -1,0 +1,6 @@
+variants:
+  claude:
+    agent: apex-builder-claude
+  codex:
+    agent: apex-builder-codex
+default: claude
