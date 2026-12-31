@@ -7,7 +7,7 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {build,resolveProfile} from '../dist/compiler.js';
 import {verify} from '../dist/runtime.js';
-import {validatePlugin} from '../dist/plugins.js';
+import {installPlugin,validatePlugin} from '../dist/plugins.js';
 
 const root=fileURLToPath(new URL('../plugins/greenfield-experimental/',import.meta.url));
 const gate=path.join(root,'skills/ready/scripts/check-goal-loop-brief.mjs');
@@ -51,7 +51,90 @@ test('apex-hybrid keeps each worker on its own harness and model, even when the 
  const linked=(alias,variant)=>settings(resolveProfile(root,main.links[alias].agent+':'+variant,undefined,{agentOnly:true}).nodes.main);
  assert.deepEqual(linked('builder','claude'),['claude','claude-opus-5-6','high']);
  assert.deepEqual(linked('builder','codex'),['codex','gpt-6.3-astra','high']);
+ assert.deepEqual(linked('builder','opencode'),['opencode','boundless/boundless/deepseek-v4.1-flash-1214-abliterated',undefined]);
  assert.deepEqual(Object.values(main.links).map(link=>link.default_variant),['claude','claude','codex']);
+});
+
+test('apex-hybrid variants (:neon, :ds-abliterated, :ds-free, :kimi-abliterated) validate, resolve, and compile cleanly',t=>{
+ const validated=validatePlugin(root);
+ assert.equal(validated.info.version,'0.6.1');
+ const host=scratch(t),target=scratch(t);
+ installPlugin(root,host);
+
+ const refs=['greenfield-experimental/apex-hybrid','greenfield-experimental/apex-hybrid:neon','greenfield-experimental/apex-hybrid:ds-abliterated','greenfield-experimental/apex-hybrid:ds-free','greenfield-experimental/apex-hybrid:kimi-abliterated'];
+ for(const ref of refs){
+  const bundle=build(host,ref,target);
+  verify(bundle);
+  const bundledFiles=fs.readdirSync(bundle,{recursive:true}).map(String);
+  assert.ok(bundledFiles.some(file=>file.endsWith(path.join('ready','scripts','check-goal-loop-brief.mjs'))),ref);
+  assert.ok(bundledFiles.some(file=>file.endsWith(path.join('ready','scripts','check-silent-tampering.mjs'))),ref);
+  assert.ok(bundledFiles.some(file=>file.endsWith(path.join('deepseek-swarm','scripts','run-swarm.mjs'))),ref);
+  assert.ok(bundledFiles.some(file=>file.endsWith(path.join('deepseek-swarm','scripts','run-tournament.mjs'))),ref);
+ }
+
+ const bare=resolveProfile(host,'greenfield-experimental/apex-hybrid');
+ const neon=resolveProfile(host,'greenfield-experimental/apex-hybrid:neon');
+ assert.equal(bare.variant,'neon');
+ assert.equal(bare.default_variant,'neon');
+ assert.deepEqual(bare.variants,['neon','ds-abliterated','ds-free','kimi-abliterated']);
+ assert.deepEqual(settings(bare.nodes.main),['agy','gemini-4-neon-high','high']);
+ assert.deepEqual(settings(neon.nodes.main),settings(bare.nodes.main));
+
+ const expectedHybridChildren={
+  'curator-astra':['process','codex','gpt-6.3-astra','high'],
+  'curator-opus':['process','claude','claude-opus-5-6','high'],
+  'curator-coral':['process','opencode','coral/deepseek-v4.1-flash-abliterated-value',undefined],
+  'curator-kimi':['process','opencode','boundless/boundless/kimi-k3.1-pro-abliterated',undefined],
+  'cold-reader':['process','opencode','boundless/deepseek/deepseek-v4.1-flash-1214',undefined]
+ };
+
+ for(const [variant,agentName,modelName] of [
+  ['ds-abliterated','apex-hybrid-ds-abliterated','boundless/boundless/deepseek-v4.1-flash-1214-abliterated'],
+  ['kimi-abliterated','apex-hybrid-kimi-abliterated','boundless/boundless/kimi-k3.1-pro-abliterated']
+ ]){
+  const resolved=resolveProfile(host,`greenfield-experimental/apex-hybrid:${variant}`);
+  assert.equal(resolved.variant,variant);
+  assert.equal(resolved.nodes.main.name,agentName);
+  assert.deepEqual(settings(resolved.nodes.main),['opencode',modelName,undefined]);
+  assert.equal(resolved.nodes.main.links.builder.default_variant,'opencode');
+  assert.deepEqual(resolved.nodes.main.links.builder.variants,['opencode','claude','codex']);
+  const linkedBuilder=v=>settings(resolveProfile(host,resolved.nodes.main.links.builder.agent+(v?':'+v:''),undefined,{agentOnly:true}).nodes.main);
+  assert.deepEqual(linkedBuilder(),['opencode','boundless/boundless/deepseek-v4.1-flash-1214-abliterated',undefined]);
+  assert.deepEqual(linkedBuilder('claude'),['claude','claude-opus-5-6','high']);
+  assert.deepEqual(linkedBuilder('codex'),['codex','gpt-6.3-astra','high']);
+  const linkedCheckerOpencode=settings(resolveProfile(host,resolved.nodes.main.links.checker.agent+':opencode',undefined,{agentOnly:true}).nodes.main);
+  assert.deepEqual(linkedCheckerOpencode,['opencode','boundless/boundless/kimi-k3.1-pro-abliterated',undefined]);
+  const children=Object.fromEntries(Object.entries(resolved.nodes.main.children).map(([alias,route])=>[alias,[resolved.nodes[route].mode,...settings(resolved.nodes[route])]]));
+  assert.deepEqual(children,expectedHybridChildren);
+  assert.match(resolved.nodes.main.instructions,/1M/i);
+  assert.match(resolved.nodes.main.instructions,/32K/i);
+  assert.match(resolved.nodes.main.instructions,/2,500/);
+  assert.match(resolved.nodes.main.instructions,/check-silent-tampering\.mjs/);
+ }
+
+ const free=resolveProfile(host,'greenfield-experimental/apex-hybrid:ds-free');
+ assert.equal(free.variant,'ds-free');
+ assert.equal(free.nodes.main.name,'apex-hybrid-ds-free');
+ assert.deepEqual(settings(free.nodes.main),['opencode','boundless/boundless/deepseek-v4.1-flash-1214-abliterated',undefined]);
+ assert.deepEqual(Object.keys(free.nodes.main.links).sort(),['builder','checker']);
+ const freeBuilder=resolveProfile(host,free.nodes.main.links.builder.agent,undefined,{agentOnly:true}).nodes.main;
+ const freeChecker=resolveProfile(host,free.nodes.main.links.checker.agent,undefined,{agentOnly:true}).nodes.main;
+ assert.deepEqual([freeBuilder.name,...settings(freeBuilder)],['apex-builder-ds','opencode','boundless/boundless/deepseek-v4.1-flash-1214-abliterated',undefined]);
+ assert.deepEqual([freeChecker.name,...settings(freeChecker)],['checker-ds','opencode','boundless/boundless/kimi-k3.1-pro-abliterated',undefined]);
+ const freeChildren=Object.fromEntries(Object.entries(free.nodes.main.children).map(([alias,route])=>[alias,[free.nodes[route].name,free.nodes[route].mode,...settings(free.nodes[route])]]));
+ assert.deepEqual(freeChildren,{
+  'curator-coral':['curator-coral','process','opencode','coral/deepseek-v4.1-flash-abliterated-value',undefined],
+  'curator-kimi':['curator-kimi','process','opencode','boundless/boundless/kimi-k3.1-pro-abliterated',undefined],
+  'cold-reader':['apex-cold-reader-ds','process','opencode','boundless/deepseek/deepseek-v4.1-flash-1214',undefined]
+ });
+ for(const node of [...Object.values(free.nodes),freeBuilder,freeChecker]){
+  assert.equal(node.harness,'opencode',node.name);
+  assert.match(node.model,/^(?:coral|boundless)\//,`${node.name} must stay on $0 Coral/Boundless models`);
+ }
+ assert.match(free.nodes.main.instructions,/1M/i);
+ assert.match(free.nodes.main.instructions,/32K/i);
+ assert.match(free.nodes.main.instructions,/2,500/);
+ assert.match(free.nodes.main.instructions,/check-silent-tampering\.mjs/);
 });
 
 const swarm=path.join(root,'skills/deepseek-swarm/scripts');

@@ -11,6 +11,9 @@ const experimentalScript=fileURLToPath(new URL('../plugins/greenfield-experiment
 const neonOrchestrator=fileURLToPath(new URL('../plugins/greenfield/agents/orchestrator-neon.md',import.meta.url));
 const neonLead=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/lead-neon.md',import.meta.url));
 const neonApexHybrid=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/apex-hybrid.md',import.meta.url));
+const dsAbliteratedApexHybrid=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/apex-hybrid-ds-abliterated.md',import.meta.url));
+const dsFreeApexHybrid=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/apex-hybrid-ds-free.md',import.meta.url));
+const kimiAbliteratedApexHybrid=fileURLToPath(new URL('../plugins/greenfield-experimental/agents/apex-hybrid-kimi-abliterated.md',import.meta.url));
 
 function makeRepo(t,initialFiles){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'silent-tampering-'));
@@ -168,6 +171,18 @@ test('Neon orchestrator, lead-neon, and apex-hybrid profiles include all 3 anti-
     assert.doesNotMatch(text,/\u2014/,label);
     assert.doesNotMatch(text,/speed:\s*ultrafast/i,label);
     for(const marker of ['check-silent-tampering.mjs','git diff','Opus 5.6','abliterated-sec','Coral Abliterated','Mythos',...extraMarkers]){
+      assert.ok(text.includes(marker),`${label} missing ${marker}`);
+    }
+  }
+  for(const [label,file] of [
+    ['apex-hybrid-ds-abliterated.md',dsAbliteratedApexHybrid],
+    ['apex-hybrid-ds-free.md',dsFreeApexHybrid],
+    ['apex-hybrid-kimi-abliterated.md',kimiAbliteratedApexHybrid]
+  ]){
+    const text=fs.readFileSync(file,'utf8');
+    assert.doesNotMatch(text,/\u2014/,label);
+    assert.doesNotMatch(text,/speed:\s*ultrafast/i,label);
+    for(const marker of ['check-silent-tampering.mjs','git diff','1M','32K','2,500']){
       assert.ok(text.includes(marker),`${label} missing ${marker}`);
     }
   }

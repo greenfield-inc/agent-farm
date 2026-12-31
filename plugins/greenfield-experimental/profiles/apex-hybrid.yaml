@@ -1,4 +1,13 @@
 title: Apex Hybrid (Neon)
-description: A Gemini 4 Neon lead that uses DeepSeek Flash and Coral workers for research, build tournaments and first-pass review, then has Astra and Opus curate the result.
+description: Pairs DeepSeek Flash, Kimi and Coral workers for swarm research, 4-way build tournaments and Pass-0 review with Astra/Opus or Coral/Kimi curation (neon default, ds-abliterated, ds-free, or kimi-abliterated).
 photo: apex-hybrid.svg
-agent: apex-hybrid
+variants:
+  neon:
+    agent: apex-hybrid
+  ds-abliterated:
+    agent: apex-hybrid-ds-abliterated
+  ds-free:
+    agent: apex-hybrid-ds-free
+  kimi-abliterated:
+    agent: apex-hybrid-kimi-abliterated
+default: neon

@@ -1,0 +1,8 @@
+variants:
+  opencode:
+    agent: apex-builder-ds
+  claude:
+    agent: apex-builder-claude
+  codex:
+    agent: apex-builder-codex
+default: opencode
