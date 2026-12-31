@@ -72,6 +72,14 @@ function checkLoopSpec(raw,root){
     if(modality==='video-visual' && !/browser|video|youtube|footage|visual|astra/i.test(study)){
       warnings.push('Modality is video-visual, but Phase 0 study does not mention watching video/footage or using Astra with the browser.');
     }
+    const hasPriorArt=/awesome-loops|prior[- ]art|grok|\bx\b|dork|github|google|search|osint/i.test(study);
+    if(!hasPriorArt){
+      if(horizon==='marathon' || horizon==='shift'){
+        errors.push('Phase 0 study must include prior-art loop research (awesome-loops, X/Grok via Pane browser, or Google/GitHub dorking) before forging.');
+      }else{
+        warnings.push('Phase 0 study does not mention prior-art loop research (awesome-loops, X/Grok, or search dorking).');
+      }
+    }
   }
 
   let verifiedPathsChecked=0;

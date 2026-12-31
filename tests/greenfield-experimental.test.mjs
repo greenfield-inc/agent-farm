@@ -273,7 +273,7 @@ test('check-loop-spec accepts a valid marathon LOOP_SPEC and rejects missing stu
   '## Verbatim goal','> Build a faithful 3D arena shooter recreation.',
   '## Horizon & modality','Horizon: marathon (8 hours). Modality: video-visual. Topology: tournament.',
   '## Problem & 10x aspiration','Treat this as a 10x rebuild challenge; aim for native feel.',
-  '## Phase 0 study contract','Spend at least 60 minutes watching YouTube gameplay footage in the Pane browser with Astra and write study-notes/.',
+  '## Phase 0 study contract','Mine awesome-loops plus signed-in Pane browser X/Grok and Google/GitHub dorks into study-notes/prior-art.md, and spend at least 60 minutes watching YouTube gameplay footage in the Pane browser with Astra and write study-notes/.',
   '## Read-only oracle & falsification','Read-only oracle at `bench/oracle.mjs` (never edit). Deliberately break physics in a scratch copy first to prove failure. Honest-null: reporting no 10x win is a valid pass.',
   '## Dream cadence & hard stop','Dream every 45 minutes, log every run to results.tsv, stop at 8 hours, and ask human approval before merging.'
  ].join('\n\n');
@@ -293,6 +293,11 @@ test('check-loop-spec accepts a valid marathon LOOP_SPEC and rejects missing stu
  const noNull=spawnSync(process.execPath,[loopSpecGate,specPath,dir],{encoding:'utf8'});
  assert.equal(noNull.status,1);
  assert.match(noNull.stdout,/honest-null/i);
+
+ fs.writeFileSync(specPath,validSpec.replace('Mine awesome-loops plus signed-in Pane browser X/Grok and Google/GitHub dorks into study-notes/prior-art.md, and spend','Spend'));
+ const noPriorArt=spawnSync(process.execPath,[loopSpecGate,specPath,dir],{encoding:'utf8'});
+ assert.equal(noPriorArt.status,1);
+ assert.match(noPriorArt.stdout,/prior-art/i);
 });
 
 test('check-dream-telemetry detects KEEP_PUSHING, ESCALATE_ASPIRATION, PIVOT_OR_PRUNE, STOP_AND_SHIP, and HALT_ORACLE_TAMPERED',t=>{

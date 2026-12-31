@@ -7,7 +7,18 @@ description: Turn an open-ended goal into a problem-first, ambition-anchored, re
 
 Use `loop-forge` before launching any open-ended, multi-hour, or autonomous hill-climbing loop (games, simulators, performance hunts, UI overhauls, systems hardening, or autoresearch). Never send a raw prompt like "make it faster" or "make this game better" straight into a long run.
 
-## 1. Classify the Loop on 4 Axes
+## 1. Practice What You Preach: Prior-Art Loop Research Before Forging
+
+Before drafting `LOOP_SPEC.md`, run genuine prior-art research so the very first loop inherits proven convergence mechanics instead of reinventing them from memory:
+
+1. **Mine `awesome-loops` first:** Read `parsakhaz/awesome-loops` (local checkout if present, or via GitHub): inspect `catalog.json`, `patterns/anatomy-of-a-loop.md`, `meta/loop-hunter.md`, and the matching category file under `loops/` (for example `01-delusional-mega-prompts.md`, `02-performance-swarms.md`, `04-verification-and-security.md`, `05-autoresearch-and-science.md`). Pull every proven oracle pattern, noise-floor rule, and fatal-failure-mode guardrail that applies to this domain.
+2. **Hunt fresh outside loops via signed-in Pane browser (X + Grok) and search dorking:**
+   - Dispatch **`loop-scout-astra`** (GPT-6.3 Astra High) with the logged-in **Pane browser** (`runpane browser open`, always closing tabs cleanly via `runpane browser close` when done) to run targeted X advanced dorks (`"loops I run"`, `"while I slept"`, `"10x"`, `"oracle"`, domain keywords + `min_faves`), escalating **Grok** sweeps for recent practitioner loops and negative results, and quote-tweet/reply walks (including screenshot-only prompts).
+   - Run **Google / web search dorking** and **GitHub code/gist/PR forensics** (`site:github.com`, `site:gist.github.com`, `filename:program.md`, `filename:GOAL.md`, `arxiv.org`, engineering postmortems, HN/Reddit threads) for the exact target domain (games, WebGL, DSP, runtime perf, CAD/chips, compilers, security defense, or autoresearch).
+   - Fan out public non-authenticated web/repo/GitHub tracks across `$0` `deepseek-swarm` workers while keeping signed-in browser OSINT (X, Grok, YouTube) on `loop-scout-astra`.
+3. **Record receipts in `study-notes/prior-art.md`:** Log exact URLs/sources found, which convergence mechanisms and oracles you are adopting into `LOOP_SPEC.md`, and which failure modes (noise keeping, reward hacking, unbounded spend, context rot) you are explicitly guarding against.
+
+## 2. Classify the Loop on 4 Axes
 
 Record the four axes at the top of `LOOP_SPEC.md` so study depth, worker routing, and dream cadence scale automatically:
 
@@ -31,14 +42,14 @@ Record the four axes at the top of `LOOP_SPEC.md` so study depth, worker routing
    - `single`: one persistent runner on the best-fit model for the modality (`loop-runner:codex` for 8h+ video/visual marathons, `:claude` for deep refactors, `:agy` for wide architectural exploration).
    - `tournament`: launch the exact same `LOOP_SPEC.md` across isolated worktrees (for example `loop-runner:codex` + `loop-runner:agy` + `loop-runner:claude`, plus optional `$0` `loop-runner:opencode`), dream across all arms in parallel, prune dead ends early, and keep (or synthesize from) the strongest verified winner.
 
-## 2. Draft `LOOP_SPEC.md` (Problem-First + Honest-Null Ambition)
+## 3. Draft `LOOP_SPEC.md` (Problem-First + Honest-Null Ambition)
 
 Write `LOOP_SPEC.md` outside the repository (or in the Session folder) with these exact six headings:
 
 - `## Verbatim goal`: every line blockquoted (`>`), preserving the person's exact request.
 - `## Horizon & modality`: explicit horizon (`sprint` / `shift` / `marathon`), study floor in minutes, modality, and topology (`single` / `tournament`).
 - `## Problem & 10x aspiration`: hand the worker the **problem**, not a prescribed patch list. Use expert-anchored architectural framing (for example, *"treat the codebase as if a 10x architectural win is hiding in it; delete weak abstractions and rebuild from first principles instead of settling for 5% micro-patches"*). For games/media, state the spirit-over-clone contract (100% original art/maps/audio capturing the exact tactile feel).
-- `## Phase 0 study contract`: concrete artifacts that must be written to `study-notes/` (timestamped video/gameplay notes, profiler traces, call graphs, or prior-art receipts) and the minimum study duration before line 1 of production code.
+- `## Phase 0 study contract`: concrete artifacts that must be written to `study-notes/` covering BOTH **prior-art loop research** (`study-notes/prior-art.md` from `awesome-loops`, signed-in Pane browser X/Grok sweeps, Google/GitHub dorking) AND **target study** (timestamped YouTube/gameplay notes, profiler traces, call graphs, or live UI captures), plus the minimum study duration before line 1 of production code.
 - `## Read-only oracle & falsification`:
   - Exact read-only oracle path(s) and command(s) (never editable by the worker; checked on every dream pass).
   - Baseline noise-floor procedure (run unchanged baseline repeatedly before trusting noisy improvements).
@@ -49,7 +60,7 @@ Write `LOOP_SPEC.md` outside the repository (or in the Session folder) with thes
   - Hard external cap (max hours and/or max rounds).
   - Human approval gate before any merge, deploy, publish, purchase, or live-system mutation.
 
-## 3. Gate Before Launch (Deterministic + Cross-Vendor Cold Read)
+## 4. Gate Before Launch (Deterministic + Cross-Vendor Cold Read)
 
 1. Run the deterministic validator:
    ```sh
