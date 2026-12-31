@@ -19,13 +19,13 @@ function scratch(t){
 
 test('the plugin validates and its leads build on their own models with the brief gate bundled',t=>{
  validatePlugin(root);
- const target=scratch(t),leads={lead:['claude','claude-opus-5-6','Lead v5 (Opus)'],'lead-v3':['claude','claude-opus-5-6','Lead v3 (Opus)'],'lead-neon':['agy','gemini-4-neon-high','Lead v5 (Neon)'],'apex-hybrid':['agy','gemini-4-neon-high','Apex Hybrid (Neon)'],'loop-director':['agy','gemini-4-neon-high','Loop Director (Neon)']};
+ const target=scratch(t),leads={lead:['claude','claude-opus-5-6','Lead v5 (Opus)'],'lead-v3':['claude','claude-opus-5-6','Lead v3 (Opus)'],'lead-neon':['agy','gemini-4-neon-high','Lead v5 (Neon)'],'apex-hybrid':['agy','gemini-4-neon-high','Apex Hybrid (Neon)'],'ds-funnel':['agy','gemini-4-neon-high','DS-Flash Funnel + Curate (Neon)'],'loop-director':['agy','gemini-4-neon-high','Loop Director (Neon)']};
  assert.deepEqual(fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace('.yaml','')).sort(),Object.keys(leads).sort());
  for(const [name,[harness,model,title]] of Object.entries(leads)){
   const resolved=resolveProfile(root,name),main=resolved.nodes.main;
   assert.deepEqual([main.harness,main.model,resolved.display.title],[harness,model,title],name);
   assert.equal(path.basename(resolved.display.photo),name+'.svg');
-  const expectedLinks=name==='loop-director' ? ['checker','loop-runner','loop-scout-astra'] : ['builder','checker','designer'];
+  const expectedLinks=name==='loop-director' ? ['checker','loop-runner','loop-scout-astra'] : (name==='ds-funnel' ? ['builder','checker'] : ['builder','checker','designer']);
   assert.deepEqual(Object.keys(main.links).sort(),expectedLinks,name);
   const bundle=build(root,name,target);verify(bundle);
   assert.ok(fs.readdirSync(bundle,{recursive:true}).some(file=>String(file).endsWith(path.join('ready','scripts','check-goal-loop-brief.mjs'))),name);
@@ -58,7 +58,7 @@ test('apex-hybrid keeps each worker on its own harness and model, even when the 
 
 test('apex-hybrid variants (:neon, :ds-abliterated, :ds-free, :kimi-abliterated) validate, resolve, and compile cleanly',t=>{
  const validated=validatePlugin(root);
- assert.equal(validated.info.version,'0.7.0');
+ assert.equal(validated.info.version,'0.7.1');
  const host=scratch(t),target=scratch(t);
  installPlugin(root,host);
 

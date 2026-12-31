@@ -13,6 +13,7 @@ agent-farm run greenfield-experimental/apex-hybrid --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:ds-abliterated --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:ds-free --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:kimi-abliterated --directory /path/to/project
+agent-farm run greenfield-experimental/ds-funnel --directory /path/to/project
 agent-farm run greenfield-experimental/loop-director --directory /path/to/project
 agent-farm run greenfield-experimental/loop-director:codex --directory /path/to/project
 ```
@@ -27,6 +28,7 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 | `lead-v3` | Lead v3 (Opus) | Claude Opus 5.6 medium | Has the builder and checker exchange evidence on one shared board, for up to three rounds, until nothing blocks |
 | `lead-neon` | Lead v5 (Neon) | Gemini 4 Neon high, on Antigravity | The v5 instructions on a different lead model |
 | `apex-hybrid` (`:neon` default, `:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) | Apex Hybrid (Neon) | Gemini 4 Neon high (`:neon`), Boundless abliterated DeepSeek (`:ds-abliterated`, `:ds-free`), or Boundless abliterated Kimi K3.1 Pro 2.8T (`:kimi-abliterated`) | Uses DeepSeek Flash, Kimi and Coral workers for 8-track research, 4-way build tournaments and Pass-0 review, then Astra/Opus (`:neon`, `:ds-abliterated`, `:kimi-abliterated`) or Coral/Kimi (`:ds-abliterated` / `:kimi-abliterated` fully abliterated, `:ds-free` 100% $0 end-to-end) curation |
+| `ds-funnel` | DS-Flash Funnel + Curate (Neon) | Gemini 4 Neon high | Deterministic 3-stage `$0` funnel: 4-way Boundless DeepSeek Flash tournament -> 1x Astra High audit -> 1x Opus High polish & walkthrough (~31% lower paid spend, `#2` across 3 repos) |
 | `loop-director` (`:neon` default, `:codex`) | Loop Director (Neon) | Gemini 4 Neon high (`:neon`) or GPT-6.3 Astra high (`:codex`) | Forges problem-first 10x `LOOP_SPEC.md` (`loop-forge`) with capability-routed Phase 0 study (Astra browser/video or `$0` DS swarm), runs persistent 8h+ marathons or multi-arm Astra+Neon+Opus+DS tournaments, and steers via fresh-context `dream` checkpoints |
 
 ## Agents
