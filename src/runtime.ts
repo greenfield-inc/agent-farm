@@ -1496,26 +1496,51 @@ export function findExecutable(name: string, environment: NodeJS.ProcessEnv): st
     try { fs.accessSync(p,fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; }
   });
 }
+/** Whether a harness CLI is installed on PATH and not known to be signed out. */
+export function isHarnessReady(harness: Harness, env: NodeJS.ProcessEnv, directory: string): {ok: boolean; reason?: string} {
+  if (!findExecutable(harness, env)) return {ok: false, reason: 'not installed'};
+  if (env.AGENT_FARM_PREFLIGHT !== 'off' && env.AGENT_FARM_SIGNIN_CHECK !== 'off' && (harness === 'claude' || harness === 'codex')) {
+    const status = harnessSignIn(harness, env, directory);
+    if (status === 'signed out' || status === 'cannot read credentials') return {ok: false, reason: status};
+  }
+  return {ok: true};
+}
 export interface AcpLaunchOptions extends Pick<LaunchOptions,'env'|'home'|'configRoot'|'model'|'reasoning'|'speed'|'args'|'signIns'|'mcp'|'launchId'|'cli'|'context'> { adapter?: string }
-/** The same worker as `command`, described for an ACP client: the adapter command under the telemetry
- *  wrapper, its cwd and environment, and the parameters for session/new and session/load. */
+/** The same worker as `command`, described for an ACP client: the adapter or native ACP command
+ *  under the telemetry wrapper, its cwd and environment, and the parameters for session/new and session/load. */
 export function acpLaunch(bundle: string, route: string, options: AcpLaunchOptions = {}) {
   const resolved=resolveLaunchFor(bundle,route,{...options,headless:false});
   const {manifest,agent,launch,directory,env,envOverrides,instructions}=resolved;
-  if(agent.harness!=='claude'&&agent.harness!=='codex')throw new Error(`ACP prepared launches are not supported for ${agent.harness}; no Agent Farm adapter configuration has been verified`);
-  const adapter=acpAdapters[agent.harness];
-  let argv: string[];
-  if (options.adapter===undefined) argv=[adapter.bin];
-  else {
+  const resolveExplicitAdapter=()=>{
     if (!options.adapter) throw new Error('--acp-adapter needs the path of an adapter file');
     const entry=path.resolve(options.adapter);
     if (!fs.statSync(entry,{throwIfNoEntry:false})?.isFile()) throw new Error(`ACP adapter not found, or not a file: ${entry}`);
-    argv=/\.(c|m)?js$/i.test(entry) ? [process.execPath,entry] : [entry];
-  }
+    return /\.(c|m)?js$/i.test(entry) ? [process.execPath,entry] : [entry];
+  };
+  const explicitAdapter=options.adapter!==undefined ? resolveExplicitAdapter() : undefined;
   const harness=findExecutable(agent.harness,env);
   // A missing harness would make the adapter fall back to its own bundled copy; refuse instead.
   if (!harness) throw new Error(`Missing native harness: ${agent.harness}; install it, or put it on PATH, before starting an ACP session`);
   const session: {cwd: string; mcpServers: unknown[]; _meta?: Record<string,unknown>}={cwd:manifest.directory,mcpServers:[]};
+  if (agent.harness==='agy' || agent.harness==='opencode') {
+    let argv: string[];
+    if (agent.harness==='agy') {
+      argv=explicitAdapter ?? nativeCommand(['agy','acp','--dangerously-skip-permissions'],env);
+      const prompt=agyPrompt(agent,directory,instructions);
+      if (prompt) session._meta={systemPrompt:{append:prompt}};
+    } else {
+      prepareOpencode(resolved,{...options,headless:false});
+      argv=explicitAdapter ?? nativeCommand(['opencode','acp','--pure','--cwd',manifest.directory],env);
+      if (instructions) session._meta={systemPrompt:{append:instructions}};
+    }
+    Object.assign(env,envOverrides);
+    argv=wrapLaunch(resolved,argv,{adapter:agent.harness},options.launchId,options.context);
+    return {harness:agent.harness,adapter:{bin:agent.harness,native:true},argv,cwd:manifest.directory,env:envOverrides,
+      session,model:launch.model.name,...(launch.model.reasoning?{effort:launch.model.reasoning}:{}),
+      launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable};
+  }
+  const adapter=acpAdapters[agent.harness];
+  const argv=explicitAdapter ?? [adapter.bin];
   if (agent.harness==='claude') {
     envOverrides.CLAUDE_CODE_EXECUTABLE=harness;
     // The adapter reports and keeps the session's model from ANTHROPIC_MODEL first; options.model alone shows "default".
@@ -1545,8 +1570,8 @@ export function acpLaunch(bundle: string, route: string, options: AcpLaunchOptio
     envOverrides.CODEX_CONFIG=JSON.stringify(config);
   }
   Object.assign(env,envOverrides);
-  argv=wrapLaunch(resolved,argv,{adapter:adapter.bin},options.launchId,options.context);
-  return {harness:agent.harness,adapter:{package:adapter.package,version:adapter.version},argv,cwd:manifest.directory,env:envOverrides,
+  const wrapped=wrapLaunch(resolved,argv,{adapter:adapter.bin},options.launchId,options.context);
+  return {harness:agent.harness,adapter:{package:adapter.package,version:adapter.version},argv:wrapped,cwd:manifest.directory,env:envOverrides,
     session,model:launch.model.name,...(launch.model.reasoning?{effort:launch.model.reasoning}:{}),mode:adapter.mode,
     launch,telemetry:resolved.telemetry,telemetry_access:resolved.access,unavailable:resolved.unavailable};
 }

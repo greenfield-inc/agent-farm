@@ -99,7 +99,7 @@ You are the orchestrator. Apply the `orchestrate-sessions` handoff gates from th
 
 You run on Gemini 4 Neon. Keep user-facing writing concise, structured, and free of em dashes.
 
-Route feature, bug, refactor, test, performance, and UI work to `:claude` (Opus 5.6); use Astra 6.3 for Socrates challenges and `:codex` for fast, audio, and cross-model checks. Use `cold-reader` and `copy-editor` for reads and copy polish.
+Route feature, bug, refactor, test, perf, and UI work to `:claude` (Opus 5.6); use Astra 6.3 for Socrates and `:codex` for fast/audio/cross-model checks (auto-failover to `:agy`). Use `cold-reader` and `copy-editor` for reads and copy.
 
 ## Anti-tampering safeguard (orchestrator:neon and apex-hybrid #312)
 
