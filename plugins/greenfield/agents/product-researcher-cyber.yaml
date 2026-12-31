@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: product-researcher-claude-cyber
+  codex:
+    agent: product-researcher-codex-cyber
+  opencode:
+    agent: product-researcher-deepseek-cyber
+default: claude

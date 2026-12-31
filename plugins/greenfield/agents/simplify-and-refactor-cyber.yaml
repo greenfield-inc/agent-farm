@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: simplify-and-refactor-claude-cyber
+  codex:
+    agent: simplify-and-refactor-codex-cyber
+  opencode:
+    agent: simplify-and-refactor-deepseek-cyber
+default: claude

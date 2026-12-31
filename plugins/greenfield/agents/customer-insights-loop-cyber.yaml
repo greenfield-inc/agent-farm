@@ -1,0 +1,8 @@
+variants:
+  claude:
+    agent: customer-insights-loop-claude-cyber
+  codex:
+    agent: customer-insights-loop-codex-cyber
+  opencode:
+    agent: customer-insights-loop-deepseek-cyber
+default: claude

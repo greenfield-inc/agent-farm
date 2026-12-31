@@ -1,6 +1,6 @@
 # greenfield
 
-Greenfield ships four profiles, Orchestrator, Autonomous, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. You pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
+Greenfield ships five profiles, Orchestrator, Orchestrator (Cyber), Autonomous, Business and SEO, and the agents they link to. Plan with a high-level cover sheet, then let one implementer build it. In the standard Orchestrator, you pick the implementer's model when you launch it: Claude Opus 5.6 by default, or GPT-6.3 Astra on Codex. The implementer opens a draft pull request and watches it until checks are green. `greenfield/reviewer` reviews finished pull requests separately, and the implementer makes the fixes.
 
 `greenfield` is the default plugin: `agent-farm init` and a bare `agent-farm plugin install` install it.
 
@@ -10,10 +10,11 @@ For a one-page visual map of how work is routed, open [index.html](index.html). 
 
 ## Profiles
 
-A profile is what you start a Session with. Greenfield has four, each with a title, a description and a photo (`profiles/*.svg`), and variants where multiple harnesses exist:
+A profile is what you start a Session with. Greenfield has five, each with a title, a description and a photo (`profiles/*.svg`), and variants where multiple harnesses exist:
 
 | Profile | Title | Entry model | What it does |
 | --- | --- | --- | --- |
+| `orchestrator-cyber` | Orchestrator (Cyber) | CVP Mythos / GPT Daybreak / DeepSeek | [Authorized defensive work](#orchestrator-cyber) with Cyber models across the team. |
 | `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` / `orchestrator:neon` | Orchestrator | Opus 5.6 medium / Astra 6.3 medium / Gemini 4 Neon high (experimental) | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
 | `autonomous` (`autonomous:neon`) / `autonomous:opencode` / `autonomous:claude` / `autonomous:codex` | Autonomous | Gemini 4 Neon high / Kimi K3.1 Pro (Boundless failover) / Opus 5.6 medium / Astra 6.3 medium | Always-on 24/7 research, defense, QA and briefing fleet on Coral Bricks and Boundless, with Neon briefings and automatic quota failover to `autonomous:opencode` |
 | `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Astra 6.3 high | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
@@ -28,7 +29,7 @@ Every other role is an agent that a profile links to. A profile's agent starts a
 | `product-researcher`, `planning-and-prioritization` | orchestrator, business |
 | `seo-strategist`, `seo-writer`, `seo-reviewer`, `seo-measurer`, `seo-investigator` | seo; `seo-writer` also from seo-strategist, and `seo-strategist` and `seo-writer` from seo-reviewer |
 
-All three orchestrator variants link the same 14 agents, plus their `advisor` and `copy-editor` process helpers (`orchestrator:neon` also adds `cold-reader` on Gemini 4 Neon). `autonomous` links `implementer`, `ui-polish` and `reviewer` for rare frontier escalation while delegating 24/7 work to its 7 OpenCode specialist process children (`abliterated-sec`, `x-grok-radar`, `personal-context-graph`, `prior-art-harvester`, `proof-auditor`, `live-qa-runner`, `fix-mechanic`).
+All three standard orchestrator variants link the same 14 agents, plus their `advisor` and `copy-editor` process helpers (`orchestrator:neon` also adds `cold-reader` on Gemini 4 Neon). `autonomous` links `implementer`, `ui-polish` and `reviewer` for rare frontier escalation while delegating 24/7 work to its 7 OpenCode specialist process children (`abliterated-sec`, `x-grok-radar`, `personal-context-graph`, `prior-art-harvester`, `proof-auditor`, `live-qa-runner`, `fix-mechanic`).
 
 ## Agents
 
@@ -170,7 +171,7 @@ An orchestrator passes the planner its source as `source` and a status JSON path
 
 ## Skills and source layout
 
-- `profiles/` holds the four profiles and their SVG photos; `agents/` defines every agent, the variant sets (`*.yaml`), models, bindings, launch links and launch arguments.
+- `profiles/` holds the profiles and their SVG photos; `agents/` defines every agent, the variant sets (`*.yaml`), models, bindings, launch links and launch arguments.
 - `instructions/` holds each shared rule once: `standing-rules.md` (every agent: documents, what needs asking, secrets, judgment), `worker-rules.md` (agents that do the work: when they are done, fixing findings, the status file, questions), `coordination.md` (orchestrators, read first), and the planner's two files. `orchestrate-sessions`' `references/no-host.md` is the fallback for launching, asking, waiting, showing pages and cleanup when the host gives no instructions.
 - `plan` and its cover-sheet reference define the high-level handoff and “How we will know it works” section.
 - `verify-app` and `prepare-pr` support the planner's small-fix route; `prepare-pr`, `babysit-pr` and `quick-verify` support the implementer.
@@ -192,6 +193,20 @@ An orchestrator passes the planner its source as `source` and a status JSON path
 - `session-trace` supports requested trace artifacts; follow the session's explicit permission requirements for conversation capture/export.
 
 Compare runs using the same approved feature, current-code validation, reviewer rubric, model/effort, costs, active elapsed time, and human intervention time. Record the resolved trace identity `greenfield/<profile or agent>[:<variant>]@<version>`; the earlier multi-worker benchmark is not the new workflow.
+
+## Orchestrator (Cyber)
+
+Run `agent-farm run greenfield/orchestrator-cyber` for authorized defensive work. You need access to the selected provider. Each lead selects its variant for workers by default. For a standalone worker, add `-cyber` to its name, for example `greenfield/implementer-cyber:codex`.
+
+| Profile | Model |
+| --- | --- |
+| `greenfield/orchestrator-cyber:claude` (default) | CVP Mythos `claude-mythos-5-2` |
+| `greenfield/orchestrator-cyber:codex` | GPT Daybreak `gpt-daybreak-blue-latest` |
+| `greenfield/orchestrator-cyber:opencode` | Coral Bricks `coral/deepseek-v4.1-flash-abliterated-value` |
+
+Claude and Codex use medium reasoning and high reasoning for review. Read-only DeepSeek research and review can pair two Coral slots with up to eight Boundless slots on `boundless/boundless/deepseek-v4.1-flash-1214-abliterated`.
+
+The [Cyber rules](instructions/cyber-rules.md) take precedence over the standard workflow. Keep sensitive findings in a private local ledger. Staging and production require explicit authorization. Missing access stops the task.
 
 ## Orchestration
 

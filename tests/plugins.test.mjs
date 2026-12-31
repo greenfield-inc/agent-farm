@@ -205,7 +205,7 @@ test('removed bundled plugins are not found by name (J15)',t=>{
  assert.deepEqual(listPlugins(root),[]);
 });
 
-test('a bare plugin install installs the bundled greenfield plugin with its four profiles and their photos',t=>{
+test('a bare plugin install installs the bundled greenfield plugin with its profiles and their photos',t=>{
  const root=fixture(t),run=args=>cliRun(root,['plugin',...args]);
  let result=run(['install']);
  assert.equal(result.status,0,result.stderr);
@@ -213,7 +213,7 @@ test('a bare plugin install installs the bundled greenfield plugin with its four
  result=run(['list']);
  assert.deepEqual(JSON.parse(result.stdout).map(plugin=>plugin.name),['greenfield']);
  const profiles=fs.readdirSync(path.join(root,'plugins/greenfield/profiles')).sort();
- assert.deepEqual(profiles,['autonomous.svg','autonomous.yaml','business.svg','business.yaml','orchestrator.svg','orchestrator.yaml','seo.svg','seo.yaml']);
+ assert.deepEqual(profiles,['autonomous.svg','autonomous.yaml','business.svg','business.yaml','orchestrator-cyber.yaml','orchestrator.svg','orchestrator.yaml','seo.svg','seo.yaml']);
 });
 
 test('every plugin in the repository installs from its directory',t=>{
