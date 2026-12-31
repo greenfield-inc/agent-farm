@@ -13,6 +13,8 @@ agent-farm run greenfield-experimental/apex-hybrid --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:ds-abliterated --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:ds-free --directory /path/to/project
 agent-farm run greenfield-experimental/apex-hybrid:kimi-abliterated --directory /path/to/project
+agent-farm run greenfield-experimental/loop-director --directory /path/to/project
+agent-farm run greenfield-experimental/loop-director:codex --directory /path/to/project
 ```
 
 Add `--message "Let people invite teammates by text"` to start with a request.
@@ -25,6 +27,7 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 | `lead-v3` | Lead v3 (Opus) | Claude Opus 5.6 medium | Has the builder and checker exchange evidence on one shared board, for up to three rounds, until nothing blocks |
 | `lead-neon` | Lead v5 (Neon) | Gemini 4 Neon high, on Antigravity | The v5 instructions on a different lead model |
 | `apex-hybrid` (`:neon` default, `:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) | Apex Hybrid (Neon) | Gemini 4 Neon high (`:neon`), Boundless abliterated DeepSeek (`:ds-abliterated`, `:ds-free`), or Boundless abliterated Kimi K3.1 Pro 2.8T (`:kimi-abliterated`) | Uses DeepSeek Flash, Kimi and Coral workers for 8-track research, 4-way build tournaments and Pass-0 review, then Astra/Opus (`:neon`, `:ds-abliterated`, `:kimi-abliterated`) or Coral/Kimi (`:ds-abliterated` / `:kimi-abliterated` fully abliterated, `:ds-free` 100% $0 end-to-end) curation |
+| `loop-director` (`:neon` default, `:codex`) | Loop Director (Neon) | Gemini 4 Neon high (`:neon`) or GPT-6.3 Astra high (`:codex`) | Forges problem-first 10x `LOOP_SPEC.md` (`loop-forge`) with capability-routed Phase 0 study (Astra browser/video or `$0` DS swarm), runs persistent 8h+ marathons or multi-arm Astra+Neon+Opus+DS tournaments, and steers via fresh-context `dream` checkpoints |
 
 ## Agents
 
@@ -50,6 +53,14 @@ Add `--message "Let people invite teammates by text"` to start with a request.
 | `checker:opencode` (`checker-ds`) | Boundless abliterated Kimi K3.1 Pro (1M, 2.8T) | Runs and reads one finished PR once on abliterated Kimi ($0 checker for `:ds-free`, `:ds-abliterated`, and `:kimi-abliterated`) |
 | `cold-reader` (`apex-cold-reader` / `apex-cold-reader-ds`) | Gemini 4 Neon high (`:neon`) / DeepSeek Flash (`:ds-abliterated`, `:ds-free`, `:kimi-abliterated`) | Reads each PR description, plan and page with no background and reports what is unclear |
 
+`loop-director` (`:neon` default, `:codex`) adds loop-forging, multi-arm execution, and dreaming agents:
+
+| Agent | Model | Does |
+| --- | --- | --- |
+| `loop-scout-astra` | GPT-6.3 Astra high | Phase 0 video, gameplay, and live-UI browser researcher producing `study-notes/` before coding starts |
+| `loop-runner` (`:codex` default, `:agy`, `:claude`, `:opencode`) | Astra `xhigh` / Neon `high` / Opus `high` / Boundless abliterated DeepSeek | Runs a forged `LOOP_SPEC.md` persistently in an isolated worktree (single marathon or multi-arm tournament) |
+| `dreamer` / `dreamer-ds` | Gemini 4 Neon high / Coral abliterated DeepSeek (`$0`, 1-slot) | Fresh-context read-only Dream checkpoints emitting `DREAM_DECISION.json` (`KEEP_PUSHING`, `ESCALATE_ASPIRATION`, `PIVOT_OR_PRUNE`, `STOP_AND_SHIP`, or `HALT_ORACLE_TAMPERED`) |
+
 ## DeepSeek and Coral workers
 
 `apex-hybrid` can run up to eight DeepSeek Flash and two Coral workers at once. They need the OpenCode CLI, a Boundless key, a Coral key, and `SWARM_SECRETS_CLI` set to a program that hands over those keys. Without them, the lead skips the swarm and uses its builder, curators and checker. **These workers send the source they read to Boundless and Coral.** The [`deepseek-swarm` skill](skills/deepseek-swarm/SKILL.md) has the setup and commands.
@@ -67,5 +78,14 @@ It exits 0 when the brief passes, 1 with a list of problems, and 2 when it can't
 - it has the sections `Verbatim request`, `Single crux`, `Verified references` and `Stop condition`, and every line of the request starts with `>`
 - outside the request, it stays under the word limit and has no fenced code, em dash or run of capitals
 - every path in backticks under `Verified references` exists in the project
+
+## Loop Forge and Dream checks
+
+`loop-director` bundles two deterministic checks:
+
+```sh
+node skills/loop-forge/scripts/check-loop-spec.mjs LOOP_SPEC.md /path/to/project
+node skills/dream/scripts/check-dream-telemetry.mjs /path/to/worktree --base origin/main --results results.tsv --oracle tests/oracle.mjs
+```
 
 Ask a lead how it works, or open [the guide](skills/guide/assets/guide.html), for worked examples.

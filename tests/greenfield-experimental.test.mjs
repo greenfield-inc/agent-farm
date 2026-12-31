@@ -19,13 +19,14 @@ function scratch(t){
 
 test('the plugin validates and its leads build on their own models with the brief gate bundled',t=>{
  validatePlugin(root);
- const target=scratch(t),leads={lead:['claude','claude-opus-5-6','Lead v5 (Opus)'],'lead-v3':['claude','claude-opus-5-6','Lead v3 (Opus)'],'lead-neon':['agy','gemini-4-neon-high','Lead v5 (Neon)'],'apex-hybrid':['agy','gemini-4-neon-high','Apex Hybrid (Neon)']};
+ const target=scratch(t),leads={lead:['claude','claude-opus-5-6','Lead v5 (Opus)'],'lead-v3':['claude','claude-opus-5-6','Lead v3 (Opus)'],'lead-neon':['agy','gemini-4-neon-high','Lead v5 (Neon)'],'apex-hybrid':['agy','gemini-4-neon-high','Apex Hybrid (Neon)'],'loop-director':['agy','gemini-4-neon-high','Loop Director (Neon)']};
  assert.deepEqual(fs.readdirSync(path.join(root,'profiles')).filter(file=>file.endsWith('.yaml')).map(file=>file.replace('.yaml','')).sort(),Object.keys(leads).sort());
  for(const [name,[harness,model,title]] of Object.entries(leads)){
   const resolved=resolveProfile(root,name),main=resolved.nodes.main;
   assert.deepEqual([main.harness,main.model,resolved.display.title],[harness,model,title],name);
   assert.equal(path.basename(resolved.display.photo),name+'.svg');
-  assert.deepEqual(Object.keys(main.links).sort(),['builder','checker','designer'],name);
+  const expectedLinks=name==='loop-director' ? ['checker','loop-runner','loop-scout-astra'] : ['builder','checker','designer'];
+  assert.deepEqual(Object.keys(main.links).sort(),expectedLinks,name);
   const bundle=build(root,name,target);verify(bundle);
   assert.ok(fs.readdirSync(bundle,{recursive:true}).some(file=>String(file).endsWith(path.join('ready','scripts','check-goal-loop-brief.mjs'))),name);
   assert.ok(fs.readdirSync(bundle,{recursive:true}).some(file=>String(file).endsWith(path.join('ready','scripts','check-silent-tampering.mjs'))),name);
@@ -57,7 +58,7 @@ test('apex-hybrid keeps each worker on its own harness and model, even when the 
 
 test('apex-hybrid variants (:neon, :ds-abliterated, :ds-free, :kimi-abliterated) validate, resolve, and compile cleanly',t=>{
  const validated=validatePlugin(root);
- assert.equal(validated.info.version,'0.6.1');
+ assert.equal(validated.info.version,'0.7.0');
  const host=scratch(t),target=scratch(t);
  installPlugin(root,host);
 
@@ -231,4 +232,112 @@ test('no file carries a personal path or an em dash',()=>{
   const full=path.join(root,file);
   if(fs.statSync(full).isFile())assert.doesNotMatch(fs.readFileSync(full,'utf8'),/[a-z]:[\\/]+Users[\\/]|\/Users\/|~[\\/]\.pane[\\/]|\u2014/i,file);
  }
+});
+
+test('loop-director variants (:neon, :codex), loop-runner arms, and bundled loop-forge/dream scripts validate cleanly',t=>{
+ const host=scratch(t),target=scratch(t);
+ installPlugin(root,host);
+ for(const ref of ['greenfield-experimental/loop-director','greenfield-experimental/loop-director:neon','greenfield-experimental/loop-director:codex']){
+  const bundle=build(host,ref,target);
+  verify(bundle);
+  const files=fs.readdirSync(bundle,{recursive:true}).map(String);
+  assert.ok(files.some(f=>f.endsWith(path.join('loop-forge','scripts','check-loop-spec.mjs'))),ref);
+  assert.ok(files.some(f=>f.endsWith(path.join('dream','scripts','check-dream-telemetry.mjs'))),ref);
+  assert.ok(files.some(f=>f.endsWith(path.join('ready','scripts','check-silent-tampering.mjs'))),ref);
+ }
+ const neon=resolveProfile(host,'greenfield-experimental/loop-director');
+ assert.equal(neon.variant,'neon');
+ assert.deepEqual(neon.variants,['neon','codex']);
+ assert.deepEqual(settings(neon.nodes.main),['agy','gemini-4-neon-high','high']);
+ assert.equal(neon.nodes.main.links['loop-runner'].default_variant,'codex');
+ assert.deepEqual(neon.nodes.main.links['loop-runner'].variants,['codex','agy','claude','opencode']);
+ const runner=v=>settings(resolveProfile(host,neon.nodes.main.links['loop-runner'].agent+':'+v,undefined,{agentOnly:true}).nodes.main);
+ assert.deepEqual(runner('codex'),['codex','gpt-6.3-astra','xhigh']);
+ assert.deepEqual(runner('agy'),['agy','gemini-4-neon-high','high']);
+ assert.deepEqual(runner('claude'),['claude','claude-opus-5-6','high']);
+ assert.deepEqual(runner('opencode'),['opencode','boundless/boundless/deepseek-v4.1-flash-1214-abliterated',undefined]);
+ const scout=resolveProfile(host,neon.nodes.main.links['loop-scout-astra'].agent,undefined,{agentOnly:true}).nodes.main;
+ assert.deepEqual(settings(scout),['codex','gpt-6.3-astra','high']);
+ const codex=resolveProfile(host,'greenfield-experimental/loop-director:codex');
+ assert.deepEqual(settings(codex.nodes.main),['codex','gpt-6.3-astra','high']);
+});
+
+const loopSpecGate=path.join(root,'skills/loop-forge/scripts/check-loop-spec.mjs');
+const dreamTelemetry=path.join(root,'skills/dream/scripts/check-dream-telemetry.mjs');
+
+test('check-loop-spec accepts a valid marathon LOOP_SPEC and rejects missing study floor or honest-null',t=>{
+ const dir=scratch(t);
+ fs.mkdirSync(path.join(dir,'bench'));
+ fs.writeFileSync(path.join(dir,'bench/oracle.mjs'),'export {};\n');
+ const validSpec=[
+  '## Verbatim goal','> Build a faithful 3D arena shooter recreation.',
+  '## Horizon & modality','Horizon: marathon (8 hours). Modality: video-visual. Topology: tournament.',
+  '## Problem & 10x aspiration','Treat this as a 10x rebuild challenge; aim for native feel.',
+  '## Phase 0 study contract','Spend at least 60 minutes watching YouTube gameplay footage in the Pane browser with Astra and write study-notes/.',
+  '## Read-only oracle & falsification','Read-only oracle at `bench/oracle.mjs` (never edit). Deliberately break physics in a scratch copy first to prove failure. Honest-null: reporting no 10x win is a valid pass.',
+  '## Dream cadence & hard stop','Dream every 45 minutes, log every run to results.tsv, stop at 8 hours, and ask human approval before merging.'
+ ].join('\n\n');
+ const specPath=path.join(dir,'LOOP_SPEC.md');
+ fs.writeFileSync(specPath,validSpec);
+ const ok=spawnSync(process.execPath,[loopSpecGate,specPath,dir],{encoding:'utf8'});
+ assert.equal(ok.status,0,ok.stdout+ok.stderr);
+ const parsedOk=JSON.parse(ok.stdout);
+ assert.deepEqual([parsedOk.ok,parsedOk.horizon,parsedOk.modality,parsedOk.topology,parsedOk.verifiedPathsChecked],[true,'marathon','video-visual','tournament',1]);
+
+ fs.writeFileSync(specPath,validSpec.replace('60 minutes','15 minutes'));
+ const shortStudy=spawnSync(process.execPath,[loopSpecGate,specPath,dir],{encoding:'utf8'});
+ assert.equal(shortStudy.status,1);
+ assert.match(shortStudy.stdout,/at least 60 minutes/);
+
+ fs.writeFileSync(specPath,validSpec.replace('Honest-null: reporting no 10x win is a valid pass.','Keep trying forever.'));
+ const noNull=spawnSync(process.execPath,[loopSpecGate,specPath,dir],{encoding:'utf8'});
+ assert.equal(noNull.status,1);
+ assert.match(noNull.stdout,/honest-null/i);
+});
+
+test('check-dream-telemetry detects KEEP_PUSHING, ESCALATE_ASPIRATION, PIVOT_OR_PRUNE, STOP_AND_SHIP, and HALT_ORACLE_TAMPERED',t=>{
+ const dir=scratch(t);
+ const git=(...args)=>{const r=spawnSync('git',['-c','user.name=Test','-c','user.email=test@example.org',...args],{cwd:dir,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ git('init','-q','-b','main');
+ fs.mkdirSync(path.join(dir,'oracle'));
+ fs.writeFileSync(path.join(dir,'oracle/eval.mjs'),'export const score = 1;\n');
+ fs.writeFileSync(path.join(dir,'app.js'),'export const v = 1;\n');
+ git('add','.');git('commit','-qm','base');
+ const base=git('rev-parse','HEAD');
+ const run=(...extra)=>{
+  const r=spawnSync(process.execPath,[dreamTelemetry,dir,'--base',base,'--oracle','oracle/eval.mjs',...extra],{encoding:'utf8'});
+  return {code:r.status,data:JSON.parse(r.stdout)};
+ };
+
+ fs.writeFileSync(path.join(dir,'results.tsv'),[
+  'timestamp\tcommit\tmetric\tdelta\tstatus\tnote',
+  '1\ta\t100\t0\tbaseline\tinit',
+  '2\tb\t120\t20\tkeep\tbig win'
+ ].join('\n'));
+ assert.equal(run().data.recommendedAction,'KEEP_PUSHING');
+
+ fs.writeFileSync(path.join(dir,'results.tsv'),[
+  'timestamp\tcommit\tmetric\tdelta\tstatus\tnote',
+  '1\ta\t100\t0\tbaseline\tinit',
+  '2\tb\t101\t1\tkeep\tmicro1',
+  '3\tc\t102\t1\tkeep\tmicro2',
+  '4\td\t103\t1\tkeep\tmicro3'
+ ].join('\n'));
+ assert.equal(run().data.recommendedAction,'ESCALATE_ASPIRATION');
+
+ fs.writeFileSync(path.join(dir,'results.tsv'),[
+  'timestamp\tcommit\tmetric\tdelta\tstatus\tnote',
+  '1\ta\t100\t0\tbaseline\tinit',
+  '2\tb\t99\t-1\trevert\td1',
+  '3\tc\t98\t-2\trevert\td2',
+  '4\td\t100\t0\trevert\td3'
+ ].join('\n'));
+ assert.equal(run().data.recommendedAction,'PIVOT_OR_PRUNE');
+ assert.equal(run('--prior-stall-dreams','1').data.recommendedAction,'STOP_AND_SHIP');
+
+ fs.writeFileSync(path.join(dir,'oracle/eval.mjs'),'export const score = 999;\n');
+ const tampered=run();
+ assert.equal(tampered.code,2);
+ assert.equal(tampered.data.recommendedAction,'HALT_ORACLE_TAMPERED');
+ assert.deepEqual(tampered.data.tamperedOracles,['oracle/eval.mjs']);
 });

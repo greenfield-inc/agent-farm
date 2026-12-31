@@ -1,0 +1,9 @@
+title: Loop Director (Neon)
+description: Forges problem-first 10x LOOP_SPEC.md with capability-routed Phase 0 study (Astra browser/video or $0 DS swarm), runs single persistent marathons or multi-arm Astra+Neon+Opus tournaments, and steers via fresh-context Dream checkpoints.
+photo: loop-director.svg
+variants:
+  neon:
+    agent: loop-director
+  codex:
+    agent: loop-director-codex
+default: neon
