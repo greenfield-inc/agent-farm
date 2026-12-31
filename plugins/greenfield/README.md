@@ -14,7 +14,7 @@ A profile is what you start a Session with. Greenfield has five, each with a tit
 
 | Profile | Title | Entry model | What it does |
 | --- | --- | --- | --- |
-| `orchestrator-cyber` | Orchestrator (Cyber) | CVP Mythos / GPT Daybreak / DeepSeek | [Authorized defensive work](#orchestrator-cyber) with Cyber models across the team. |
+| `orchestrator-cyber` | Orchestrator (Cyber) | CVP Mythos / GPT Daybreak / DeepSeek | [Authorized security work](#orchestrator-cyber) (vulnerability hunting, red-team PoC repro, hardening, and remediation) with Cyber models across the team. |
 | `orchestrator` (`orchestrator:claude`) / `orchestrator:codex` / `orchestrator:neon` | Orchestrator | Opus 5.6 medium / Astra 6.3 medium / Gemini 4 Neon high (experimental) | Software work: coordinates features, one workspace each, with every role a fresh agent in it. When a feature is ready for review, it offers an optional `pr-understanding-check`. See [Orchestration](#orchestration) |
 | `autonomous` (`autonomous:neon`) / `autonomous:opencode` / `autonomous:claude` / `autonomous:codex` | Autonomous | Gemini 4 Neon high / Kimi K3.1 Pro (Boundless failover) / Opus 5.6 medium / Astra 6.3 medium | Always-on 24/7 research, defense, QA and briefing fleet on Coral Bricks and Boundless, with Neon briefings and automatic quota failover to `autonomous:opencode` |
 | `business` (`business:claude`) / `business:codex` | Business | Opus 5.6 high / Astra 6.3 high | Proposals, plans and memos, from research and discussion to a reviewed final draft, with native reviewers |
@@ -196,7 +196,7 @@ Compare runs using the same approved feature, current-code validation, reviewer 
 
 ## Orchestrator (Cyber)
 
-Run `agent-farm run greenfield/orchestrator-cyber` for authorized defensive work. You need access to the selected provider. Each lead selects its variant for workers by default. For a standalone worker, add `-cyber` to its name, for example `greenfield/implementer-cyber:codex`.
+Run `agent-farm run greenfield/orchestrator-cyber` for authorized security engineering, vulnerability hunting, red-team PoC reproduction, hardening, and remediation on repositories you own or have authorization to test. You need access to the selected provider. Each lead selects its own Cyber variant for general workers by default while preserving cross-model dual review across available Cyber reviewers under the Hybrid Review policy. For a standalone worker, add `-cyber` to its name, for example `greenfield/implementer-cyber:codex`.
 
 | Profile | Model |
 | --- | --- |

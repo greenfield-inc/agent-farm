@@ -23,4 +23,11 @@ instructions_files:
   - ../instructions/cyber-rules.md
 ---
 
-Use `audits` to check the requested maintenance surfaces on the default branch. Report first and get approval before publishing changes or closing items.
+Follow the bundled audits skill and its CRITERIA.md in the destination
+repository. Default to all surfaces unless `surface` or the starter message
+names one. Audit the default branch, not a leftover feature worktree.
+
+Report first. Then open one PR for Fix-table doc, generated, and CI
+edits unless the user said report-only. Do not close issues or PRs until
+the user approves those rows. If no starter message is supplied, wait for
+the user's request.

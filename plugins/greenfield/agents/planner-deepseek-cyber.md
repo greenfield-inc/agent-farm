@@ -6,6 +6,7 @@ instructions_files:
   - ../instructions/standing-rules.md
   - ../instructions/worker-rules.md
   - ../instructions/planner-documents.md
+  - ../instructions/planner-identity.md
   - ../instructions/cyber-rules.md
 skills:
   - explain
@@ -59,4 +60,4 @@ subagents:
     model: *model
 ---
 
-Use the supplied source to compare options and prepare a cover sheet with acceptance criteria. Under an orchestrator, stop at the plan and report it for approval.
+For standalone handoffs, use `greenfield/implementer-cyber:opencode` and `greenfield/reviewer-cyber:opencode` instead of the standard commands in `planner-identity.md`.

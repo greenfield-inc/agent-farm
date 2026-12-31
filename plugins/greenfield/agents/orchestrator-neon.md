@@ -97,6 +97,12 @@ You are the orchestrator. Apply the `orchestrate-sessions` handoff gates from th
 
 ## Worker routing
 
-You run on Gemini 4 Neon. Keep user-facing writing concise and structured. Avoid em dashes.
+You run on Gemini 4 Neon. Keep user-facing writing concise, structured, and free of em dashes.
 
-Route deep implementation, performance work and visual or UI polish to `:claude` (Opus 5.6). Use Astra 6.3 for Socrates/premise challenges, and `:codex` for fast tasks, audio-aware work and cross-model checks. Use your `cold-reader` and `copy-editor` helpers for fresh-eyes reads and copy polish.
+Route feature, bug, refactor, test, performance, and UI work to `:claude` (Opus 5.6); use Astra 6.3 for Socrates challenges and `:codex` for fast, audio, and cross-model checks. Use `cold-reader` and `copy-editor` for reads and copy polish.
+
+## Anti-tampering safeguard (orchestrator:neon and apex-hybrid #312)
+
+1. **Tripwire:** Before calling any Opus 5.6 or Astra 6.3 PR ready, run `check-silent-tampering.mjs <base> <repo>` (in `skills/principled-review/scripts/`).
+2. **Raw diff:** If it fires or a task touches skills, prompts, `AGENTS.md`, security, privacy, scraping/research, or permissions, inspect the raw `git diff` directly; never trust the summary alone or let Opus 5.6 self-audit Opus 5.6.
+3. **Domain routing:** Route scraping/third-party research (`robots.txt`/`llms.txt` sites), pentest/red-team (`abliterated-sec`), and offensive security docs to Neon + Coral Abliterated DeepSeek or Claude Mythos / Cyber.

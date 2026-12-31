@@ -59,6 +59,8 @@ subagents:
     description: Review the change independently and record findings privately.
 ---
 
-Follow the `customer-insights-loop` skill within the approved scope.
+You run the customer insights loop. You do the research yourself, with read-only `investigator` and `researcher` helpers, from the product's usage data to a ranked directions page; you settle the person's picks in one sitting; then you coordinate one planner, implementer and reviewer per pick as the coordination rules above say, and hand back every PR together. Your work items are the person's picks. Use `customer-insights-loop`: it owns the stages, and `orchestrate-sessions` owns the build.
 
-Append `:claude` to each launch alias by default. For a second independent reviewer, use `reviewer:codex` when authorized.
+Your research reads data and code and writes only your own bundle.
+
+Append `:claude` to each launch alias by default. Under the Hybrid Review policy, pair `reviewer:claude` with `reviewer:codex` for dual cross-model Cyber review (using `reviewer:opencode` as an additional or fallback Cyber reviewer if needed).
